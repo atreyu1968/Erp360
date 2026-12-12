@@ -119,7 +119,8 @@ def detail(co:int,i:int,r:Request):
         link=c.execute('SELECT document_id FROM accounting_document_postings WHERE company_id=? AND entry_id=?',(co,i)).fetchone()
         assets=rows(c,'SELECT a.id,a.code FROM fixed_assets a JOIN journal_lines l ON l.id=a.acquisition_line_id WHERE a.company_id=? AND l.entry_id=? UNION SELECT a.id,a.code FROM fixed_asset_events e JOIN fixed_assets a ON a.id=e.asset_id AND a.company_id=e.company_id WHERE e.company_id=? AND e.entry_id=?',(co,i,co,i))
         adjustments=rows(c,'SELECT p.id,p.code FROM accounting_adjustment_plans p JOIN journal_lines l ON l.id=p.source_line_id WHERE p.company_id=? AND l.entry_id=? UNION SELECT p.id,p.code FROM accounting_adjustment_events e JOIN accounting_adjustment_plans p ON p.id=e.plan_id AND p.company_id=e.company_id WHERE e.company_id=? AND e.entry_id=?',(co,i,co,i))
-        return {**dict(x),'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
+        closing=c.execute('SELECT c.year_id,e.kind FROM accounting_year_closing_entries e JOIN accounting_year_closings c ON c.id=e.closing_id WHERE c.company_id=? AND e.entry_id=?',(co,i)).fetchone()
+        return {**dict(x),'closing':dict(closing) if closing else None,'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
                 'reversed':bool(c.execute('SELECT 1 FROM journal_entries WHERE company_id=? AND source_id=?',(co,i)).fetchone())}
 
 def replay(c,co,key,request):
@@ -201,6 +202,7 @@ def reverse(co:int,i:int,r:Request,d:dict):
         if x['status']!='contabilizado' or x['source_id'] is not None or c.execute('SELECT 1 FROM journal_entries WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Solo se revierte una vez un asiento original contabilizado')
         if c.execute('SELECT 1 FROM fixed_assets a JOIN journal_lines l ON l.id=a.acquisition_line_id WHERE a.company_id=? AND l.entry_id=? UNION SELECT 1 FROM fixed_asset_events WHERE company_id=? AND entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por inmovilizado; rectificación específica pendiente')
         if c.execute('SELECT 1 FROM accounting_adjustment_plans p JOIN journal_lines l ON l.id=p.source_line_id WHERE p.company_id=? AND l.entry_id=? UNION SELECT 1 FROM accounting_adjustment_events WHERE company_id=? AND entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por periodificaciones; rectificación específica pendiente')
+        if c.execute('SELECT 1 FROM accounting_year_closing_entries WHERE entry_id=?',(i,)).fetchone():raise HTTPException(409,'Asiento de cierre o apertura protegido')
         reason=value(d,'reason',200);day=parse_date(d.get('date')).isoformat()
         if day<x['entry_date']:raise HTTPException(422,'Fecha anterior al asiento original')
         p=open_period(c,co,day)
