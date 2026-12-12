@@ -25,11 +25,16 @@ class Forecast(base.V03):
   url=ep+'/forecast?year_id='+str(y)+'&cutoff='+day+'&horizon=30&minimum=8000'
   b=q(a,'GET',url);self.assertEqual(b['opening'],10000);self.assertEqual(b['closing'],7000);self.assertEqual(b['maximum_gap'],1000);self.assertEqual(b['excluded']['undated_receipts'],9200)
   self.assertEqual(b['daily'][4]['receipts'],9200);self.assertEqual(b['daily'][7]['payments'],9200)
+  snap={'year_id':y,'cutoff':day,'horizon':30,'minimum':8000,'scenario':'base','preview_hash':b['preview_hash'],'confirm':True,'request_key':'forecast-snapshot-001'}
+  sid=q(a,'POST',ep+'/forecast-snapshots',snap)['id']
+  self.assertTrue(q(a,'POST',ep+'/forecast-snapshots',snap)['replayed'])
+  self.assertEqual(q(a,'GET',ep+'/forecast-snapshots/'+str(sid))['forecast']['closing'],7000)
   opt=q(a,'GET',url+'&scenario=optimista');self.assertEqual(opt['closing'],7300)
   pes=q(a,'GET',url+'&scenario=pesimista');self.assertEqual(pes['closing'],4860);self.assertEqual(pes['lowest_balance'],-2500);self.assertEqual(pes['maximum_gap'],10500)
   q(a,'POST',ep+'/plans/'+str(i),{**plan,'request_key':'forecast-manual-002','active':False},409)
   q(a,'POST',ep+'/plans/'+str(i),{**plan,'revision':1,'request_key':'forecast-manual-002','active':False})
   self.assertEqual(q(a,'GET',url)['closing'],10000)
+  self.assertEqual(q(a,'GET',ep+'/forecast-snapshots/'+str(sid))['forecast']['closing'],7000)
   self.assertEqual(len(q(a,'GET',ep+'/plans/'+str(i))['history']),2)
   r=a.get(url.replace('/forecast?','/forecast/export?'));self.assertEqual(r.status_code,200);self.assertTrue(r.content.startswith(b'PK'))
   self.assertTrue(inspect(base.erp.DB)['ok'])
