@@ -158,6 +158,7 @@ def calculate(c,co,start,end):
        COALESCE(SUM(CASE WHEN substr(l.account_code,1,3)='477' THEN l.credit-l.debit ELSE 0 END),0) output
        FROM journal_entries j JOIN journal_lines l ON l.entry_id=j.id
        WHERE j.company_id=? AND j.status='contabilizado' AND j.entry_date BETWEEN ? AND ?
+       AND NOT EXISTS(SELECT 1 FROM accounting_year_closing_entries e WHERE e.entry_id=j.id)
        GROUP BY j.id ORDER BY j.entry_date,j.number""",(co,start,end))
     reconciliation=dict(input=0,output=0,expected_input=0,expected_output=0)
     for v in actual:
