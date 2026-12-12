@@ -116,7 +116,8 @@ def detail(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN');access(c,r,co);x=get_entry(c,co,i)
         s=json.loads(x['draft']);lines=rows(c,'SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(i,)) if x['status']=='contabilizado' else s['lines']
-        return {**dict(x),'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
+        link=c.execute('SELECT document_id FROM accounting_document_postings WHERE company_id=? AND entry_id=?',(co,i)).fetchone()
+        return {**dict(x),'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
                 'reversed':bool(c.execute('SELECT 1 FROM journal_entries WHERE company_id=? AND source_id=?',(co,i)).fetchone())}
 
 def replay(c,co,key,request):
