@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.5.0-alpha.1
+# ERP360 Business Suite · v0.5.0-alpha.2
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -165,3 +165,7 @@ Para LAN de confianza, tras configurar el superadministrador localmente: `python
 ## 0.5 Alfa 1 — preparación de facturación
 
 Nuevo módulo Facturación con permisos propios (administradores; otros perfiles sin acceso por defecto, asignable mediante matriz). Series por empresa, código y ejercicio; ordinarias, rectificativas y simplificadas configurables, pero solo preparación de borradores ordinarios. Importa una vez cada documento factura_borrador de Ventas, conserva copia de emisor, cliente, líneas y desglose tributario, muestra avisos de datos incompletos y tipos cero. No se asigna ni consume número fiscal; no hay emisión, envío, PDF fiscal, facturación rectificativa, retenciones, ni registros RRSIF/VERI*FACTU. El impuesto se toma del documento comercial y del régimen empresarial, sin validación legal de tipos/exenciones. Las preparaciones no tienen edición ni regeneración todavía; cambiar datos maestros no altera el histórico. El número inicial es solo configuración prevista. Migración a esquema 21, instalador actualizado. Referencia normativa para diseño futuro: RD 1619/2012, https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696 . No utilizar para emitir facturas reales.
+
+## 0.5 Alfa 2 — edición y revisiones de borradores
+
+Edición de conceptos, cantidades, precios, impuestos y descuento porcentual por línea. Retención manual única sobre la suma de las bases netas de las líneas seleccionadas. Cálculo en servidor con Decimal y céntimos: base neta redondeada por línea, cuota redondeada por línea, agrupación por tipo, retención redondeada sobre base seleccionada, líquido = total con impuesto menos retención. Conservación de la revisión anterior y motivo obligatorio; control optimista de concurrencia, consulta histórica por empresa. No altera ventas ni stock; no modifica emisor ni cliente, no emite facturas ni consume numeración. No valida fiscalmente tipos, descuentos o retenciones; no incluye descuentos globales, retenciones múltiples ni actualización de datos fiscales. Migración a esquema 22, instalador actualizado. Pendientes: PDF, fiscalidad especial, numeración y registros de emisión.

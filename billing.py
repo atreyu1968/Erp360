@@ -26,9 +26,9 @@ def register_billing(g):
 def overview(co:int,r:Request):
     with db() as c:
         c.execute('BEGIN');permit(c,auth(c,r),co,'facturacion')
-        items=rows(c,"""SELECT p.id,p.source_id,p.created,p.series_id,s.code,s.year,p.snapshot FROM invoice_preparations p JOIN invoice_series s ON s.id=p.series_id AND s.company_id=p.company_id WHERE p.company_id=? ORDER BY p.id DESC LIMIT 200""",(co,))
+        items=rows(c,"""SELECT p.id,p.source_id,p.created,p.series_id,p.revision,s.code,s.year,p.snapshot FROM invoice_preparations p JOIN invoice_series s ON s.id=p.series_id AND s.company_id=p.company_id WHERE p.company_id=? ORDER BY p.id DESC LIMIT 200""",(co,))
         for x in items:
-            d=json.loads(x.pop('snapshot'));x.update(customer=d['customer']['name'],total=d['totals']['total'],region=d['issuer']['region'],warnings=d['warnings'])
+            d=json.loads(x.pop('snapshot'));x.update(customer=d['customer']['name'],total=d['totals'].get('payable',d['totals']['total']),region=d['issuer']['region'],warnings=d['warnings'])
         return {'series':rows(c,'SELECT * FROM invoice_series WHERE company_id=? ORDER BY year DESC,code',(co,)),'preparations':items,'fiscal_issuance':False}
 
 def create_series(co:int,r:Request,d:dict):
@@ -86,4 +86,4 @@ def detail(co:int,i:int,r:Request):
     with db() as c:
         permit(c,auth(c,r),co,'facturacion')
         x=one(c,'SELECT * FROM invoice_preparations WHERE company_id=? AND id=?',(co,i))
-        return {'id':i,'created':x['created'],**json.loads(x['snapshot'])}
+        return {'id':i,'created':x['created'],'revision':x['revision'],**json.loads(x['snapshot'])}
