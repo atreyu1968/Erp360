@@ -14,7 +14,7 @@ class TrialBalance(base.V03):
   def entry(n,day,dr,cr,amount,center=None,posted=True):
    ep=pa+'/accounting/journal'
    i=q(a,'POST',ep,{'request_key':'trial-create-%04d'%n,'date':day,'description':'Prueba','center_id':center,'lines':[{'account_id':chart[dr],'debit':amount,'credit':0},{'account_id':chart[cr],'debit':0,'credit':amount}]})['id']
-   if posted:q(a,'POST',ep+'/'+str(i)+'/post',{'request_key':'trial-post-%04d'%n,'revision':0})
+   if posted:q(a,'POST',ep+'/'+str(i)+'/post',{'request_key':'trial-post-key-%04d'%n,'revision':0})
   entry(1,'2026-01-01','57200001','100',10000,z)
   entry(2,'2026-02-01','57200001','57200002',3000,z)
   entry(3,'2026-02-02','100','57200001',2000)
