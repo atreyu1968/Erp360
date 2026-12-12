@@ -1,4 +1,4 @@
-"""Confirmed customer payments and full compensating corrections, no bank execution."""
+"""Confirmed supplier payments and full compensating corrections, no bank execution."""
 import json
 from datetime import date
 from fastapi import Request,HTTPException,Response
@@ -57,6 +57,9 @@ def register_payments(g):
           EXISTS(SELECT 1 FROM treasury_payments WHERE entry_id=NEW.source_id)
           OR EXISTS(SELECT 1 FROM treasury_portfolio p JOIN treasury_payment_allocations a ON a.portfolio_id=p.id WHERE p.entry_id=NEW.source_id))
           BEGIN SELECT RAISE(ABORT,'Asiento gestionado por pagos'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS receipt_no_shared_payment_entry BEFORE INSERT ON treasury_receipts
+          WHEN EXISTS(SELECT 1 FROM treasury_payments p WHERE p.entry_id=NEW.entry_id)
+          BEGIN SELECT RAISE(ABORT,'Asiento ya vinculado a pago'); END""")
         c.execute('PRAGMA user_version=53')
     g['migrate']=migrate
     for method,path,fn in [('GET','treasury/payments',listing),('GET','treasury/payments/{i}',detail),('GET','treasury/payments/{i}/pdf',payment_pdf),
