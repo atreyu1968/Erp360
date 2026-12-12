@@ -5,3 +5,4 @@ lxml==6.0.2
 qrcode==8.2
 cryptography==46.0.5
 signxml==5.4.0
+openpyxl==3.1.5
