@@ -119,6 +119,11 @@ def inspect(path):
                         if not j or j['company_id']!=a['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=s:raise ValueError()
             except (ValueError,TypeError,KeyError):
                 results['invalid_year_closings'].append({'id':a['id']})
+        from accounting_audit import structural
+        results['accounting_beta_structural']=[]
+        for co in c.execute('SELECT id FROM companies'):
+            for key,ids in structural(c,co['id']).items():
+                results['accounting_beta_structural'].extend({'company_id':co['id'],'check':key,'id':i} for i in ids)
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
