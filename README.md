@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.4
+# ERP360 Business Suite · v0.4.0-alpha.5
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -82,3 +82,7 @@ Devoluciones físicas de clientes y a proveedores vinculadas al movimiento origi
 ## Novedades 0.4 alfa 4
 
 Tarifas de proveedor por artículo y tramo mínimo, referencia externa, descuento porcentual, plazo de entrega y precio neto. En compras, se aplica en servidor el mayor tramo elegible por línea, salvo precio manual explícito. Sin tarifa activa se usa el coste de catálogo; si existe tarifa pero no se alcanza el mínimo, se exige ajustar cantidad o introducir precio manual. El precio neto se redondea al céntimo antes de calcular la base. El pedido conserva una copia del precio, descuento, referencia y plazo en el momento de creación. Comparación de tarifas mediante la búsqueda del listado de compras. Migración al esquema 7. Pendiente: familias/subfamilias estructuradas, vigencia por fechas, divisas, pedido mínimo global, validación de cambios concurrentes entre vista previa y guardado, y pruebas de ejecución.
+
+## Novedades 0.4 alfa 5
+
+Familias y subfamilias de dos niveles, marca, fabricante y unidades por embalaje. La clasificación estructurada es independiente del campo libre de familia anterior, que se conserva. Los artículos se clasifican desde su listado. Inventarios físicos parciales por almacén, hasta 100 artículos por recuento: apertura con instantánea de cantidades y revisión por artículo, recuento ciego en el formulario de cierre, regularizaciones mediante movimientos auditados y cancelación sin ajuste. Si hay un movimiento posterior a la apertura en un artículo seleccionado, se rechaza el cierre y se debe repetir el recuento. El listado histórico muestra hasta 200 inventarios. Migración a esquema 8: copia previa. Pendientes: edición de familias, fotos, fichas técnicas, códigos alternativos, recuentos grandes/importación, guardado de recuentos intermedios, lotes, series y valoración. Pruebas incluidas, ejecución pendiente.
