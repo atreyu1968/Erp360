@@ -19,6 +19,10 @@ CHECKS={
  'invalid_account_parent':"""SELECT a.id FROM accounting_accounts a LEFT JOIN accounting_accounts p ON p.id=a.parent_id WHERE (length(a.code)=3 AND a.parent_id IS NOT NULL) OR (length(a.code)>3 AND (p.id IS NULL OR p.company_id<>a.company_id OR p.code<>substr(a.code,1,3) OR p.parent_id IS NOT NULL OR (a.active=1 AND p.active=0)))""",
  'overlapping_accounting_years':"""SELECT a.id,b.id AS other_id FROM accounting_years a JOIN accounting_years b ON a.company_id=b.company_id AND a.id<b.id AND a.start_date<=b.end_date AND a.end_date>=b.start_date""",
  'invalid_accounting_periods':"""SELECT p.id FROM accounting_periods p LEFT JOIN accounting_years y ON y.id=p.year_id WHERE y.id IS NULL OR p.company_id<>y.company_id OR p.start_date<y.start_date OR p.end_date>y.end_date OR (y.status='cerrado' AND p.status<>'bloqueado')""",
+ 'invalid_journal_lines':"""SELECT l.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id JOIN accounting_accounts a ON a.id=l.account_id WHERE a.company_id<>j.company_id OR a.code<>l.account_code OR j.status<>'contabilizado'""",
+ 'unbalanced_journal':"""SELECT j.id FROM journal_entries j LEFT JOIN journal_lines l ON l.entry_id=j.id WHERE j.status='contabilizado' GROUP BY j.id HAVING COUNT(l.id)<2 OR SUM(l.debit)<>SUM(l.credit)""",
+ 'invalid_journal_sequence':"""SELECT company_id,year_id FROM journal_entries WHERE status='contabilizado' GROUP BY company_id,year_id HAVING MIN(number)<>1 OR MAX(number)<>COUNT(*)""",
+ 'invalid_journal_dates':"""SELECT j.id FROM journal_entries j JOIN accounting_periods p ON p.id=j.period_id WHERE j.company_id<>p.company_id OR j.year_id<>p.year_id OR j.entry_date<p.start_date OR j.entry_date>p.end_date""",
  'missing_admin':"""SELECT c.id FROM companies c WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id) AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id AND m.role='admin')"""
 }
 
@@ -40,6 +44,12 @@ def inspect(path):
                 if actual!=expected:raise ValueError()
             except (ValueError,TypeError,HTTPException):
                 results['invalid_accounting_calendar'].append({'id':y['id']})
+        from accounting_journal import fingerprint
+        results['invalid_journal_hash']=[]
+        for j in c.execute("SELECT * FROM journal_entries WHERE status='contabilizado'"):
+            ls=list(c.execute('SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],)))
+            if fingerprint(j,ls,j['number'])!=j['posted_hash']:
+                results['invalid_journal_hash'].append({'id':j['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
