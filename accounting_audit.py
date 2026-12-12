@@ -1,6 +1,6 @@
 """Accounting beta audit: tenant-scoped structural checks and operational readiness."""
 import json,re,time
-from fastapi import Request
+from fastapi import Request,HTTPException
 from accounting_journal import fingerprint
 from accounting_bridge import digest
 from accounting_assets import schedule
@@ -93,6 +93,35 @@ def structural(c,co):
                     j=c.execute('SELECT draft,company_id,status FROM journal_entries WHERE id=?',(e['id'],)).fetchone()
                     if j['company_id']!=co or j['status']!='contabilizado' or json.loads(j['draft'])!=v:raise ValueError()
         except (ValueError,TypeError,KeyError):result['cierre_huella'].append(a['id'])
+    result['inmovilizado_contenido']=[];result['ajustes_contenido']=[]
+    for a in c.execute('SELECT * FROM fixed_assets WHERE company_id=?',(co,)):
+        try:
+            l=c.execute("""SELECT l.*,j.company_id,j.center_id,j.entry_date,j.posted_hash,j.status
+              FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE l.id=?""",(a['acquisition_line_id'],)).fetchone()
+            if not l or l['company_id']!=co or l['status']!='contabilizado' or (l['account_id'],l['debit'],l['center_id'],l['entry_date'],l['posted_hash'])!=(a['asset_account_id'],a['cost'],a['center_id'],a['acquired'],a['acquisition_hash']):raise ValueError()
+            plan=schedule(a['in_service'],a['life_months'],a['cost']-a['residual']);count=0;retired=False;accumulated=0
+            for n,e in enumerate(c.execute('SELECT * FROM fixed_asset_events WHERE asset_id=? ORDER BY sequence',(a['id'],)),1):
+                p=json.loads(e['data']);j=c.execute('SELECT * FROM journal_entries WHERE id=?',(e['entry_id'],)).fetchone()
+                if retired or e['company_id']!=co or e['sequence']!=n or digest(e['data'])!=e['data_hash'] or not j or j['company_id']!=co or j['status']!='contabilizado' or json.loads(j['draft'])!=p['journal'] or (p['asset_id'],p['sequence'],p['kind'],p['date'],p['amount'])!=(a['id'],n,e['kind'],e['event_date'],e['amount']):raise ValueError()
+                if e['kind']=='amortizacion':
+                    if count>=len(plan) or (e['event_date'],e['amount'])!=(plan[count]['date'],plan[count]['amount']):raise ValueError()
+                    count+=1;accumulated+=e['amount']
+                else:
+                    if e['amount']!=a['cost']-accumulated:raise ValueError()
+                    retired=True
+        except (ValueError,TypeError,KeyError,IndexError,HTTPException):result['inmovilizado_contenido'].append(a['id'])
+    for a in c.execute('SELECT * FROM accounting_adjustment_plans WHERE company_id=?',(co,)):
+        try:
+            p=json.loads(a['data'])
+            if digest(a['data'])!=a['data_hash'] or any(p[k]!=a[k] for k in ('kind','code','amount','source_line_id')):raise ValueError()
+            if p['deferred']:
+                l=c.execute('SELECT j.id,j.company_id,j.posted_hash FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE l.id=?',(a['source_line_id'],)).fetchone()
+                if not l or l['company_id']!=co or (l['id'],l['posted_hash'])!=(p['source_entry_id'],p['source_hash']):raise ValueError()
+            plan=plan_schedule(p)
+            for n,e in enumerate(c.execute('SELECT * FROM accounting_adjustment_events WHERE plan_id=? ORDER BY sequence',(a['id'],)),1):
+                v=json.loads(e['data']);j=c.execute('SELECT * FROM journal_entries WHERE id=?',(e['entry_id'],)).fetchone()
+                if n>len(plan) or e['company_id']!=co or e['sequence']!=n or digest(e['data'])!=e['data_hash'] or not j or j['company_id']!=co or j['status']!='contabilizado' or json.loads(j['draft'])!=v['journal'] or (e['event_date'],e['amount'])!=(plan[n-1]['date'],plan[n-1]['amount']):raise ValueError()
+        except (ValueError,TypeError,KeyError,IndexError,HTTPException):result['ajustes_contenido'].append(a['id'])
     return result
 
 def report(co:int,r:Request):
@@ -108,9 +137,9 @@ def report(co:int,r:Request):
          'cuotas_pendientes':0,'ajustes_pendientes':0}
         for a in c.execute("""SELECT a.*,(SELECT COUNT(*) FROM fixed_asset_events e WHERE e.asset_id=a.id AND e.kind='amortizacion') done FROM fixed_assets a
           WHERE a.company_id=? AND NOT EXISTS(SELECT 1 FROM fixed_asset_events e WHERE e.asset_id=a.id AND e.kind='baja')""",(co,)):
-            pending['cuotas_pendientes']+=max(0,len(schedule(a['in_service'],a['life_months'],a['cost']-a['residual']))-a['done'])
-        for a in c.execute('SELECT p.data,(SELECT COUNT(*) FROM accounting_adjustment_events e WHERE e.plan_id=p.id) done FROM accounting_adjustment_plans p WHERE p.company_id=?',(co,)):
-            pending['ajustes_pendientes']+=max(0,len(plan_schedule(json.loads(a['data'])))-a['done'])
+            if a['id'] not in checks['inmovilizado_contenido']:pending['cuotas_pendientes']+=max(0,len(schedule(a['in_service'],a['life_months'],a['cost']-a['residual']))-a['done'])
+        for a in c.execute('SELECT p.id,p.data,(SELECT COUNT(*) FROM accounting_adjustment_events e WHERE e.plan_id=p.id) done FROM accounting_adjustment_plans p WHERE p.company_id=?',(co,)):
+            if a['id'] not in checks['ajustes_contenido']:pending['ajustes_pendientes']+=max(0,len(plan_schedule(json.loads(a['data'])))-a['done'])
         return {'structural_ok':not any(checks.values()),'checks':[{ 'key':k,'count':len(v),'sample_ids':v[:20]} for k,v in checks.items()],
           'pending':pending,'elapsed_ms':round((time.perf_counter()-started)*1000,1),'production_ready':False,
           'warnings':['Control interno de solo lectura; no certificación legal ni auditoría externa.','Cuotas y ajustes pendientes incluyen fechas futuras.','Los informes fiscales no son declaraciones oficiales.']}
