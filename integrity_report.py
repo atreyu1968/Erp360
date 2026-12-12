@@ -17,6 +17,8 @@ CHECKS={
  'cross_company_documents':"""SELECT d.id FROM documents d JOIN contacts c ON c.id=d.contact_id LEFT JOIN lines l ON l.document_id=d.id LEFT JOIN products p ON p.id=l.product_id WHERE d.company_id!=c.company_id OR (p.id IS NOT NULL AND d.company_id!=p.company_id)""",
  'invalid_receipt_quantities':"""SELECT id FROM purchase_lines WHERE received_qty<0 OR received_qty>quantity""",
  'invalid_account_parent':"""SELECT a.id FROM accounting_accounts a LEFT JOIN accounting_accounts p ON p.id=a.parent_id WHERE (length(a.code)=3 AND a.parent_id IS NOT NULL) OR (length(a.code)>3 AND (p.id IS NULL OR p.company_id<>a.company_id OR p.code<>substr(a.code,1,3) OR p.parent_id IS NOT NULL OR (a.active=1 AND p.active=0)))""",
+ 'overlapping_accounting_years':"""SELECT a.id,b.id AS other_id FROM accounting_years a JOIN accounting_years b ON a.company_id=b.company_id AND a.id<b.id AND a.start_date<=b.end_date AND a.end_date>=b.start_date""",
+ 'invalid_accounting_periods':"""SELECT p.id FROM accounting_periods p LEFT JOIN accounting_years y ON y.id=p.year_id WHERE y.id IS NULL OR p.company_id<>y.company_id OR p.start_date<y.start_date OR p.end_date>y.end_date OR (y.status='cerrado' AND p.status<>'bloqueado')""",
  'missing_admin':"""SELECT c.id FROM companies c WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id) AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id AND m.role='admin')"""
 }
 
@@ -28,6 +30,16 @@ def inspect(path):
         results={}
         for name,query in CHECKS.items():
             results[name]=[dict(x) for x in c.execute(query)]
+        from accounting_periods import calendar_periods,parse_date
+        from fastapi import HTTPException
+        results['invalid_accounting_calendar']=[]
+        for y in c.execute('SELECT * FROM accounting_years'):
+            try:
+                expected=calendar_periods(parse_date(y['start_date']),parse_date(y['end_date']))
+                actual=[tuple(p) for p in c.execute('SELECT ordinal,start_date,end_date FROM accounting_periods WHERE year_id=? ORDER BY ordinal',(y['id'],))]
+                if actual!=expected:raise ValueError()
+            except (ValueError,TypeError,HTTPException):
+                results['invalid_accounting_calendar'].append({'id':y['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
