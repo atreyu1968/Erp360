@@ -446,6 +446,40 @@ with tempfile.TemporaryDirectory() as tmp:
             assert downloaded.value.suggested_filename.endswith('.pdf')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Supplier invoice and payment via actual treasury UI.
+            supplier=post(f'/c/{co}/contacts',{'kind':'proveedor','name':'Proveedor de prueba','tax_id':'B22222222'})['id']
+            post(f'/c/{co}/accounting/contact-account/{supplier}/generate',{})
+            purchase={'source':'externa_manual','external_confirmed':True,'direction':'compra','contact_id':supplier,
+                      'series':'CP','number':'001','issued':'2026-08-03','date':'2026-08-03','tax':'IGIC','tax_account_id':chart['472100'],
+                      'total':10700,'lines':[{'account_id':chart['600'],'description':'Compra de prueba','base':10000,'tax_amount':700}]}
+            pp=f'/c/{co}/accounting/external-documents'
+            pv=post(pp+'/preview',purchase)
+            did=post(pp,{**purchase,'preview_hash':pv['preview_hash'],'request_key':'browser-purchase-external'})['id']
+            post(pp+'/'+str(did)+'/post',{'confirm':True,'data_hash':pv['preview_hash'],'request_key':'browser-purchase-post'})
+            portfolio_path=f'/c/{co}/treasury/portfolio/documents/{did}'
+            dx=ctx.request.get(url+'/api'+portfolio_path).json()
+            post(portfolio_path+'/admit',{'request_key':'browser-purchase-admit','confirm_unpaid':True,'document_hash':dx['data_hash'],'journal_hash':dx['posted_hash'],'evidence':'Revisión de compra','due_date':'2026-09-03'})
+            page.get_by_role('button',name='Cartera de clientes y proveedores',exact=True).click()
+            page.get_by_role('button',name='Registrar pago',exact=True).click()
+            page.locator('#f_date').fill('2026-08-03')
+            page.locator('#f_reference').fill('PAG-UI-001')
+            page.locator('#f_evidence').fill('Justificante de pago de prueba')
+            page.locator('[data-payment-doc]').first.fill('30')
+            page.get_by_role('button',name='Revisar pago',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Confirmar pago')
+            page.locator('[name="confirm"]').check()
+            page.locator('#save').click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            page.get_by_role('button',name='Cartera de clientes y proveedores',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('Pago parcial')
+            page.get_by_role('button',name='Historial de pagos',exact=True).click()
+            page.get_by_role('button',name='Ver pago',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('Justificante de pago de prueba')
+            with page.expect_download() as downloaded:
+                page.get_by_role('button',name='Descargar justificante PDF',exact=True).click()
+            assert downloaded.value.suggested_filename.endswith('.pdf')
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
