@@ -75,17 +75,21 @@ def table(d,b):
         from openpyxl import load_workbook
         try:
             with zipfile.ZipFile(io.BytesIO(b)) as z:
-                if len(z.infolist())>300 or sum(x.file_size for x in z.infolist())>16_000_000 or any('vbaProject' in x.filename or 'externalLinks/' in x.filename for x in z.infolist()):raise ValueError()
+                if len(z.infolist())>300 or sum(x.file_size for x in z.infolist())>16_000_000 or len(set(z.namelist()))!=len(z.namelist()) or any('vbaproject' in x.filename.lower() or 'externallinks/' in x.filename.lower() or x.flag_bits&1 for x in z.infolist()):raise ValueError()
+                for name in z.namelist():
+                    if name.lower().endswith(('.xml','.rels')):
+                        raw=z.read(name)
+                        if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper() or b'\x00' in raw:raise ValueError()
             wb=load_workbook(io.BytesIO(b),read_only=True,data_only=False,keep_links=False)
         except Exception:raise HTTPException(422,'Excel inválido, demasiado grande o con contenido externo')
         names=wb.sheetnames
         sheet=d.get('sheet') or names[0]
         if sheet not in names:wb.close();raise HTTPException(422,'Hoja inexistente')
         ws=wb[sheet]
-        if (ws.max_column or 0)>64 or (ws.max_row or 0)>MAX_ROWS+1:wb.close();raise HTTPException(422,'Hoja demasiado grande')
+        if ws.max_column is None or ws.max_row is None or ws.max_column>64 or ws.max_row>MAX_ROWS+1:wb.close();raise HTTPException(422,'Hoja demasiado grande')
         def iterator():
             try:
-                for row in ws.iter_rows():
+                for row in ws.iter_rows(max_col=min(ws.max_column or 64,64),max_row=MAX_ROWS+2):
                     if any(c.data_type in ('f','e') for c in row):raise HTTPException(422,'No se admiten fórmulas ni errores de Excel')
                     yield [c.value for c in row]
             finally:wb.close()
@@ -148,7 +152,7 @@ def proposal(c,co,d):
     if not isinstance(m,dict):raise HTTPException(422,'Correspondencia de columnas obligatoria')
     required=('booking_date','amount','description')
     optional=('value_date','reference')
-    if any(k not in required+optional for k in m) or any(m.get(k) not in h for k in required) or any(v not in h for v in m.values()) or len(set(m.values()))!=len(m):raise HTTPException(422,'Correspondencia de columnas inválida')
+    if any(k not in required+optional for k in m) or any(not isinstance(v,str) for v in m.values()) or any(m.get(k) not in h for k in required) or any(v not in h for v in m.values()) or len(set(m.values()))!=len(m):raise HTTPException(422,'Correspondencia de columnas inválida')
     fmt=d.get('date_format','%Y-%m-%d');dec=d.get('decimal','.')
     if fmt not in FORMATS or dec not in ('.',','):raise HTTPException(422,'Formato de fecha o decimal inválido')
     movements=[]
