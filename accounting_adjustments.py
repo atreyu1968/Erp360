@@ -71,6 +71,7 @@ def source(c,co,i):
     l=one(c,"""SELECT l.*,j.entry_date,j.center_id,j.posted_hash,j.status,j.source_id,j.id source_entry_id
       FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE j.company_id=? AND l.id=?""",(co,i))
     if l['status']!='contabilizado' or l['source_id'] is not None or c.execute('SELECT 1 FROM journal_entries WHERE source_id=?',(l['source_entry_id'],)).fetchone():raise HTTPException(409,'Asiento de origen no disponible')
+    if c.execute('SELECT 1 FROM accounting_year_closing_entries WHERE entry_id=?',(l['source_entry_id'],)).fetchone():raise HTTPException(409,'Asiento de cierre o apertura protegido')
     j=get_entry(c,co,l['source_entry_id']);ls=rows(c,'SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],))
     if fingerprint(j,ls,j['number'])!=j['posted_hash']:raise HTTPException(409,'Huella de origen incoherente')
     return l
@@ -101,6 +102,7 @@ def options(co:int,r:Request):
           'sources':rows(c,"""SELECT l.id,l.account_id,l.account_code,l.account_name,l.debit,l.credit,j.entry_date,j.number,j.center_id
           FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE j.company_id=? AND j.status='contabilizado' AND j.source_id IS NULL
           AND ((substr(l.account_code,1,2) IN ('60','62') AND l.debit>0) OR (substr(l.account_code,1,2) IN ('70','75') AND l.credit>0))
+          AND NOT EXISTS(SELECT 1 FROM accounting_year_closing_entries e WHERE e.entry_id=j.id)
           AND NOT EXISTS(SELECT 1 FROM accounting_adjustment_plans p WHERE p.source_line_id=l.id)
           AND NOT EXISTS(SELECT 1 FROM accounting_adjustment_events e WHERE e.entry_id=j.id)
           AND NOT EXISTS(SELECT 1 FROM journal_entries r WHERE r.source_id=j.id) ORDER BY j.entry_date DESC,l.id DESC LIMIT 500""",(co,))}
