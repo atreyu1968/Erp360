@@ -354,6 +354,13 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#reportstatus')).to_have_text('Informe generado.')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Accounting beta audit: check company-specific structural controls.
+            page.get_by_role('button',name='Auditoría contable',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Auditoría contable · Beta 0.6')
+            expect(page.locator('#fields')).to_contain_text('Sin incidencias estructurales detectadas')
+            expect(page.locator('#fields')).to_contain_text('Operaciones pendientes de revisar')
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
