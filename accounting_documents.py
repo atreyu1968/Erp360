@@ -47,6 +47,14 @@ def register_document_accounting(g):
             for action in ('UPDATE','DELETE'):
                 c.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_no_{action.lower()} BEFORE {action} ON {table}
                     BEGIN SELECT RAISE(ABORT,'Registro documental inmutable'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS contact_account_tenant BEFORE INSERT ON accounting_contact_links
+          WHEN NOT EXISTS(SELECT 1 FROM contacts t JOIN accounting_accounts a ON a.id=NEW.account_id AND a.company_id=t.company_id
+            WHERE t.id=NEW.contact_id AND t.company_id=NEW.company_id AND length(a.code)>3 AND a.active=1
+            AND ((t.kind='cliente' AND substr(a.code,1,3)='430') OR (t.kind='proveedor' AND substr(a.code,1,3) IN ('400','410'))))
+          BEGIN SELECT RAISE(ABORT,'Subcuenta de contacto inválida'); END""")
+        for action in ('UPDATE','DELETE'):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS contact_account_no_{action.lower()} BEFORE {action} ON accounting_contact_links
+                BEGIN SELECT RAISE(ABORT,'Asignación individual inmutable'); END""")
         c.execute('PRAGMA user_version=40')
     g['migrate']=migrate
     for method,path,fn in [('GET','accounting/document-options',options),('PUT','accounting/contact-account/{i}',contact_link),('POST','accounting/contact-account/{i}/generate',generate_contact),
@@ -71,7 +79,9 @@ def contact_link(co:int,i:int,r:Request,d:dict):
         a=account(c,co,d.get('account_id'),('430',) if t['kind']=='cliente' else ('400','410'))
         if len(a['code'])<=3:raise HTTPException(422,'Selecciona una subcuenta individualizada')
         if c.execute('SELECT 1 FROM accounting_contact_links WHERE company_id=? AND account_id=? AND contact_id<>?',(co,a['id'],i)).fetchone():raise HTTPException(409,'Subcuenta asignada a otro contacto')
-        c.execute('INSERT INTO accounting_contact_links VALUES(?,?,?) ON CONFLICT(company_id,contact_id) DO UPDATE SET account_id=excluded.account_id',(co,i,a['id']))
+        old=c.execute('SELECT account_id FROM accounting_contact_links WHERE company_id=? AND contact_id=?',(co,i)).fetchone()
+        if old and old[0]!=a['id']:raise HTTPException(409,'La subcuenta asignada es permanente en esta versión')
+        c.execute('INSERT OR IGNORE INTO accounting_contact_links VALUES(?,?,?)',(co,i,a['id']))
         audit(c,u,co,'accounting.contact.link',i);return {'ok':True}
 
 def generate_contact(co:int,i:int,r:Request):
