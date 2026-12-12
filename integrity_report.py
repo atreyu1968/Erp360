@@ -160,6 +160,16 @@ def inspect(path):
                 settlements(c,p['company_id'],p,rev,parts,'2199-12-31')
             except (HTTPException,ValueError,TypeError,KeyError):results['treasury_payment_integrity'].append({'portfolio_id':p['id']})
         results['treasury_shared_entries']=[dict(x) for x in c.execute('SELECT r.entry_id FROM treasury_receipts r JOIN treasury_payments p ON p.entry_id=r.entry_id')]
+        from treasury_statements import saved as saved_statement
+        results['treasury_bank_statements']=[]
+        for r in c.execute('SELECT id,company_id FROM treasury_bank_statements'):
+            try:saved_statement(c,r['company_id'],r['id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_bank_statements'].append({'statement_id':r['id']})
+        results['treasury_statement_overlap']=[dict(x) for x in c.execute("""SELECT a.id,b.id other_id FROM treasury_bank_statements a JOIN treasury_bank_statements b
+          ON a.id<b.id AND a.company_id=b.company_id AND a.treasury_id=b.treasury_id
+          AND a.start_date<=b.end_date AND b.start_date<=a.end_date""")]
+        results['treasury_statement_continuity']=[dict(x) for x in c.execute("""SELECT a.id,b.id other_id FROM treasury_bank_statements a JOIN treasury_bank_statements b
+          ON a.company_id=b.company_id AND a.treasury_id=b.treasury_id AND date(a.end_date,'+1 day')=b.start_date WHERE a.closing<>b.opening""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
