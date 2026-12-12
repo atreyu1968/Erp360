@@ -71,6 +71,22 @@ def inspect(path):
                 if digest(a['data'])!=a['data_hash'] or any(x[k]!=a[k] for k in ('revision','fiscal_date','document_hash','journal_hash')):raise ValueError()
             except (ValueError,TypeError,KeyError):
                 results['invalid_tax_reviews'].append({'id':a['id']})
+        from accounting_assets import schedule
+        results['invalid_fixed_assets']=[]
+        for a in c.execute('SELECT * FROM fixed_assets'):
+            try:
+                l=c.execute('SELECT l.*,j.company_id,j.posted_hash,j.entry_date,j.center_id,j.status FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE l.id=?',(a['acquisition_line_id'],)).fetchone()
+                if not l or l['company_id']!=a['company_id'] or l['debit']!=a['cost'] or l['account_id']!=a['asset_account_id'] or l['posted_hash']!=a['acquisition_hash'] or l['entry_date']!=a['acquired'] or l['center_id']!=a['center_id'] or l['status']!='contabilizado':raise ValueError()
+                plan=schedule(a['in_service'],a['life_months'],a['cost']-a['residual']);count=0;retired=False
+                for n,e in enumerate(c.execute('SELECT * FROM fixed_asset_events WHERE asset_id=? ORDER BY sequence',(a['id'],)),1):
+                    p=json.loads(e['data']);j=c.execute('SELECT * FROM journal_entries WHERE id=?',(e['entry_id'],)).fetchone()
+                    if retired or e['sequence']!=n or e['company_id']!=a['company_id'] or digest(e['data'])!=e['data_hash'] or not j or j['company_id']!=a['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=p['journal'] or (p['asset_id'],p['sequence'],p['kind'],p['date'],p['amount'])!=(a['id'],n,e['kind'],e['event_date'],e['amount']):raise ValueError()
+                    if e['kind']=='amortizacion':
+                        if count>=len(plan) or (e['event_date'],e['amount'])!=(plan[count]['date'],plan[count]['amount']):raise ValueError()
+                        count+=1
+                    else:retired=True
+            except (ValueError,TypeError,KeyError,HTTPException):
+                results['invalid_fixed_assets'].append({'id':a['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
