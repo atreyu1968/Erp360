@@ -58,7 +58,8 @@ def options(c,co,origin):
     for x in ls:
         used=c.execute("""SELECT COALESCE(SUM(l.quantity),0) FROM traced_return_lines l JOIN stock_returns r ON r.id=l.return_id WHERE r.company_id=? AND r.original_movement_id=? AND l.trace_id=?""",(co,mid,x['trace_id'])).fetchone()[0]
         x['remaining']=x['quantity']-used
-        x['available']=trace_qty(c,co,origin['warehouse_id'],x['trace_id'])
+        from reservations import reserved_trace
+        x['available']=trace_qty(c,co,origin['warehouse_id'],x['trace_id'])-reserved_trace(c,co,origin['warehouse_id'],x['trace_id'])
     return ls
 
 def return_options(co:int,i:int,r:Request):

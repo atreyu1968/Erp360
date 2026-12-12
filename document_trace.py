@@ -20,17 +20,20 @@ def register_document_trace(g):
         c.execute('PRAGMA user_version=15')
     g['migrate']=migrate
     app.add_api_route('/api/c/{co}/documents/{i}/dispatch-plan',preview,methods=['GET'])
+    app.add_api_route('/api/c/{co}/documents/{i}/reserve-plan',reserve_preview,methods=['GET'])
     app.add_api_route('/api/c/{co}/documents/{i}/dispatch-trace',history,methods=['GET'])
 
-def make_plan(c,co,doc,w):
+def make_plan(c,co,doc,w,reserving=False):
+    from reservations import reserved_trace,allocation
     if doc['center_id'] is not None and w['center_id']!=doc['center_id']:raise HTTPException(422,'El almacén debe pertenecer al centro del albarán')
     if c.execute("SELECT 1 FROM stock_batches WHERE company_id=? AND kind='expedicion' AND source_id=?",(co,doc['id'])).fetchone():raise HTTPException(409,'Albarán ya expedido')
-    own={}
-    if doc['source_id'] is not None:
+    own={};own_trace={}
+    if not reserving and doc['source_id'] is not None:
         res=c.execute("SELECT * FROM sale_reservations WHERE company_id=? AND order_id=? AND status='activa'",(co,doc['source_id'])).fetchone()
         if res:
             if res['warehouse_id']!=w['id']:raise HTTPException(409,'Expide desde el almacén reservado o libera la reserva')
-            own={x['product_id']:x['quantity'] for x in rows(c,'SELECT product_id,quantity FROM sale_reservation_lines WHERE reservation_id=?',(res['id'],))}
+            own_trace=allocation(c,res['id'])
+            if not own_trace:own={x['product_id']:x['quantity'] for x in rows(c,'SELECT product_id,quantity FROM sale_reservation_lines WHERE reservation_id=?',(res['id'],))}
     today=datetime.now(timezone.utc).date().isoformat()
     # Earliest expiration first; undated identifiers follow. Expired stock is excluded.
     units=rows(c,"""SELECT t.id,t.product_id,t.kind,t.code,t.expires,SUM(e.quantity) AS quantity
@@ -38,7 +41,8 @@ def make_plan(c,co,doc,w):
        WHERE t.company_id=? AND e.warehouse_id=? AND (t.expires IS NULL OR t.expires>=?) AND NOT EXISTS(SELECT 1 FROM trace_holds h WHERE h.company_id=t.company_id AND h.trace_id=t.id)
        GROUP BY t.id HAVING SUM(e.quantity)>0
        ORDER BY t.expires IS NULL,t.expires,t.id""",(co,w['id'],today))
-    left={x['id']:x['quantity'] for x in units};free={};result=[]
+    left={x['id']:max(0,min(own_trace.get(x['id'],0),x['quantity']-reserved_trace(c,co,w['id'],x['id'])+own_trace.get(x['id'],0))) if own_trace else max(0,x['quantity']-reserved_trace(c,co,w['id'],x['id'])) for x in units}
+    free={};result=[]
     for l in rows(c,'SELECT * FROM lines WHERE document_id=? ORDER BY id',(doc['id'],)):
         p=l['product_id'];q=l['quantity']
         if p not in free:free[p]=balance(c,co,w['id'],p)-reserved(c,co,w['id'],p)-reserved_sales(c,co,w['id'],p)+own.get(p,0)
@@ -51,11 +55,17 @@ def make_plan(c,co,doc,w):
                 allocations.append({'trace_id':t['id'],'kind':t['kind'],'code':t['code'],'expires':t['expires'],'quantity':n})
                 left[t['id']]-=n;remaining-=n
             if not remaining:break
-        untraced=min(remaining,max(0,free[p]));free[p]-=untraced;remaining-=untraced
+        untraced=0 if own_trace or reserving else min(remaining,max(0,free[p]));free[p]-=untraced;remaining-=untraced
         result.append({'line_id':l['id'],'product_id':p,'description':l['description'],'quantity':q,'allocations':allocations,'untraced':untraced,'shortage':remaining})
     plan={'document_id':doc['id'],'warehouse_id':w['id'],'lines':result,'ready':bool(result) and not any(x['shortage'] for x in result)}
     plan['fingerprint']=hashlib.sha256(json.dumps(plan,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     return plan
+
+def reserve_preview(co:int,i:int,r:Request,warehouse_id:int):
+    with db() as c:
+        c.execute('BEGIN');u=auth(c,r);permit(c,u,co,'ventas',True);permit(c,u,co,'almacen',True)
+        doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='pedido'",(co,i))
+        return make_plan(c,co,doc,get_warehouse(c,co,warehouse_id),reserving=True)
 
 def preview(co:int,i:int,r:Request,warehouse_id:int):
     with db() as c:

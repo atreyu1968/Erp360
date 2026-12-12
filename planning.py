@@ -57,7 +57,7 @@ def planning(co:int,r:Request):
           WHERE m.company_id=? AND b.kind='expedicion' AND b.created>=datetime('now','-30 days')
           GROUP BY m.warehouse_id,m.product_id""",(co,))}
         traced={(x['warehouse_id'],x['product_id']):x['quantity'] for x in rows(c,"""SELECT e.warehouse_id,t.product_id,SUM(e.quantity) AS quantity FROM trace_events e JOIN trace_units t ON t.id=e.trace_id AND t.company_id=e.company_id WHERE e.company_id=? GROUP BY e.warehouse_id,t.product_id""",(co,))}
-        from reservations import reserved_map
+        from reservations import reserved_map,reserved_sales
         commitments=reserved_map(c,co)
         from quality import blocked_map
         blocked=blocked_map(c,co)
@@ -66,7 +66,7 @@ def planning(co:int,r:Request):
             alert='sin_stock' if usable==0 else 'seguridad' if usable<x['safety_qty'] else 'bajo_minimo' if usable<x['min_qty'] else 'reponer' if projected<=x['reorder_qty'] else 'exceso' if projected>x['max_qty'] else 'normal'
             if not x['active']:alert='archivado'
             suggested=max(0,x['max_qty']-projected) if x['active'] and projected<=x['reorder_qty'] else 0
-            x.update(physical_qty=physical,blocked_qty=excluded,reserved_qty=committed,available_qty=physical-committed-traced.get(k,0),incoming_qty=pending,projected_qty=projected,traced_qty=traced.get(k,0),dispatch_30d=usage,
+            x.update(physical_qty=physical,blocked_qty=excluded,reserved_qty=committed,available_qty=physical-reserved_sales(c,co,*k)-traced.get(k,0),incoming_qty=pending,projected_qty=projected,traced_qty=traced.get(k,0),dispatch_30d=usage,
                      suggested_qty=suggested,alert=alert,coverage_days=round(usable*30/usage,2) if usage else None,
                      lead_demand_qty=(usage*x['lead_days']+29)//30)
         return {'rows':policies,'summary':{'policies':len(policies),'stockouts':sum(x['alert']=='sin_stock' for x in policies),'below_safety':sum(x['alert']=='seguridad' for x in policies),'replenish':sum(x['suggested_qty']>0 for x in policies),'excess':sum(x['alert']=='exceso' for x in policies)}}

@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.14
+# ERP360 Business Suite · v0.4.0-alpha.15
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -122,3 +122,7 @@ Recepciones parciales con asignación opcional de identificadores previamente re
 ## Novedades 0.4 alfa 14
 
 Panel de calidad y alertas de caducidad (30 días por defecto, API de 0 a 365 días). Cuarentena global del identificador dentro de la empresa, con motivo y auditoría de bloqueo/liberación. FEFO, planificación y aprovisionamiento excluyen identificadores bloqueados o vencidos; las salidas ordinarias ya excluyen toda mercancía identificada. Se impiden desasignaciones y salidas manuales de identificadores bloqueados/vencidos; se admiten traspasos trazados y devoluciones a proveedor. La liberación de cuarentena no elimina el bloqueo por caducidad. Informe de retirada con clientes, albaranes, devoluciones y recepciones documentadas; no envía avisos y no reconstruye operaciones antiguas sin identificación. Fecha de caducidad según UTC, vencida desde el día siguiente. No hay disposición final de mercancías, reservas específicas por identificador ni trazabilidad obligatoria por artículo; se mantienen pendientes antes del cierre logístico. Migración al esquema 17; copia previa.
+
+## Novedades 0.4 alfa 15
+
+Reservas completas por identificador mediante selección FEFO previa y confirmada. La expedición FEFO de un albarán derivado utiliza exactamente los identificadores de su reserva, sin sustituirlos si están bloqueados o caducados. El usuario debe liberar y revisar la reserva en ese caso. Los movimientos trazados y devoluciones a proveedor no consumen cantidades reservadas. Las reservas identificadas computan como compromiso de venta, sin descontarse dos veces de la mercancía libre sin identificar. Se admite reserva íntegra sin identificar o íntegra identificada, no reservas mixtas ni parciales. Se corrige el error SQL de liberación de cuarentena detectado en CI de alfa 14 (columna trace_id). Migración a esquema 18; copia previa. Pendiente trazabilidad obligatoria por artículo, selección manual y pruebas de concurrencia.

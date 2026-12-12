@@ -92,13 +92,13 @@ def stock(co:int,r:Request):
         c.execute('BEGIN')
         permit(c,auth(c,r),co,'almacen')
         result=rows(c,'SELECT w.id AS warehouse_id,w.name AS warehouse,p.id AS product_id,p.sku,p.name AS product,SUM(m.quantity) AS quantity FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id WHERE m.company_id=? GROUP BY w.id,p.id ORDER BY w.name,p.name',(co,))
-        from reservations import reserved_map
+        from reservations import reserved_map,reserved_sales
         from traceability import reserved
         committed=reserved_map(c,co)
         for x in result:
             x['reserved_qty']=committed.get((x['warehouse_id'],x['product_id']),0)
             x['traced_qty']=reserved(c,co,x['warehouse_id'],x['product_id'])
-            x['available_qty']=x['quantity']-x['reserved_qty']-x['traced_qty']
+            x['available_qty']=x['quantity']-reserved_sales(c,co,x['warehouse_id'],x['product_id'])-x['traced_qty']
         return result
 
 def movements(co:int,r:Request):
@@ -243,7 +243,7 @@ def dispatch(co:int,i:int,r:Request,d:dict):
             plan=make_plan(c,co,doc,w)
             if not plan['ready']:raise HTTPException(409,'No hay mercancía elegible suficiente')
             if d.get('fingerprint')!=plan['fingerprint']:raise HTTPException(409,'La selección de mercancía ha cambiado; revisa el plan')
-        consume(c,co,u,doc,w['id'])
+        consume(c,co,u,doc,w['id'],mode)
         b=batch(c,co,u,'expedicion',i,'Salida por albarán de venta')
         if plan:
             for line in plan['lines']:apply_plan(c,co,u,b,w['id'],line,entry)

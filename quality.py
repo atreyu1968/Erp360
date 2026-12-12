@@ -10,7 +10,7 @@ def register_quality(g):
         c.execute("""CREATE TABLE IF NOT EXISTS trace_holds(
           company_id INTEGER NOT NULL REFERENCES companies(id),trace_id INTEGER PRIMARY KEY REFERENCES trace_units(id),
           reason TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-        c.execute('PRAGMA user_version=17')
+        c.execute('PRAGMA user_version=18')
     g['migrate']=migrate
     for method,path,fn in [('GET','quality',quality),('POST','trace/{i}/hold',hold),('POST','trace/{i}/release-hold',release),('GET','trace/{i}/recall',recall)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
@@ -56,7 +56,7 @@ def hold(co:int,i:int,r:Request,d:dict):
 def release(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'almacen',True)
-        one(c,'SELECT id FROM trace_holds WHERE company_id=? AND trace_id=?',(co,i))
+        one(c,'SELECT trace_id FROM trace_holds WHERE company_id=? AND trace_id=?',(co,i))
         reason=value(d,'reason',300)
         c.execute('DELETE FROM trace_holds WHERE company_id=? AND trace_id=?',(co,i))
         audit(c,u,co,'quality.release',f'{i}: {reason}');return {'ok':True}
