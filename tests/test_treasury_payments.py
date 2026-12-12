@@ -40,6 +40,9 @@ class Payments(base.V03):
   self.assertEqual(q(a,'GET',pa+'/treasury/balances?year_id='+str(y))['total_mapped'],-11200)
   self.assertEqual(q(a,'GET',pa+'/treasury/portfolio')['totals']['compra']['confirmed_pending'],7200)
   q(a,'POST',ep+'/preview',payload,409);q(a,'POST',mat+'/preview',{**d,'revision':1},409)
+  q(a,'POST',ep+'/preview',{**payload,'reference':'PAG-002','allocations':[{'document_id':i,'maturity_revision':1,'ordinal':1,'amount':2001}]},409)
+  self.assertEqual(q(a,'GET',pa+'/treasury/receipts'),[])
+  self.assertEqual(q(a,'GET',pa+'/treasury/portfolio')['totals']['venta']['confirmed_pending'],0)
   for entry in (eid,x['entry_id']):q(a,'POST',pa+'/accounting/journal/'+str(entry)+'/reverse',{'date':day,'reason':'No','request_key':'payment-generic-reverse-'+str(entry)},409)
   r=a.get(ep+'/'+str(rid)+'/pdf');self.assertEqual(r.status_code,200);self.assertTrue(r.content.startswith(b'%PDF-'))
   rpath=ep+'/'+str(rid)+'/reverse';d={'date':day,'reference':'RECT-001','reason':'Pago duplicado en evidencia'}
