@@ -83,6 +83,7 @@ def acquisition(c,co,i):
       FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE j.company_id=? AND l.id=?""",(co,i))
     if l['status']!='contabilizado' or l['source_id'] is not None or not l['debit'] or l['credit'] or l['account_code'][:2] not in KINDS or l['account_code'][:3] in EXCLUDED:raise HTTPException(422,'Partida de adquisición amortizable no admitida')
     if c.execute('SELECT 1 FROM journal_entries WHERE source_id=?',(l['acquisition_entry_id'],)).fetchone():raise HTTPException(409,'Adquisición revertida')
+    if c.execute('SELECT 1 FROM accounting_year_closing_entries WHERE entry_id=?',(l['acquisition_entry_id'],)).fetchone():raise HTTPException(409,'Un asiento de apertura no es una adquisición nueva')
     j=get_entry(c,co,l['acquisition_entry_id']);ls=rows(c,'SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],))
     if fingerprint(j,ls,j['number'])!=j['posted_hash']:raise HTTPException(409,'Huella de adquisición incoherente')
     return l
@@ -109,6 +110,7 @@ def options(co:int,r:Request):
             FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id
             WHERE j.company_id=? AND j.status='contabilizado' AND j.source_id IS NULL AND l.debit>0
             AND substr(l.account_code,1,2) IN ('20','21','22') AND substr(l.account_code,1,3) NOT IN ('204','209','210','220')
+            AND NOT EXISTS(SELECT 1 FROM accounting_year_closing_entries e WHERE e.entry_id=j.id)
             AND NOT EXISTS(SELECT 1 FROM fixed_assets a WHERE a.acquisition_line_id=l.id)
             AND NOT EXISTS(SELECT 1 FROM journal_entries z WHERE z.source_id=j.id)
             ORDER BY j.entry_date DESC,l.id DESC LIMIT 500""",(co,))}
