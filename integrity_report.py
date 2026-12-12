@@ -192,6 +192,10 @@ def inspect(path):
         for r in c.execute('SELECT id,company_id FROM treasury_plans'):
             try:forecast_history(c,r['company_id'],r['id'])
             except (HTTPException,ValueError,TypeError,KeyError):results['treasury_forecast_integrity'].append({'plan_id':r['id']})
+        from treasury_forecast import saved_snapshot
+        for r in c.execute('SELECT id,company_id FROM treasury_forecast_snapshots'):
+            try:saved_snapshot(c,r['company_id'],r['id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_forecast_integrity'].append({'snapshot_id':r['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
