@@ -64,6 +64,13 @@ def inspect(path):
                     if ls!=s['journal']['lines']:raise ValueError()
             except (ValueError,TypeError,KeyError):
                 results['invalid_external_documents'].append({'id':d['id']})
+        results['invalid_tax_reviews']=[]
+        for a in c.execute('SELECT r.*,d.data_hash document_hash,j.posted_hash journal_hash FROM accounting_tax_reviews r JOIN accounting_external_documents d ON d.id=r.document_id AND d.company_id=r.company_id JOIN accounting_document_postings p ON p.document_id=d.id AND p.company_id=d.company_id JOIN journal_entries j ON j.id=p.entry_id AND j.company_id=p.company_id'):
+            try:
+                x=json.loads(a['data'])
+                if digest(a['data'])!=a['data_hash'] or any(x[k]!=a[k] for k in ('revision','fiscal_date','document_hash','journal_hash')):raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['invalid_tax_reviews'].append({'id':a['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
