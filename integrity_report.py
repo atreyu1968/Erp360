@@ -50,6 +50,20 @@ def inspect(path):
             ls=list(c.execute('SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],)))
             if fingerprint(j,ls,j['number'])!=j['posted_hash']:
                 results['invalid_journal_hash'].append({'id':j['id']})
+        from accounting_bridge import digest
+        results['invalid_external_documents']=[]
+        for d in c.execute('SELECT * FROM accounting_external_documents'):
+            try:
+                s=json.loads(d['data'])
+                if digest(d['data'])!=d['data_hash'] or any(s[k]!=d[k] for k in ('direction','contact_id','issuer_nif','recipient_nif','series','number','issued')):raise ValueError()
+                p=c.execute('SELECT * FROM accounting_document_postings WHERE document_id=?',(d['id'],)).fetchone()
+                if p:
+                    j=c.execute('SELECT * FROM journal_entries WHERE id=?',(p['entry_id'],)).fetchone()
+                    if not j or p['company_id']!=d['company_id'] or j['company_id']!=d['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=s['journal']:raise ValueError()
+                    ls=[dict(l) for l in c.execute('SELECT account_id,concept,debit,credit FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],))]
+                    if ls!=s['journal']['lines']:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['invalid_external_documents'].append({'id':d['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
