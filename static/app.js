@@ -368,11 +368,12 @@ async function journalDetail(base,y,id){try{
  '<p><b>Debe '+eur(x.debit_total)+' · Haber '+eur(x.credit_total)+'</b></p>'+(x.posted_hash?'<p style="overflow-wrap:anywhere">Huella: '+esc(x.posted_hash)+'</p>':'')+
  '<div class="actionbar"><button type="button" class="mini" id="journalback">Volver al diario</button>'+
  (allow&&open?'<button type="button" class="mini" id="journalcopy">Duplicar</button>':'')+
- (allow&&open&&draft?'<button type="button" class="mini" id="journaledit">Editar asiento</button><button type="button" class="primary" id="journalpost">Contabilizar</button>':'')+
- (allow&&!draft&&!x.reversed&&!x.source_id?'<button type="button" class="mini" id="journalreverse">Contraasiento</button>':'')+'</div>',null);
+ (allow&&open&&draft?'<button type="button" class="mini" id="journaledit">Editar asiento</button><button type="button" class="primary" id="journalpost">Contabilizar</button><button type="button" class="mini danger" id="journaldiscard">Descartar borrador</button>':'')+
+ (allow&&x.status==='contabilizado'&&!x.reversed&&!x.source_id?'<button type="button" class="mini" id="journalreverse">Contraasiento</button>':'')+'</div>',null);
  $('save').classList.add('hidden');$('journalback').onclick=()=>journalList(base,y.id);
  if($('journalcopy'))$('journalcopy').onclick=()=>journalEditor(base,y,x,true);
  if($('journaledit'))$('journaledit').onclick=()=>journalEditor(base,y,x);
  if($('journalpost'))$('journalpost').onclick=()=>{const key=vfIssueKey();modal('Contabilizar asiento','<p class="notice">La contabilización es irreversible. El asiento recibirá un número definitivo. Solo podrá corregirse mediante contraasiento.</p>',()=>api(path+'/post','POST',{revision:x.revision,request_key:key}))};
+ if($('journaldiscard'))$('journaldiscard').onclick=()=>modal('Descartar asiento provisional','<p>El borrador se conservará en el historial sin consumir numeración.</p>'+field('reason','Motivo','text',true,'maxlength="300"'),f=>api(path+'/discard','POST',{revision:x.revision,reason:f.reason}));
  if($('journalreverse'))$('journalreverse').onclick=()=>{const key=vfIssueKey();modal('Contraasiento íntegro',field('date','Fecha contable','date',true,'min="'+x.entry_date+'"')+field('reason','Motivo','text',true,'maxlength="200"'),f=>api(path+'/reverse','POST',{...f,request_key:key}));prefill({date:x.entry_date})};
 }catch(e){toast(e.message)}}
