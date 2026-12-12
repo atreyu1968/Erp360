@@ -187,6 +187,11 @@ def inspect(path):
         results['treasury_sepa_integrity'].extend(dict(x) for x in c.execute("""SELECT portfolio_id,ordinal FROM treasury_sepa_items a
           WHERE NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=a.batch_id)
           GROUP BY portfolio_id,ordinal HAVING COUNT(*)>1"""))
+        from treasury_forecast import history as forecast_history
+        results['treasury_forecast_integrity']=[]
+        for r in c.execute('SELECT id,company_id FROM treasury_plans'):
+            try:forecast_history(c,r['company_id'],r['id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_forecast_integrity'].append({'plan_id':r['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
