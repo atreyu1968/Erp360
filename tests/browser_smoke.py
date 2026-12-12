@@ -338,6 +338,12 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#mt')).to_have_text('Estados financieros internos')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Year-end assistant: verify the preflight blocks incomplete periods.
+            page.get_by_role('button',name='Cierre y apertura',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Cierre y apertura de ejercicios')
+            expect(page.get_by_role('button',name='Preparar cierre',exact=True)).to_be_visible()
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
