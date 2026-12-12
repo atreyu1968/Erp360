@@ -84,14 +84,21 @@ def record(c,co,i,day,unknown):
     d,amount,p=verified(c,co,i)
     reversal=c.execute("""SELECT id,entry_date FROM journal_entries WHERE company_id=? AND source_id=? AND status='contabilizado' AND entry_date<=?""",(co,d['entry_id'],day)).fetchone()
     issue=unknown.get(d['account_id'])
-    due=p['due_date'] if p else None
+    from treasury_maturities import current_installments
+    parts,revision=current_installments(c,co,p,d['issued']) if p else ([],0)
+    due=parts[0]['due_date'] if parts else None
     age=(parse_date(day)-parse_date(due)).days if due else None
     state='revertido' if reversal else 'por_revisar' if issue else 'confirmado' if p else 'sin_confirmar'
     pending=amount if state=='confirmado' else None
     bucket=None
     if pending is not None:
         bucket='sin_fecha' if age is None else 'no_vencido' if age<=0 else '1_30' if age<=30 else '31_60' if age<=60 else '61_90' if age<=90 else 'mas_90'
-    return {**{k:d[k] for k in ('id','direction','contact_id','contact_name','series','number','issued','entry_id','entry_date','year_id','journal_number','center_id','account_id','account_code','account_active','data_hash','posted_hash')},
+    for part in parts:
+        a=(parse_date(day)-parse_date(part['due_date'])).days if part['due_date'] else None
+        part['bucket']='sin_fecha' if a is None else 'no_vencido' if a<=0 else '1_30' if a<=30 else '31_60' if a<=60 else '61_90' if a<=90 else 'mas_90'
+        part['pending']=part['amount'] if state=='confirmado' else None
+        part['days_overdue']=max(0,a) if a is not None else None
+    return {'installments':parts,'maturity_revision':revision,**{k:d[k] for k in ('id','direction','contact_id','contact_name','series','number','issued','entry_id','entry_date','year_id','journal_number','center_id','account_id','account_code','account_active','data_hash','posted_hash')},
       'amount':amount,'portfolio_id':p['id'] if p else None,'admitted_at':p['created'] if p else None,'evidence':p['evidence'] if p else None,
       'due_date':due,'days_overdue':max(age,0) if age is not None else None,'bucket':bucket,'state':state,
       'pending':pending,'reversal':dict(reversal) if reversal else None,'unallocated_movements':issue['movement_count'] if issue else 0,
@@ -119,14 +126,14 @@ def listing(co:int,r:Request,as_at:str|None=None,direction:str|None=None,contact
             t={'documented':sum(x['amount'] for x in ls if x['state']!='revertido'),'confirmed_pending':sum(x['pending'] or 0 for x in ls),
                'unconfirmed_amount':sum(x['amount'] for x in ls if x['state'] in ('sin_confirmar','por_revisar')),
                'reversed_amount':sum(x['amount'] for x in ls if x['state']=='revertido'),
-               'aging':{b:sum(x['pending'] or 0 for x in ls if x['bucket']==b) for b in ('sin_fecha','no_vencido','1_30','31_60','61_90','mas_90')}}
+               'aging':{b:sum(p['pending'] or 0 for x in ls for p in x['installments'] if p['bucket']==b) for b in ('sin_fecha','no_vencido','1_30','31_60','61_90','mas_90')}}
             totals[k]=t
         contacts=rows(c,'SELECT id,kind,name FROM contacts WHERE company_id=? ORDER BY name',(co,))
         return {'as_at':day,'items':items,'totals':totals,'contacts':contacts,'currency':'EUR','settlements_enabled':False,
           'warnings':['Cartera inicial: solo facturas externas contabilizadas. La admisión confirma el importe íntegro impagado; no asigna cobros anteriores.',
           'Cualquier movimiento no asignado en la subcuenta impide afirmar un saldo pendiente individual. Las reversiones se señalan, no constituyen rectificativas fiscales.',
           'Fecha de referencia filtra asientos y calcula antigüedad; las admisiones y nombres son los actualmente registrados, no una reconstrucción histórica.',
-          'Vencimiento opcional según evidencia documental. No se presume vencimiento legal ni se ejecutan cobros o pagos.']}
+          'Vencimientos actuales según evidencia documental; no se reconstruyen revisiones históricas a la fecha de referencia. No se presume vencimiento legal ni se ejecutan cobros o pagos.']}
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
