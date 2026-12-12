@@ -50,6 +50,9 @@ def register_treasury(g):
         for table in ('treasury_accounts','treasury_methods'):
             c.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_no_delete BEFORE DELETE ON {table}
               BEGIN SELECT RAISE(ABORT,'Registro histórico no eliminable'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS treasury_chart_disable BEFORE UPDATE OF active ON accounting_accounts
+          WHEN NEW.active=0 AND EXISTS(SELECT 1 FROM treasury_accounts t WHERE t.company_id=NEW.company_id AND t.account_id=NEW.id AND t.active=1)
+          BEGIN SELECT RAISE(ABORT,'Desactiva primero la ficha de tesorería'); END""")
         c.execute('PRAGMA user_version=49')
     g['migrate']=migrate
     for method,path,fn in [('GET','treasury/options',options),('GET','treasury/accounts',listing),('POST','treasury/accounts',create),
@@ -120,7 +123,7 @@ def listing(co:int,r:Request):
 def create(co:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);kind=d.get('kind')
-        if kind not in KINDS:raise HTTPException(422,'Tipo de cuenta inválido')
+        if not isinstance(kind,str) or kind not in KINDS:raise HTTPException(422,'Tipo de cuenta inválido')
         code=code_of(d);a=linked_account(c,co,d.get('account_id'),kind)
         name,center,bic,bank=metadata(c,co,d,kind)
         iban=iban_of(d.get('iban')) if kind=='banco' else None
