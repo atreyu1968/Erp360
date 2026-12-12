@@ -13,7 +13,7 @@ def register_journal(g):
           id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),
           year_id INTEGER NOT NULL,period_id INTEGER NOT NULL,entry_date TEXT NOT NULL,
           description TEXT NOT NULL,reference TEXT NOT NULL,center_id INTEGER REFERENCES centers(id),
-          status TEXT NOT NULL DEFAULT 'borrador' CHECK(status IN ('borrador','contabilizado')),
+          status TEXT NOT NULL DEFAULT 'borrador' CHECK(status IN ('borrador','contabilizado','descartado')),
           revision INTEGER NOT NULL DEFAULT 0,number INTEGER,source_id INTEGER REFERENCES journal_entries(id),
           draft TEXT NOT NULL,request_key TEXT NOT NULL,request_data TEXT NOT NULL,post_key TEXT,
           posted_hash TEXT,posted_at TEXT,posted_by INTEGER REFERENCES users(id),
@@ -21,7 +21,7 @@ def register_journal(g):
           FOREIGN KEY(company_id,year_id,period_id) REFERENCES accounting_periods(company_id,year_id,id),
           UNIQUE(company_id,request_key),UNIQUE(company_id,post_key),UNIQUE(company_id,year_id,number),
           UNIQUE(company_id,source_id),
-          CHECK((status='borrador' AND number IS NULL AND posted_hash IS NULL AND posted_at IS NULL AND posted_by IS NULL)
+          CHECK((status IN ('borrador','descartado') AND number IS NULL AND posted_hash IS NULL AND posted_at IS NULL AND posted_by IS NULL)
              OR (status='contabilizado' AND number>0 AND posted_hash IS NOT NULL AND posted_at IS NOT NULL AND posted_by IS NOT NULL)))""")
         c.execute("""CREATE TABLE IF NOT EXISTS journal_lines(
           id INTEGER PRIMARY KEY,entry_id INTEGER NOT NULL REFERENCES journal_entries(id),
@@ -37,7 +37,7 @@ def register_journal(g):
           BEGIN SELECT RAISE(ABORT,'Identidad o periodo del asiento inválido'); END""")
         c.execute("""CREATE TRIGGER IF NOT EXISTS journal_entry_identity BEFORE UPDATE OF company_id,year_id,request_key,request_data,source_id,created_by,created ON journal_entries
           BEGIN SELECT RAISE(ABORT,'Identidad de asiento inmutable'); END""")
-        c.execute("""CREATE TRIGGER IF NOT EXISTS journal_entry_posted BEFORE UPDATE ON journal_entries WHEN OLD.status='contabilizado'
+        c.execute("""CREATE TRIGGER IF NOT EXISTS journal_entry_posted BEFORE UPDATE ON journal_entries WHEN OLD.status<>'borrador'
           BEGIN SELECT RAISE(ABORT,'Asiento contabilizado inmutable'); END""")
         c.execute("""CREATE TRIGGER IF NOT EXISTS journal_entry_no_delete BEFORE DELETE ON journal_entries
           BEGIN SELECT RAISE(ABORT,'Asiento no eliminable'); END""")
@@ -61,7 +61,7 @@ def register_journal(g):
     g['migrate']=migrate
     for method,path,fn in [('GET','accounting/journal/options',options),('GET','accounting/journal',listing),('POST','accounting/journal',create),
         ('GET','accounting/journal/{i}',detail),('PUT','accounting/journal/{i}',edit),('POST','accounting/journal/{i}/post',post),
-        ('POST','accounting/journal/{i}/reverse',reverse)]:
+        ('POST','accounting/journal/{i}/discard',discard),('POST','accounting/journal/{i}/reverse',reverse)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
 def access(c,r,co,write=False):
@@ -179,6 +179,15 @@ def post(co:int,i:int,r:Request,d:dict):
         if x['status']=='contabilizado' and x['post_key']==key and rev==x['revision']-1:return {'id':i,'number':x['number'],'replayed':True}
         if x['status']!='borrador' or rev!=x['revision']:raise HTTPException(409,'Asiento contabilizado o revisión desactualizada')
         return finalize(c,co,u,x,key)
+
+def discard(co:int,i:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);x=get_entry(c,co,i)
+        if x['status']!='borrador' or type(d.get('revision')) is not int or d['revision']!=x['revision']:raise HTTPException(409,'Asiento no provisional o revisión desactualizada')
+        reason=value(d,'reason',300);open_period(c,co,x['entry_date'])
+        c.execute("UPDATE journal_entries SET status='descartado',revision=revision+1 WHERE id=?",(i,))
+        audit(c,u,co,'journal.discard',f'{i}: {reason}')
+        return {'id':i,'status':'descartado','revision':x['revision']+1}
 
 def reverse(co:int,i:int,r:Request,d:dict):
     with db() as c:
