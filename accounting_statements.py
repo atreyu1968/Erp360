@@ -97,14 +97,22 @@ def build(d):
       'profit_loss':{'categories':p,'operating_result':op,'financial_result':fin,'before_tax':before,'result':result},
       'details':details,'unclassified':unclassified,'review_warnings':warnings,'trial_balanced':d['balanced'],'complete_mapping':complete,
       'ratios':ratios,'statutory_ready':False,'currency':'EUR',
-      'warnings':['Estados internos acumulados desde el inicio del ejercicio. No hay arrastre automático de saldos.','La clasificación usa cuentas seleccionadas del PGC y no sustituye la revisión de vencimientos, deterioros, impuestos, ajustes y cierre.','ROA y ROE usan resultado acumulado y saldos finales, sin anualización ni promedio.']}
+      'warnings':['Estados internos acumulados desde el inicio del ejercicio. Los saldos de apertura, si existen, están registrados en el diario.','La clasificación usa cuentas seleccionadas del PGC y no sustituye la revisión de vencimientos, deterioros, impuestos, ajustes y cierre.','ROA y ROE usan resultado acumulado y saldos finales, sin anualización ni promedio.']}
+
+def at_date(c,co,year_id,end,as_of):
+    from accounting_year_end import get_saved
+    from accounting_periods import get_year
+    y=get_year(c,co,year_id);saved=get_saved(c,co,year_id)
+    if saved and (end is None or end==y['end_date']) and as_of is None:
+        return {**saved['proposal']['financial'],'archived_preclose':True}
+    return {**build(calculate(c,co,year_id,None,end,None,as_of,'exact',False)),'archived_preclose':False}
 
 def calculate_report(c,co,year_id,end,as_of,compare_year_id,compare_end,compare_as_of):
-    d=build(calculate(c,co,year_id,None,end,None,as_of,'exact',False))
+    d=at_date(c,co,year_id,end,as_of)
     if compare_year_id is None:
         if compare_end is not None or compare_as_of is not None:raise HTTPException(422,'Indica ejercicio comparativo')
         d['comparison']=None
-    else:d['comparison']=build(calculate(c,co,compare_year_id,None,compare_end,None,compare_as_of,'exact',False))
+    else:d['comparison']=at_date(c,co,compare_year_id,compare_end,compare_as_of)
     return d
 
 def report(co:int,r:Request,year_id:int,end:str|None=None,as_of:int|None=None,compare_year_id:int|None=None,compare_end:str|None=None,compare_as_of:int|None=None):
