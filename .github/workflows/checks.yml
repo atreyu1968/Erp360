@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m compileall -q app.py extension.py logistics.py inventory.py traceability.py valuation.py planning.py procurement.py catalogue_transfer.py reservations.py document_trace.py trace_returns.py quality.py trace_policy.py integrity_report.py paging.py billing.py billing_edit.py fiscal.py payment_plan.py billing_pdf.py recurring.py special_billing.py billing_lab.py verifactu_test.py verifactu_xml.py verifactu_qr.py certificate_vault.py verifactu_connection.py verifactu_queue.py billing_readiness.py fiscal_issuance_lab.py fiscal_lab_pdf.py fiscal_lab_export.py facturae_lab.py facturae_inbox.py facturae_sign_lab.py face_routes.py
+      - run: python -m compileall -q app.py extension.py logistics.py inventory.py traceability.py valuation.py planning.py procurement.py catalogue_transfer.py reservations.py document_trace.py trace_returns.py quality.py trace_policy.py integrity_report.py paging.py billing.py billing_edit.py fiscal.py payment_plan.py billing_pdf.py recurring.py special_billing.py billing_lab.py verifactu_test.py verifactu_xml.py verifactu_qr.py certificate_vault.py verifactu_connection.py verifactu_queue.py billing_readiness.py fiscal_issuance_lab.py fiscal_lab_pdf.py fiscal_lab_export.py facturae_lab.py facturae_inbox.py facturae_sign_lab.py face_routes.py ubl_lab.py
       - run: python -m unittest discover -s tests -v
       - if: always()
         run: node --check static/app.js
