@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.1
+# ERP360 Business Suite · v0.4.0-alpha.2
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -69,4 +69,8 @@ No hay conexión con AEAT/ATC, bancos, Seguridad Social ni terceros. Repositorio
 - Migración a esquema 4: realizar copia de seguridad antes de arrancar la actualización.
 - Pruebas de regresión incluidas en tests/test_v04.py. No implica certificación ni validación comercial.
 
-Pendiente: recepciones parciales, devoluciones, tarifas por proveedor, inventario con recuento formal, lotes y números de serie, valoración FIFO/PMP, alertas, edición de almacenes, idempotencia de movimientos manuales y pruebas de concurrencia/seguridad. Las ventas pueden continuar hasta borrador de factura sin expedición; no es un sistema fiscal ni contable.
+Pendiente: devoluciones, tarifas por proveedor, inventario con recuento formal, lotes y números de serie, valoración FIFO/PMP, alertas, edición de almacenes, idempotencia de movimientos manuales y pruebas de concurrencia/seguridad. Las ventas pueden continuar hasta borrador de factura sin expedición; no es un sistema fiscal ni contable.
+
+## Novedades 0.4 alfa 2
+
+Recepciones parciales por línea, referencia del albarán de proveedor, histórico de recepciones y cantidades pendientes. El pedido se cierra al recibir todas las líneas. Se rechazan sobreentregas, líneas ajenas y cancelaciones con mercancía recibida. La clave de solicitud evita duplicar una recepción cuando se reintenta con los mismos datos. La migración 5 conserva existencias anteriores y completa las cantidades de los pedidos ya recibidos sin crear nuevos movimientos. Antes de actualizar, realizar copia de seguridad. Las recepciones históricas de alfa 1 se conservan en el libro de movimientos, sin generar fichas de recepción retroactivas. Pruebas incluidas, ejecución pendiente de verificar.

@@ -37,3 +37,25 @@ class Logistics(base.V03):
   per={k:'none' for k in base.erp.MODULES};per['compras']='write';per['almacen']='read'
   q(a,'PUT',pa+f'/users/{uid}',{'role':'consulta','permissions':per})
   q(v,'GET',pa+'/stock');q(v,'POST',pa+'/warehouses',{'code':'X','name':'No'},403)
+ def test_partial_receipts(self):
+  q=self.req;a=self.a;pa=self.pa
+  w=q(a,'POST',pa+'/warehouses',{'code':'W','name':'Central'})['id']
+  s=q(a,'POST',pa+'/contacts',{'kind':'proveedor','name':'Proveedor'})['id']
+  p=q(a,'POST',pa+'/products',{'sku':'P','name':'Producto','price':'10','tax':'7','cost':'5'})['id']
+  i=q(a,'POST',pa+'/purchases',{'supplier_id':s,'warehouse_id':w,'lines':[{'product_id':p,'quantity':'10'},{'product_id':p,'quantity':'2'}]})['id']
+  path=pa+'/purchases/'+str(i);lines=q(a,'GET',path)['lines'];lid=lines[0]['id'];lid2=lines[1]['id']
+  d={'request_key':'partial-1','reference':'ALB-001','lines':[{'line_id':lid,'quantity':'4'}]}
+  q(a,'POST',path+'/receipts',d);self.assertTrue(q(a,'POST',path+'/receipts',d)['replayed'])
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
+  q(a,'POST',path+'/receipts',{**d,'lines':[{'line_id':lid,'quantity':'5'}]},409)
+  q(a,'POST',path+'/receipts',{'request_key':'over','lines':[{'line_id':lid,'quantity':'7'}]},409)
+  q(a,'POST',path+'/receipts',{'request_key':'bad','lines':[{'line_id':lid,'quantity':'1'},{'line_id':999999,'quantity':'1'}]},404)
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
+  q(a,'POST',path+'/cancel',status=409)
+  q(a,'POST',path+'/receipts',{'request_key':'partial-2','lines':[{'line_id':lid2,'quantity':'2'}]})
+  q(a,'POST',path+'/receive')
+  detail=q(a,'GET',path);self.assertEqual(detail['status'],'recibido')
+  self.assertEqual([x['received_qty'] for x in detail['lines']],[10000,2000])
+  self.assertEqual(len(detail['receipts']),3)
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],12000)
+  q(a,'POST',path+'/receive',status=409)

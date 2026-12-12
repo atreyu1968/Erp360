@@ -1,7 +1,7 @@
 """ERP360 logistics: transactional stock ledger and purchase orders (development)."""
 from fastapi import Request, HTTPException
 from decimal import Decimal
-import sqlite3
+import sqlite3, json, secrets
 
 def register_logistics(g):
     globals().update({k:g[k] for k in ('app','db','auth','permit','one','rows','audit','value','scaled','roundint')})
@@ -9,7 +9,11 @@ def register_logistics(g):
     def migrate4(c):
         old(c)
         for sql in SCHEMA: c.execute(sql)
-        c.execute('PRAGMA user_version=4')
+        cols={x['name'] for x in c.execute('PRAGMA table_info(purchase_lines)')}
+        if 'received_qty' not in cols:
+            c.execute('ALTER TABLE purchase_lines ADD COLUMN received_qty INTEGER NOT NULL DEFAULT 0 CHECK(received_qty>=0 AND received_qty<=quantity)')
+            c.execute("UPDATE purchase_lines SET received_qty=quantity WHERE order_id IN (SELECT id FROM purchase_orders WHERE status='recibido')")
+        c.execute('PRAGMA user_version=5')
     g['migrate']=migrate4
     for method,path,fn in [
         ('GET','warehouses',warehouses),('POST','warehouses',warehouse),
@@ -17,7 +21,7 @@ def register_logistics(g):
         ('GET','stock-options',stock_options),('POST','stock-move',move),
         ('GET','purchase-options',purchase_options),('GET','purchases',purchases),
         ('POST','purchases',purchase),('GET','purchases/{i}',purchase_detail),
-        ('POST','purchases/{i}/receive',receive),('POST','purchases/{i}/cancel',cancel),
+        ('POST','purchases/{i}/receive',receive),('POST','purchases/{i}/receipts',partial_receive),('POST','purchases/{i}/cancel',cancel),
         ('POST','documents/{i}/dispatch',dispatch)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
@@ -28,7 +32,9 @@ SCHEMA=[
 """CREATE TABLE IF NOT EXISTS stock_batches(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),kind TEXT NOT NULL,source_id INTEGER,reason TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,kind,source_id))""",
 """CREATE TABLE IF NOT EXISTS stock_movements(id INTEGER PRIMARY KEY,batch_id INTEGER NOT NULL REFERENCES stock_batches(id),company_id INTEGER NOT NULL REFERENCES companies(id),warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),product_id INTEGER NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL CHECK(quantity!=0))""",
 """CREATE INDEX IF NOT EXISTS stock_lookup ON stock_movements(company_id,warehouse_id,product_id)""",
-"""CREATE INDEX IF NOT EXISTS purchases_company ON purchase_orders(company_id,id)"""
+"""CREATE INDEX IF NOT EXISTS purchases_company ON purchase_orders(company_id,id)""",
+"""CREATE TABLE IF NOT EXISTS purchase_receipts(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),order_id INTEGER NOT NULL REFERENCES purchase_orders(id),request_key TEXT NOT NULL,payload TEXT NOT NULL,batch_id INTEGER REFERENCES stock_batches(id),reference TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,order_id,request_key))""",
+"""CREATE TABLE IF NOT EXISTS receipt_lines(receipt_id INTEGER NOT NULL REFERENCES purchase_receipts(id),line_id INTEGER NOT NULL REFERENCES purchase_lines(id),quantity INTEGER NOT NULL CHECK(quantity>0),PRIMARY KEY(receipt_id,line_id))"""
 ]
 
 def get_warehouse(c,co,i):
@@ -106,7 +112,7 @@ def purchase_options(co:int,r:Request):
 def purchases(co:int,r:Request):
     with db() as c:
         permit(c,auth(c,r),co,'compras')
-        return rows(c,'SELECT o.*,s.name AS supplier,w.name AS warehouse,COALESCE(SUM(l.base+l.tax_amount),0) AS total FROM purchase_orders o JOIN contacts s ON s.id=o.supplier_id AND s.company_id=o.company_id JOIN warehouses w ON w.id=o.warehouse_id AND w.company_id=o.company_id LEFT JOIN purchase_lines l ON l.order_id=o.id WHERE o.company_id=? GROUP BY o.id ORDER BY o.id DESC',(co,))
+        return rows(c,'SELECT o.*,s.name AS supplier,w.name AS warehouse,COALESCE(SUM(l.base+l.tax_amount),0) AS total,COALESCE(SUM(l.quantity),0) AS ordered_qty,COALESCE(SUM(l.received_qty),0) AS received_qty FROM purchase_orders o JOIN contacts s ON s.id=o.supplier_id AND s.company_id=o.company_id JOIN warehouses w ON w.id=o.warehouse_id AND w.company_id=o.company_id LEFT JOIN purchase_lines l ON l.order_id=o.id WHERE o.company_id=? GROUP BY o.id ORDER BY o.id DESC',(co,))
 
 def purchase(co:int,r:Request,d:dict):
     with db() as c:
@@ -126,24 +132,60 @@ def purchase_detail(co:int,i:int,r:Request):
     with db() as c:
         permit(c,auth(c,r),co,'compras')
         o=one(c,'SELECT * FROM purchase_orders WHERE company_id=? AND id=?',(co,i))
-        return {**dict(o),'lines':rows(c,'SELECT * FROM purchase_lines WHERE order_id=? ORDER BY id',(i,))}
+        return {**dict(o),'lines':rows(c,'SELECT * FROM purchase_lines WHERE order_id=? ORDER BY id',(i,)),
+                'receipts':rows(c,'SELECT id,reference,created,batch_id FROM purchase_receipts WHERE company_id=? AND order_id=? ORDER BY id',(co,i))}
 
 def receive(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'compras',True);permit(c,u,co,'almacen',True)
         o=one(c,'SELECT * FROM purchase_orders WHERE company_id=? AND id=?',(co,i))
         if o['status']!='pendiente':raise HTTPException(409,'Pedido no pendiente')
-        b=batch(c,co,u,'recepcion',i,'Recepción de pedido de compra')
-        for l in c.execute('SELECT * FROM purchase_lines WHERE order_id=?',(i,)):
-            entry(c,co,b,o['warehouse_id'],l['product_id'],l['quantity'])
+        amounts={x['id']:x['quantity']-x['received_qty'] for x in c.execute('SELECT * FROM purchase_lines WHERE order_id=?',(i,)) if x['quantity']>x['received_qty']}
+        return record_receipt(c,co,u,o,amounts,secrets.token_hex(24),'Recepción íntegra del pendiente')
+
+def partial_receive(co:int,i:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'compras',True);permit(c,u,co,'almacen',True)
+        o=one(c,'SELECT * FROM purchase_orders WHERE company_id=? AND id=?',(co,i))
+        key=value(d,'request_key',100);ref=value(d,'reference',150,False);ls=d.get('lines')
+        if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Indica entre 1 y 100 líneas')
+        amounts={}
+        for x in ls:
+            if not isinstance(x,dict) or type(x.get('line_id')) is not int or x['line_id']<=0:raise HTTPException(422,'Línea inválida')
+            if x['line_id'] in amounts:raise HTTPException(422,'Línea repetida')
+            amounts[x['line_id']]=qty(x.get('quantity'))
+        return record_receipt(c,co,u,o,amounts,key,ref)
+
+def record_receipt(c,co,u,o,amounts,key,ref):
+    i=o['id'];payload=json.dumps([ref,sorted(amounts.items())],ensure_ascii=False,separators=(',',':'))
+    previous=c.execute('SELECT * FROM purchase_receipts WHERE company_id=? AND order_id=? AND request_key=?',(co,i,key)).fetchone()
+    if previous:
+        if previous['payload']!=payload:raise HTTPException(409,'La clave de recepción ya se usó con otros datos')
+        return {'id':previous['batch_id'],'receipt_id':previous['id'],'replayed':True}
+    if o['status']!='pendiente':raise HTTPException(409,'Pedido no pendiente')
+    if not amounts:raise HTTPException(422,'No hay cantidades pendientes')
+    lines={x['id']:x for x in c.execute('SELECT * FROM purchase_lines WHERE order_id=?',(i,))}
+    for line_id,q in amounts.items():
+        line=lines.get(line_id)
+        if line is None:raise HTTPException(404,'Línea no encontrada en este pedido')
+        if q<=0 or q>line['quantity']-line['received_qty']:raise HTTPException(409,'La recepción supera la cantidad pendiente')
+    receipt=c.execute('INSERT INTO purchase_receipts(company_id,order_id,request_key,payload,reference) VALUES(?,?,?,?,?)',(co,i,key,payload,ref)).lastrowid
+    b=batch(c,co,u,'recepcion_parcial',receipt,'Recepción PC-'+str(i)+' '+ref)
+    for line_id,q in amounts.items():
+        entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q)
+        c.execute('UPDATE purchase_lines SET received_qty=received_qty+? WHERE id=? AND order_id=?',(q,line_id,i))
+        c.execute('INSERT INTO receipt_lines(receipt_id,line_id,quantity) VALUES(?,?,?)',(receipt,line_id,q))
+    c.execute('UPDATE purchase_receipts SET batch_id=? WHERE id=?',(b,receipt))
+    if not c.execute('SELECT 1 FROM purchase_lines WHERE order_id=? AND received_qty<quantity',(i,)).fetchone():
         c.execute("UPDATE purchase_orders SET status='recibido',received=CURRENT_TIMESTAMP WHERE company_id=? AND id=?",(co,i))
-        audit(c,u,co,'purchase.receive',i);return {'id':b}
+    audit(c,u,co,'purchase.receive',f'{i}:{receipt}');return {'id':b,'receipt_id':receipt,'replayed':False}
 
 def cancel(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'compras',True)
         o=one(c,'SELECT * FROM purchase_orders WHERE company_id=? AND id=?',(co,i))
         if o['status']!='pendiente':raise HTTPException(409,'Pedido no pendiente')
+        if c.execute('SELECT 1 FROM purchase_lines WHERE order_id=? AND received_qty>0',(i,)).fetchone():raise HTTPException(409,'Pedido parcialmente recibido; no se puede cancelar sin regularizar la mercancía')
         c.execute("UPDATE purchase_orders SET status='cancelado' WHERE company_id=? AND id=?",(co,i))
         audit(c,u,co,'purchase.cancel',i);return {'ok':True}
 
