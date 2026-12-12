@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.3.0
+# ERP360 Business Suite · v0.4.0-alpha.1
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -58,3 +58,15 @@ No hay conexión con AEAT/ATC, bancos, Seguridad Social ni terceros. Repositorio
 - Centros de trabajo asociados a los documentos de ventas.
 - Migración automática del esquema de la versión 0.2 al arrancar. Antes de actualizar, detener el servidor y ejecutar `python backup.py` desde la carpeta antigua (copiar antes el script si no existe). Conservar la copia fuera del directorio de instalación.
 - Pruebas automatizadas: `python -m pytest -q` (instalar también pytest).
+
+## Novedades 0.4 alfa 1
+
+- Almacenes independientes por empresa, vinculables a un centro.
+- Pedidos de compra multilínea, costes e impuestos manuales; cancelación y recepción íntegra, una sola vez.
+- Libro de movimientos: entrada, salida, traspaso entre almacenes; cantidades en milésimas y sin stock negativo.
+- Expedición íntegra explícita de albaranes de venta. Crear o convertir un albarán no descuenta existencias automáticamente.
+- Permisos nuevos: compras y almacén. El administrador tiene acceso completo, el perfil compras tiene escritura en ambos; los permisos personalizados anteriores no ganan nuevos accesos automáticamente.
+- Migración a esquema 4: realizar copia de seguridad antes de arrancar la actualización.
+- Pruebas de regresión incluidas en tests/test_v04.py. No implica certificación ni validación comercial.
+
+Pendiente: recepciones parciales, devoluciones, tarifas por proveedor, inventario con recuento formal, lotes y números de serie, valoración FIFO/PMP, alertas, edición de almacenes, idempotencia de movimientos manuales y pruebas de concurrencia/seguridad. Las ventas pueden continuar hasta borrador de factura sin expedición; no es un sistema fiscal ni contable.

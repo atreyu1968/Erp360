@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.3.0',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.4.0-alpha.1',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -69,13 +69,13 @@ def role(c,u,co,allowed=None):
     m=c.execute('SELECT role FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co)).fetchone()
     if not m or (allowed and m['role'] not in allowed):raise HTTPException(403,'Acceso no autorizado a esta empresa u operación')
     return m['role']
-MODULES=('clientes','proveedores','articulos','ventas','centros','empresa')
+MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen')
 def permissions(m):
     rr=m['role']
     if rr=='admin':return {k:'write' for k in MODULES}
-    if m['permissions'] is not None:return json.loads(m['permissions'])
+    if m['permissions'] is not None:return {k:json.loads(m['permissions']).get(k,'none') for k in MODULES}
     d={k:'read' for k in MODULES}
-    for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos'),'consulta':()}[rr]:d[k]='write'
+    for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos','compras','almacen'),'consulta':()}[rr]:d[k]='write'
     return d
 def permit(c,u,co,k,write=False):
     m=one_membership(c,u,co);a=permissions(m).get(k,'none')
@@ -202,4 +202,6 @@ def logs(co:int,r:Request):
     with db() as c:u=auth(c,r);role(c,u,co,{'admin'});return rows(c,'SELECT a.*,u.email FROM audit a JOIN users u ON a.user_id=u.id WHERE a.company_id=? ORDER BY a.id DESC LIMIT 200',(co,))
 from extension import register
 register(globals())
+from logistics import register_logistics
+register_logistics(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
