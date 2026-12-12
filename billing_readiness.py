@@ -10,6 +10,7 @@ from fiscal_lab_pdf import archive_check
 from verifactu_xml import report_data as xml_report
 from verifactu_queue import hash_bytes,mock_response,WAIT,MAX_ATTEMPTS
 from verifactu_connection import local_report
+from billing_audit import check_extended
 
 BLOCKERS=[
  ('emision','Numeración fiscal, emisión y registro de alta atómicos','Motor aislado de ensayo; emisión fiscal no implementada'),
@@ -21,6 +22,11 @@ BLOCKERS=[
  ('recuperacion','Continuidad, conservación y exportación reglamentaria','Copias locales; pruebas integrales pendientes'),
  ('seguridad','Control de cambios, acceso y auditoría de seguridad','Sin auditoría independiente'),
  ('identidad','Autorización y confianza de certificados','Sin verificación de titularidad/revocación'),
+ ('facturae','Facturae 3.2.2, XAdES y recepción','Firma ficticia; confianza, revocación y validación oficial pendientes'),
+ ('face','FACe y DIR3','Directorio local sin verificación oficial ni presentación'),
+ ('ubl','UBL 2.5 y EN 16931','Perfil sintético; XSD y reglas oficiales pendientes'),
+ ('b2b','Estados B2B y solución pública','Historial local; formato, plazos y comunicaciones oficiales pendientes'),
+ ('contabilidad','Integración contable y tesorería','Propuestas no contabilizadas; sin diario ni cobros reales'),
  ('declaracion','Declaración responsable del productor por versión','No emitida; cumplimiento no acreditado')
 ]
 QUERIES={
@@ -68,6 +74,7 @@ def check_company(c,co):
     checks['cadena_lab']=len(chain['issues'])
     checks['emision_lab']=len(issuance_check(c,co)['issues'])
     checks['pdf_archivados_lab']=len(archive_check(c,co))
+    checks.update(check_extended(c,co))
     return checks
 
 def report(co:int,r:Request):
@@ -76,4 +83,4 @@ def report(co:int,r:Request):
         checks=check_company(c,co);cert=local_report(c,co)['local_certificate']
     vectors=selftest()['ok']
     xml=xml_report(os.environ.get('ERP_VF_XSD_DIR',str(Path(__file__).parent/'aeat_xsd')))
-    return {'version':app.version,'generated':datetime.now(timezone.utc).isoformat(),'environment':'DEVELOPMENT_ONLY','production_ready':False,'declaration_issued':False,'internal_checks_ok':not any(checks.values()) and vectors,'checks':checks,'hash_vectors_ok':vectors,'local_xsd_status':xml['status'],'local_xsd_valid':xml['valid'],'certificate_local':cert,'blockers':[{'id':k,'requirement':title,'status':s} for k,title,s in BLOCKERS]}
+    return {'version':app.version,'generated':datetime.now(timezone.utc).isoformat(),'environment':'DEVELOPMENT_ONLY','production_ready':False,'declaration_issued':False,'internal_checks_ok':not any(checks.values()) and vectors and xml['valid'] is not False,'checks':checks,'hash_vectors_ok':vectors,'local_xsd_status':xml['status'],'local_xsd_valid':xml['valid'],'certificate_local':cert,'blockers':[{'id':k,'requirement':title,'status':s} for k,title,s in BLOCKERS]}
