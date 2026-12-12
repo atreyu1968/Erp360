@@ -102,6 +102,23 @@ def inspect(path):
                     if n>len(plan) or e['sequence']!=n or e['company_id']!=a['company_id'] or digest(e['data'])!=e['data_hash'] or not j or j['company_id']!=a['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=p['journal'] or (e['event_date'],e['amount'])!=(plan[n-1]['date'],plan[n-1]['amount']):raise ValueError()
             except (ValueError,TypeError,KeyError,HTTPException):
                 results['invalid_adjustments'].append({'id':a['id']})
+        results['invalid_year_closings']=[]
+        for a in c.execute('SELECT * FROM accounting_year_closings'):
+            try:
+                x=json.loads(a['data']);p=x['proposal']
+                y=c.execute('SELECT * FROM accounting_years WHERE company_id=? AND id=?',(a['company_id'],a['year_id'])).fetchone()
+                if digest(a['data'])!=a['data_hash'] or not y or y['status']!='cerrado' or (p['year_id'],p['next_year_id'],p['preclose_number'])!=(a['year_id'],a['next_year_id'],a['preclose_number']):raise ValueError()
+                es=[dict(e) for e in c.execute("""SELECT e.kind,j.id,j.year_id,j.number,j.entry_date,j.center_id,j.posted_hash
+                    FROM accounting_year_closing_entries e JOIN journal_entries j ON j.id=e.entry_id WHERE e.closing_id=? ORDER BY j.id""",(a['id'],))]
+                if es!=x['entries']:raise ValueError()
+                for kind,stages in p['stages'].items():
+                    ids=[e['id'] for e in es if e['kind']==kind]
+                    if len(ids)!=len(stages):raise ValueError()
+                    for eid,s in zip(ids,stages):
+                        j=c.execute('SELECT draft,company_id,status FROM journal_entries WHERE id=?',(eid,)).fetchone()
+                        if not j or j['company_id']!=a['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=s:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['invalid_year_closings'].append({'id':a['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
