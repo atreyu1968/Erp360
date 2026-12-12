@@ -206,6 +206,9 @@ def export(co:int,r:Request,kind:str,format:str,year_id:int,start:str|None=None,
            include_children:bool=False,level:str='exact',compare_year_id:int|None=None,compare_end:str|None=None):
     if kind not in TITLES or format not in ('pdf','xlsx','zip'):raise HTTPException(422,'Informe o formato inválido')
     if format=='zip' and kind!='cierre':raise HTTPException(422,'ZIP reservado al expediente de cierre')
+    if kind!='mayor' and (account_id is not None or include_children):raise HTTPException(422,'Filtro de cuenta reservado al mayor')
+    if kind!='estados' and (compare_year_id is not None or compare_end is not None):raise HTTPException(422,'Comparativo reservado a estados financieros')
+    if compare_end is not None and compare_year_id is None:raise HTTPException(422,'Selecciona ejercicio comparativo')
     with db() as c:
         c.execute('BEGIN');u=auth(c,r);permit(c,u,co,'contabilidad')
         y=get_year(c,co,year_id);company=one(c,'SELECT name,tax_id FROM companies WHERE id=?',(co,))
@@ -216,7 +219,14 @@ def export(co:int,r:Request,kind:str,format:str,year_id:int,start:str|None=None,
             'desde':d.get('start',y['start_date']),'hasta':d.get('end',y['end_date']),'corte':d.get('as_of','No aplicable'),
             'centro':center_id if center_id is not None else 'Todos','generado_utc':datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'estado':'INTERNO NO OFICIAL','moneda':'EUR','filas':count,'huella_datos_sha256':digest_bytes(canonical(data).encode('utf-8'))}
-        if kind=='estados':meta['clasificacion_completa']=str(d['complete_mapping'])
+        if kind=='mayor':
+            a=one(c,'SELECT code,name FROM accounting_accounts WHERE company_id=? AND id=?',(co,account_id))
+            meta['cuenta']=a['code']+' · '+a['name'];meta['incluye_subcuentas']=str(include_children)
+        if kind=='balance':meta['agrupacion']=level;meta['cuadrado']=str(d['balanced']);meta['anomalias']=len(d['anomalies'])
+        if kind=='estados':
+            meta['clasificacion_completa']=str(d['complete_mapping']);meta['archivo_previo_al_cierre']=str(d.get('archived_preclose',False))
+            if data['comparison']:
+                v=data['comparison'];meta['comparativo']=str(v['year_id'])+' · '+v['start']+' a '+v['end']+' · corte '+str(v['as_of']);meta['comparativo_clasificacion_completa']=str(v['complete_mapping'])
         if kind=='fiscal':meta['pendientes']=len(d['pending']);meta['incidencias']=len(d['issues'])
         if kind=='cierre':meta['corte']='Pre-cierre '+str(d['as_of'])+' / diario '+str(data['journal_scope']['as_of'])
     if format=='xlsx':body=xlsx(meta,sheets);media='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
