@@ -249,6 +249,10 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_role('button',name='Ver revisión',exact=True)).to_be_visible()
             expect(page.locator('#fields')).to_contain_text('Diferencia indicativa')
             page.keyboard.press('Escape')
+            # Ensure the asynchronous fiscal dialog is closed before the next navigation.
+            if page.locator('#modal').is_visible():
+                page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             # Asset acquisition, inventory registration and first depreciation.
             chart={a['code']:a['id'] for a in ctx.request.get(url+f'/api/c/{co}/accounting/accounts').json()['accounts']}
             acq=post(f'/c/{co}/accounting/journal',{'request_key':'browser-asset-acq-0001','date':'2026-08-03','description':'Compra equipo','lines':[{'account_id':chart['217'],'debit':120000,'credit':0},{'account_id':chart['572'],'debit':0,'credit':120000}]})['id']
