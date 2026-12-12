@@ -35,7 +35,7 @@ def make_plan(c,co,doc,w):
     # Earliest expiration first; undated identifiers follow. Expired stock is excluded.
     units=rows(c,"""SELECT t.id,t.product_id,t.kind,t.code,t.expires,SUM(e.quantity) AS quantity
        FROM trace_units t JOIN trace_events e ON e.trace_id=t.id AND e.company_id=t.company_id
-       WHERE t.company_id=? AND e.warehouse_id=? AND (t.expires IS NULL OR t.expires>=?)
+       WHERE t.company_id=? AND e.warehouse_id=? AND (t.expires IS NULL OR t.expires>=?) AND NOT EXISTS(SELECT 1 FROM trace_holds h WHERE h.company_id=t.company_id AND h.trace_id=t.id)
        GROUP BY t.id HAVING SUM(e.quantity)>0
        ORDER BY t.expires IS NULL,t.expires,t.id""",(co,w['id'],today))
     left={x['id']:x['quantity'] for x in units};free={};result=[]

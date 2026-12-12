@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.13
+# ERP360 Business Suite · v0.4.0-alpha.14
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -118,3 +118,7 @@ Expedición de albaranes con selección FEFO voluntaria. Vista previa de lotes y
 ## Novedades 0.4 alfa 13
 
 Recepciones parciales con asignación opcional de identificadores previamente registrados por artículo, cantidad por lote y unidad por serie. El movimiento de entrada, identificación y recepción quedan vinculados en la misma transacción. Consulta en el pedido de compra. Devoluciones trazadas de clientes y a proveedores vinculadas al movimiento original, con cantidades acumuladas máximas por identificador y para el componente sin identificar. Las series no pueden duplicarse simultáneamente; en devoluciones a proveedor se exige saldo identificado en el almacén original. La devolución a proveedor se basa en el saldo agregado del identificador, no en la procedencia física de cada unidad de un lote. No se generan facturas rectificativas ni asientos. Los lotes vencidos devueltos permanecen identificados y se excluyen del FEFO, pero no existe cuarentena general. No se reconstruye la trazabilidad de movimientos antiguos. Migración al esquema 16; copia previa. Pendiente: reservas por identificador, obligatoriedad por artículo, retirada de producto y pruebas físicas.
+
+## Novedades 0.4 alfa 14
+
+Panel de calidad y alertas de caducidad (30 días por defecto, API de 0 a 365 días). Cuarentena global del identificador dentro de la empresa, con motivo y auditoría de bloqueo/liberación. FEFO, planificación y aprovisionamiento excluyen identificadores bloqueados o vencidos; las salidas ordinarias ya excluyen toda mercancía identificada. Se impiden desasignaciones y salidas manuales de identificadores bloqueados/vencidos; se admiten traspasos trazados y devoluciones a proveedor. La liberación de cuarentena no elimina el bloqueo por caducidad. Informe de retirada con clientes, albaranes, devoluciones y recepciones documentadas; no envía avisos y no reconstruye operaciones antiguas sin identificación. Fecha de caducidad según UTC, vencida desde el día siguiente. No hay disposición final de mercancías, reservas específicas por identificador ni trazabilidad obligatoria por artículo; se mantienen pendientes antes del cierre logístico. Migración al esquema 17; copia previa.

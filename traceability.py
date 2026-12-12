@@ -85,6 +85,9 @@ def trace_move(co:int,i:int,r:Request,d:dict):
         if prev:
             if prev['payload']!=payload:raise HTTPException(409,'Clave reutilizada con datos distintos')
             return {'id':prev['id'],'batch_id':prev['batch_id'],'replayed':True}
+        if k in ('desasignar','salida'):
+            from quality import unavailable
+            if unavailable(c,co,i):raise HTTPException(409,'Identificador bloqueado o caducado; utiliza devolución a proveedor o traspaso trazado')
         if k=='asignar':
             from reservations import reserved_sales
             if balance(c,co,w,p)-reserved(c,co,w,p)-reserved_sales(c,co,w,p)<q:raise HTTPException(409,'Existencias sin asignar insuficientes')
