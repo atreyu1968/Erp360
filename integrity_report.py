@@ -16,6 +16,7 @@ CHECKS={
  'cross_company_trace':"""SELECT e.id FROM trace_events e JOIN warehouses w ON w.id=e.warehouse_id JOIN trace_units t ON t.id=e.trace_id WHERE e.company_id!=w.company_id OR e.company_id!=t.company_id""",
  'cross_company_documents':"""SELECT d.id FROM documents d JOIN contacts c ON c.id=d.contact_id LEFT JOIN lines l ON l.document_id=d.id LEFT JOIN products p ON p.id=l.product_id WHERE d.company_id!=c.company_id OR (p.id IS NOT NULL AND d.company_id!=p.company_id)""",
  'invalid_receipt_quantities':"""SELECT id FROM purchase_lines WHERE received_qty<0 OR received_qty>quantity""",
+ 'invalid_account_parent':"""SELECT a.id FROM accounting_accounts a LEFT JOIN accounting_accounts p ON p.id=a.parent_id WHERE (length(a.code)=3 AND a.parent_id IS NOT NULL) OR (length(a.code)>3 AND (p.id IS NULL OR p.company_id<>a.company_id OR p.code<>substr(a.code,1,3) OR p.parent_id IS NOT NULL OR (a.active=1 AND p.active=0)))""",
  'missing_admin':"""SELECT c.id FROM companies c WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id) AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id AND m.role='admin')"""
 }
 
