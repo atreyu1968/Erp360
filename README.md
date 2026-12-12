@@ -207,3 +207,17 @@ Para validar, descarga los XSD oficiales con acceso autorizado y deposita Sumini
 ## 0.5 Alfa 9.2 — QR de ensayo
 
 Facturación > Laboratorio > QR de ensayo. Conforme a las características técnicas descritas en el documento AEAT v0.5.0 (10/12/2025), se construye una URL del portal de pruebas con los cuatro parámetros obligatorios, codificación UTF-8 y escape de caracteres ASCII reservados, fecha DD-MM-AAAA e importe exacto en céntimos. QR nivel M; hoja PDF vectorial con matriz de 35 mm y espacio blanco de 6 mm alrededor. Vista previa y descargas PNG/PDF autenticadas. NIF fijo deliberadamente inválido, sin acceso a borradores o datos reales. No se envían peticiones de red a Hacienda; si un usuario escanea el QR con su dispositivo, este podría abrir el portal de pruebas. No se incorpora QR a los borradores comerciales ni la leyenda de factura verificable. Pruebas independientes de decodificación PNG con zxing-cpp y contenido PDF. Esquema 26. Referencia: https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/informacion-tecnica/caracteristicas-qr-especificaciones-servicio-cotejo-factura.html . Validación física de impresión y cotejo externo pendientes.
+
+## 0.5 Alfa 9.3 — custodia local de certificados
+
+Solo administración de empresa: Facturación > Laboratorio > Certificado digital. Importación P12/PFX mediante CLI local, no por navegador. El operador de servidor debe verificar titularidad y autorización del certificado. Con la versión instalada y migrada, ejecuta desde el directorio de la versión activa usando su Python del entorno virtual:
+
+```powershell
+python certificate_vault.py init-key --path C:\\ERP360-secrets\\master.secret
+$env:ERP_CERT_KEY_FILE = 'C:\\ERP360-secrets\\master.secret'
+$env:ERP_DB = 'RUTA_ABSOLUTA_A_LA_BASE_INSTALADA'
+python certificate_vault.py import --company 1 --file C:\\ruta\\certificado.pfx
+python certificate_vault.py verify --company 1
+```
+
+Crea antes la carpeta externa y restringe ACL a la cuenta de servicio y administradores autorizados (Windows no aplica chmod POSIX); en Linux la clave requiere permisos 0600. Usa las mismas variables al arrancar ERP360 y protege la clave separadamente de las copias SQLite. Importación solicita contraseña sin eco; no persiste contraseña original. El PKCS12 se normaliza y cifra con AES-256-GCM, nonce aleatorio y AAD ligado a empresa. No exporta claves privadas. `--replace` sustituye explícitamente un certificado existente. Registro de eventos, huella y fechas, aviso de renovación a 30 días y retirada desde la interfaz. Copias de seguridad pueden conservar material cifrado: retirada no equivale a revocación ni borrado forense. Sin rotación de clave maestra, HSM, validación de cadena de confianza, comprobación OCSP/CRL ni verificación automática de titularidad. Un administrador del servidor con acceso a base y clave puede descifrar; no es una bóveda certificada. Sin conexiones tributarias ni emisión fiscal. Esquema 27.

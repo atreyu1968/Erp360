@@ -11,3 +11,10 @@ __pycache__/
 backups/
 *.pem
 *.key
+*.p12
+*.pfx
+*.der
+*.crt
+*.cer
+*.secret
+*.vault
