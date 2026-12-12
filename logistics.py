@@ -69,7 +69,8 @@ def entry(c,co,b,w,p,q,unit_cost=None):
     if balance(c,co,w,p)+q<0: raise HTTPException(409,'Existencias insuficientes')
     if q<0:
         from traceability import reserved
-        if balance(c,co,w,p)+q<reserved(c,co,w,p):raise HTTPException(409,'La salida consumiría existencias asignadas a lotes o series; utiliza la operación trazada o desasigna explícitamente')
+        from reservations import reserved_sales
+        if balance(c,co,w,p)+q<reserved(c,co,w,p)+reserved_sales(c,co,w,p):raise HTTPException(409,'La salida consumiría existencias reservadas para ventas o asignadas a lotes/series')
     c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity,unit_cost) VALUES(?,?,?,?,?,?)',(b,co,w,p,q,unit_cost))
 
 def warehouses(co:int,r:Request):
@@ -88,8 +89,17 @@ def warehouse(co:int,r:Request,d:dict):
 
 def stock(co:int,r:Request):
     with db() as c:
+        c.execute('BEGIN')
         permit(c,auth(c,r),co,'almacen')
-        return rows(c,'SELECT w.id AS warehouse_id,w.name AS warehouse,p.id AS product_id,p.sku,p.name AS product,SUM(m.quantity) AS quantity FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id WHERE m.company_id=? GROUP BY w.id,p.id ORDER BY w.name,p.name',(co,))
+        result=rows(c,'SELECT w.id AS warehouse_id,w.name AS warehouse,p.id AS product_id,p.sku,p.name AS product,SUM(m.quantity) AS quantity FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id WHERE m.company_id=? GROUP BY w.id,p.id ORDER BY w.name,p.name',(co,))
+        from reservations import reserved_map
+        from traceability import reserved
+        committed=reserved_map(c,co)
+        for x in result:
+            x['reserved_qty']=committed.get((x['warehouse_id'],x['product_id']),0)
+            x['traced_qty']=reserved(c,co,x['warehouse_id'],x['product_id'])
+            x['available_qty']=x['quantity']-x['reserved_qty']-x['traced_qty']
+        return result
 
 def movements(co:int,r:Request):
     with db() as c:
@@ -214,6 +224,8 @@ def dispatch(co:int,i:int,r:Request,d:dict):
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);permit(c,u,co,'almacen',True)
         doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='albaran'",(co,i));w=get_warehouse(c,co,d.get('warehouse_id'))
         if doc['center_id'] is not None and w['center_id']!=doc['center_id']:raise HTTPException(422,'El almacén debe pertenecer al centro del albarán')
+        from reservations import consume
+        consume(c,co,u,doc,w['id'])
         b=batch(c,co,u,'expedicion',i,'Salida por albarán de venta')
         for l in c.execute('SELECT * FROM lines WHERE document_id=?',(i,)):
             entry(c,co,b,w['id'],l['product_id'],-l['quantity'])

@@ -86,7 +86,8 @@ def trace_move(co:int,i:int,r:Request,d:dict):
             if prev['payload']!=payload:raise HTTPException(409,'Clave reutilizada con datos distintos')
             return {'id':prev['id'],'batch_id':prev['batch_id'],'replayed':True}
         if k=='asignar':
-            if balance(c,co,w,p)-reserved(c,co,w,p)<q:raise HTTPException(409,'Existencias sin asignar insuficientes')
+            from reservations import reserved_sales
+            if balance(c,co,w,p)-reserved(c,co,w,p)-reserved_sales(c,co,w,p)<q:raise HTTPException(409,'Existencias sin asignar insuficientes')
             if t['kind']=='serie' and c.execute('SELECT COALESCE(SUM(quantity),0) FROM trace_events WHERE company_id=? AND trace_id=?',(co,i)).fetchone()[0]!=0:raise HTTPException(409,'Serie ya presente en otro almacén')
         elif trace_qty(c,co,w,i)<q:raise HTTPException(409,'Cantidad trazada insuficiente')
         req=c.execute('INSERT INTO trace_requests(company_id,request_key,payload) VALUES(?,?,?)',(co,key,payload)).lastrowid

@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.10
+# ERP360 Business Suite · v0.4.0-alpha.11
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -106,3 +106,7 @@ Asistente en Compras: calcula propuestas a partir de políticas de reposición y
 ## Novedades 0.4 alfa 10
 
 Importación CSV UTF-8 con separador punto y coma, cabecera fija y plantilla descargable, hasta 2000 artículos/2 MB. Admite coma o punto decimal sin separador de miles. Vista previa de altas y cambios, actualización opcional, transacción única y rechazo si cambia el catálogo revisado. Conserva IDs, clasificación estructurada y movimientos; no elimina ni desarchiva productos. Exportación de campos básicos, con prefijo de seguridad para textos que podrían ejecutarse como fórmulas en hojas de cálculo (no es una copia de seguridad ni ida y vuelta exacta para esos textos). No exporta tarifas, inventarios ni clasificación estructurada. Búsqueda exacta por referencia o código de barras, compatible con lectores USB en modo teclado, sin asumir unicidad. Impresión individual de etiquetas EAN-13 con dígito de control válido; otros códigos se imprimen solo como texto. Pendiente comprobar impresión y lectura con dispositivos físicos, etiquetas masivas, Code 128, QR, GS1, migración de clientes/proveedores y otros formatos. Migración al esquema 13; copia previa.
+
+## Novedades 0.4 alfa 11
+
+Reservas completas de pedidos de venta en un único almacén, con stock libre no identificado por lotes/series. Una reserva activa se libera expresamente o se consume al expedir el albarán derivado, en la misma transacción de salida. Se protegen las cantidades reservadas en todos los movimientos físicos y asignaciones de trazabilidad. El stock muestra físico, reservado, identificado y libre. Planificación y propuestas de aprovisionamiento descuentan las reservas activas; todavía no incluyen pedidos sin reserva, lotes vencidos ni previsiones. No hay reservas parciales, caducidad automática, asignación documental de lotes/series ni FEFO. Una reserva no se consume al convertir el pedido a albarán o borrador de factura, solo al expedir. Migración al esquema 14; realizar copia previa. Pruebas incluidas.

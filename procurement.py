@@ -42,14 +42,16 @@ def build(c,co,mode):
       JOIN contacts s ON s.id=t.supplier_id AND s.company_id=t.company_id AND s.active=1 AND s.kind='proveedor'
       WHERE t.company_id=? AND t.active=1 ORDER BY t.min_qty,t.id""",(co,)):
         tariffs[t['product_id']].append(t)
+    from reservations import reserved_map
+    commitments=reserved_map(c,co)
     result=[]
     for p in policies:
         w,pid=p['warehouse_id'],p['product_id'];k=(w,pid)
-        pos=physical.get(k,0)+pending.get(k,0)
+        pos=physical.get(k,0)+pending.get(k,0)-commitments.get(k,0)
         need=p['max_qty']-pos if pos<=p['reorder_qty'] else 0
         if need<=0:continue
         row={'warehouse_id':w,'warehouse':p['warehouse'],'product_id':pid,'sku':p['sku'],'product':p['product'],
-             'physical':physical.get(k,0),'pending':pending.get(k,0),'need':need,'tax':p['tax'],'max_qty':p['max_qty']}
+             'physical':physical.get(k,0),'pending':pending.get(k,0),'reserved':commitments.get(k,0),'need':need,'tax':p['tax'],'max_qty':p['max_qty']}
         suppliers=defaultdict(list)
         for t in tariffs[pid]:suppliers[t['supplier_id']].append(t)
         candidates=[]
