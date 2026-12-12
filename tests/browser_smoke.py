@@ -108,6 +108,13 @@ with tempfile.TemporaryDirectory() as tmp:
             data=ctx.request.get(url+f'/api/c/{co}/billing/preparations/{prep}/accounting').json()
             assert len(data['history'])==1 and data['history'][0]['debit_total']==10700 and data['history'][0]['credit_total']==10700 and not data['posted'],data
             page.keyboard.press('Escape')
+            # Extended billing audit and production blockers are visible in the actual UI.
+            page.get_by_role('tab',name='Laboratorio',exact=True).click()
+            page.get_by_role('button',name='Auditoría técnica',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('auditoría ampliada')
+            expect(page.locator('#fields')).to_contain_text('propuestas contables')
+            expect(page.locator('#fields')).to_contain_text('NO APTO PARA EMISIÓN FISCAL')
+            page.keyboard.press('Escape')
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
