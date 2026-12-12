@@ -59,6 +59,7 @@ def prepare(co:int,r:Request,d:dict):
         if type(source) is not int or type(sid) is not int:raise HTTPException(422,'Selecciona documento y serie')
         doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='factura_borrador'",(co,source))
         series=one(c,"SELECT * FROM invoice_series WHERE company_id=? AND id=? AND kind IN ('ordinaria','simplificada')",(co,sid))
+        if date.fromisoformat(doc['date']).year!=series['year']:raise HTTPException(422,'El documento y la serie deben corresponder al mismo ejercicio')
         old=c.execute('SELECT p.* FROM invoice_preparations p JOIN invoice_source_links l ON l.preparation_id=p.id WHERE p.company_id=? AND l.source_id=?',(co,source)).fetchone()
         if old:
             if old['series_id']!=sid or len(json.loads(old['snapshot']).get('source_ids',[source]))>1:raise HTTPException(409,'El documento ya tiene una preparación')
