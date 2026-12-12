@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.5
+# ERP360 Business Suite · v0.4.0-alpha.6
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -86,3 +86,7 @@ Tarifas de proveedor por artículo y tramo mínimo, referencia externa, descuent
 ## Novedades 0.4 alfa 5
 
 Familias y subfamilias de dos niveles, marca, fabricante y unidades por embalaje. La clasificación estructurada es independiente del campo libre de familia anterior, que se conserva. Los artículos se clasifican desde su listado. Inventarios físicos parciales por almacén, hasta 100 artículos por recuento: apertura con instantánea de cantidades y revisión por artículo, recuento ciego en el formulario de cierre, regularizaciones mediante movimientos auditados y cancelación sin ajuste. Si hay un movimiento posterior a la apertura en un artículo seleccionado, se rechaza el cierre y se debe repetir el recuento. El listado histórico muestra hasta 200 inventarios. Migración a esquema 8: copia previa. Pendientes: edición de familias, fotos, fichas técnicas, códigos alternativos, recuentos grandes/importación, guardado de recuentos intermedios, lotes, series y valoración. Pruebas incluidas, ejecución pendiente.
+
+## Novedades 0.4 alfa 6
+
+Trazabilidad voluntaria de lotes y números de serie por artículo, fechas de fabricación y caducidad, asignación a stock existente, desasignación, traspaso y salida física trazada con histórico. Una serie solo representa una unidad simultánea. El stock asignado queda protegido de salidas ordinarias; para expedir un albarán o devolver mercancía mediante el circuito anterior, hay que desasignar expresamente las cantidades correspondientes. Todavía no existe vínculo obligatorio de lote/serie a cada línea de recepción, expedición, devolución o inventario; tampoco FEFO ni bloqueo por caducidad. La interfaz indica caducidades vencidas según la fecha local. Migración al esquema 9, realizar copia previa. Pruebas incluidas.

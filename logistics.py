@@ -67,6 +67,9 @@ def batch(c,co,u,kind,source,reason):
 def entry(c,co,b,w,p,q):
     get_warehouse(c,co,w);get_product(c,co,p,False)
     if balance(c,co,w,p)+q<0: raise HTTPException(409,'Existencias insuficientes')
+    if q<0:
+        from traceability import reserved
+        if balance(c,co,w,p)+q<reserved(c,co,w,p):raise HTTPException(409,'La salida consumiría existencias asignadas a lotes o series; utiliza la operación trazada o desasigna explícitamente')
     c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity) VALUES(?,?,?,?,?)',(b,co,w,p,q))
 
 def warehouses(co:int,r:Request):
