@@ -36,28 +36,28 @@ def profile(co:int,r:Request):
     with db() as c:u=auth(c,r);permit(c,u,co,'empresa');return dict(one(c,'SELECT * FROM companies WHERE id=?',(co,)))
 def update_profile(co:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'empresa',True);c.execute('UPDATE companies SET name=?,trade_name=?,address=?,postcode=?,city=?,province=?,country=?,email=?,phone=?,website=? WHERE id=?',(value(d,'name'),optional(d,'trade_name'),optional(d,'address',250),optional(d,'postcode',15),optional(d,'city'),optional(d,'province'),optional(d,'country',80),optional(d,'email',254),optional(d,'phone',40),optional(d,'website',250),co));audit(c,u,co,'company.update',co);return {'ok':True}
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'empresa',True);c.execute('UPDATE companies SET name=?,trade_name=?,address=?,postcode=?,city=?,province=?,country=?,email=?,phone=?,website=? WHERE id=?',(value(d,'name'),optional(d,'trade_name'),optional(d,'address',250),optional(d,'postcode',15),optional(d,'city'),optional(d,'province'),optional(d,'country',80),optional(d,'email',254),optional(d,'phone',40),optional(d,'website',250),co));audit(c,u,co,'company.update',co);return {'ok':True}
 def centers(co:int,r:Request):
     with db() as c:u=auth(c,r);permit(c,u,co,'centros');return rows(c,'SELECT * FROM centers WHERE company_id=? ORDER BY name',(co,))
 def create_center(co:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'centros',True)
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'centros',True)
         try:i=c.execute('INSERT INTO centers(company_id,code,name,address,postcode,city,province,phone) VALUES(?,?,?,?,?,?,?,?)',(co,*center_fields(d))).lastrowid
         except sqlite3.IntegrityError:raise HTTPException(409,'Código de centro duplicado')
         audit(c,u,co,'center.create',i);return {'id':i}
 def update_center(co:int,i:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'centros',True);one(c,'SELECT id FROM centers WHERE company_id=? AND id=?',(co,i))
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'centros',True);one(c,'SELECT id FROM centers WHERE company_id=? AND id=?',(co,i))
         try:c.execute('UPDATE centers SET code=?,name=?,address=?,postcode=?,city=?,province=?,phone=?,active=? WHERE company_id=? AND id=?',(*center_fields(d),flag(d),co,i))
         except sqlite3.IntegrityError:raise HTTPException(409,'Código de centro duplicado')
         audit(c,u,co,'center.update',i);return {'ok':True}
 def update_contact(co:int,i:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);role(c,u,co);x=one(c,'SELECT kind FROM contacts WHERE company_id=? AND id=?',(co,i));permit(c,u,co,'clientes' if x['kind']=='cliente' else 'proveedores',True)
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);role(c,u,co);x=one(c,'SELECT kind FROM contacts WHERE company_id=? AND id=?',(co,i));permit(c,u,co,'clientes' if x['kind']=='cliente' else 'proveedores',True)
         c.execute('UPDATE contacts SET name=?,tax_id=?,email=?,phone=?,address=?,postcode=?,city=?,province=?,country=?,notes=?,active=? WHERE company_id=? AND id=?',(*contact_fields(d),flag(d),co,i));audit(c,u,co,'contact.update',i);return {'ok':True}
 def update_product(co:int,i:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'articulos',True);one(c,'SELECT id FROM products WHERE company_id=? AND id=?',(co,i))
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'articulos',True);one(c,'SELECT id FROM products WHERE company_id=? AND id=?',(co,i))
         try:c.execute('UPDATE products SET sku=?,name=?,price=?,tax=?,category=?,unit=?,barcode=?,cost=?,notes=?,active=? WHERE company_id=? AND id=?',(*product_fields(d),flag(d),co,i))
         except sqlite3.IntegrityError:raise HTTPException(409,'Referencia duplicada')
         audit(c,u,co,'product.update',i);return {'ok':True}

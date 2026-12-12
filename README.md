@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.16
+# ERP360 Business Suite · v0.4.0-beta.1
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -130,3 +130,20 @@ Reservas completas por identificador mediante selección FEFO previa y confirmad
 ## Novedades 0.4 alfa 16
 
 Política por artículo: voluntaria (valor inicial), lote obligatorio o serie obligatoria. Solo se puede cambiar de política con saldo físico cero en todos los almacenes. Requiere escritura de artículos y almacén. Las recepciones identificadas deben cubrir toda la cantidad y el tipo exigido; los movimientos genéricos, expediciones ordinarias, reservas ordinarias, desasignaciones, devoluciones sin identificar y ajustes físicos sin identificación quedan bloqueados. Se permiten expediciones FEFO, reservas FEFO, movimientos trazados y devoluciones identificadas compatibles con la política. Un inventario físico sin diferencia puede cerrarse; las diferencias necesitan un futuro procedimiento de regularización identificada. No se convierte retroactivamente la trazabilidad histórica; devoluciones antiguas incompatibles requieren intervención controlada, no desactivar la política con existencias. No hay reserva mixta, ajuste de inventario por identificador ni trazabilidad obligatoria en pedidos aún no recibidos/expedidos. Migración al esquema 19; copia previa.
+
+## 0.4 Beta 1 — consolidación técnica
+
+Se inicia la beta técnica, no una versión de producción. Se serializan las altas y ediciones de datos maestros, altas de empresas y usuarios, creación y conversión documental desde la comprobación de permisos mediante BEGIN IMMEDIATE. Nuevas pruebas simultáneas con dos sesiones independientes: reserva competitiva del mismo stock, doble expedición, referencia de producto duplicada y protección del último administrador. Prueba de copia SQLite, restauración en una base aislada, aislamiento empresarial y detección de alteración intencionada de una copia de prueba.
+
+### Diagnóstico local de integridad
+
+Desde el directorio de ERP360, ejecutar:
+
+```sh
+python backup.py data/erp.sqlite3
+python integrity_report.py data/erp.sqlite3
+```
+
+El segundo comando abre una instantánea de lectura, no cambia datos, devuelve JSON y código de salida 0 si las comprobaciones pasan o 1 si detecta incoherencias. Comprueba integridad SQLite, claves foráneas, saldos negativos, duplicación de series, compromisos superiores a existencias, referencias cruzadas entre empresas y cantidades recibidas. Requiere esquema actual. Los identificadores internos del informe no deben divulgarse a terceros. Para restauración real: detener la aplicación, preservar una copia de la base original y sus archivos WAL/SHM, probar primero la copia en un directorio aislado; no sustituir una base activa.
+
+Sin cambio de esquema (19). Pendientes: pruebas de navegador y dispositivos, carga sostenida multiusuario, copias cifradas y restauración operativa, auditoría de seguridad independiente, reservas mixtas y parciales y ajustes de inventario identificados. SQLite debe permanecer en disco local del servidor, no en una carpeta compartida entre terminales. Las terminales acceden mediante HTTP(S) al servidor. No certifica preparación comercial ni fiscal.

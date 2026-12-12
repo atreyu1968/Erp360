@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.4.0-alpha.16',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.4.0-beta.1',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -126,7 +126,7 @@ def companies(r:Request):
 @app.post('/api/companies')
 def create_company(r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);platform(u);reg=value(d,'region')
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);platform(u);reg=value(d,'region')
         if reg not in ('IVA','IGIC'):raise HTTPException(422,'Régimen no válido')
         e=email({'email':d.get('admin_email')});p=d.get('admin_password');existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
         uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(p)))).lastrowid
@@ -138,7 +138,7 @@ def users(co:int,r:Request):
 @app.post('/api/c/{co}/users')
 def add_user(co:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);role(c,u,co,{'admin'});e=email(d);rr=value(d,'role')
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);role(c,u,co,{'admin'});e=email(d);rr=value(d,'role')
         if rr not in ROLES:raise HTTPException(422,'Rol inválido')
         existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
         uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(d.get('password'))))).lastrowid
@@ -151,7 +151,7 @@ def contacts(co:int,r:Request):
 @app.post('/api/c/{co}/contacts')
 def contact(co:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);k=value(d,'kind');allowed={'cliente':{'admin','ventas'},'proveedor':{'admin','compras'}}
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);k=value(d,'kind');allowed={'cliente':{'admin','ventas'},'proveedor':{'admin','compras'}}
         if k not in allowed:raise HTTPException(422,'Tipo inválido')
         permit(c,u,co,'clientes' if k=='cliente' else 'proveedores',True);i=c.execute('INSERT INTO contacts(company_id,kind,name,tax_id,email,phone,address,postcode,city,province,country,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(co,k,*contact_fields(d))).lastrowid;audit(c,u,co,'contact.create',i);return {'id':i}
 @app.get('/api/c/{co}/products')
@@ -160,7 +160,7 @@ def products(co:int,r:Request):
 @app.post('/api/c/{co}/products')
 def product(co:int,r:Request,d:dict):
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'articulos',True);sku=value(d,'sku',50)
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'articulos',True);sku=value(d,'sku',50)
         if c.execute('SELECT 1 FROM products WHERE company_id=? AND sku=?',(co,sku)).fetchone():raise HTTPException(409,'Referencia duplicada')
         i=c.execute('INSERT INTO products(company_id,sku,name,price,tax,category,unit,barcode,cost,notes) VALUES(?,?,?,?,?,?,?,?,?,?)',(co,*product_fields(d))).lastrowid;audit(c,u,co,'product.create',i);return {'id':i}
 KINDS=['presupuesto','pedido','albaran','factura_borrador']
@@ -174,7 +174,7 @@ def document(co:int,i:int,r:Request):
 def create_document(co:int,r:Request,d:dict):
     from datetime import date
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'ventas',True);k=value(d,'kind')
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);k=value(d,'kind')
         if k not in KINDS:raise HTTPException(422,'Tipo inválido')
         ct=one(c,"SELECT id FROM contacts WHERE id=? AND company_id=? AND kind='cliente' AND active=1",(d.get('contact_id'),co));ls=d.get('lines')
         if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Añade entre 1 y 100 líneas')
@@ -192,7 +192,7 @@ def create_document(co:int,r:Request,d:dict):
 def convert(co:int,i:int,r:Request):
     from datetime import date
     with db() as c:
-        u=auth(c,r);permit(c,u,co,'ventas',True);c.execute('BEGIN IMMEDIATE');d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
         if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
         if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
         j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid

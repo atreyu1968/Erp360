@@ -1,0 +1,35 @@
+"""Read-only integrity report for a stopped or running local ERP360 database."""
+import argparse,json,sqlite3
+from pathlib import Path
+
+CHECKS={
+ 'negative_stock':"""SELECT company_id,warehouse_id,product_id,SUM(quantity) AS quantity FROM stock_movements GROUP BY company_id,warehouse_id,product_id HAVING SUM(quantity)<0""",
+ 'negative_trace':"""SELECT company_id,warehouse_id,trace_id,SUM(quantity) AS quantity FROM trace_events GROUP BY company_id,warehouse_id,trace_id HAVING SUM(quantity)<0""",
+ 'duplicate_serial_stock':"""SELECT t.company_id,t.id,SUM(e.quantity) AS quantity FROM trace_units t JOIN trace_events e ON e.trace_id=t.id AND e.company_id=t.company_id WHERE t.kind='serie' GROUP BY t.id HAVING SUM(e.quantity) NOT IN (0,1000)""",
+ 'stock_overcommit':"""WITH physical AS (SELECT company_id,warehouse_id,product_id,SUM(quantity) q FROM stock_movements GROUP BY company_id,warehouse_id,product_id),
+ traced AS (SELECT e.company_id,e.warehouse_id,t.product_id,SUM(e.quantity) q FROM trace_events e JOIN trace_units t ON t.id=e.trace_id AND t.company_id=e.company_id GROUP BY e.company_id,e.warehouse_id,t.product_id),
+ reserved AS (SELECT r.company_id,r.warehouse_id,l.product_id,SUM(l.quantity) q FROM sale_reservations r JOIN sale_reservation_lines l ON l.reservation_id=r.id WHERE r.status='activa' AND NOT EXISTS(SELECT 1 FROM sale_reservation_trace t WHERE t.reservation_id=r.id) GROUP BY r.company_id,r.warehouse_id,l.product_id),
+ keys AS (SELECT company_id,warehouse_id,product_id FROM physical UNION SELECT company_id,warehouse_id,product_id FROM traced UNION SELECT company_id,warehouse_id,product_id FROM reserved)
+ SELECT k.*,COALESCE(p.q,0) physical,COALESCE(t.q,0) traced,COALESCE(r.q,0) reserved FROM keys k LEFT JOIN physical p USING(company_id,warehouse_id,product_id) LEFT JOIN traced t USING(company_id,warehouse_id,product_id) LEFT JOIN reserved r USING(company_id,warehouse_id,product_id) WHERE COALESCE(p.q,0)<COALESCE(t.q,0)+COALESCE(r.q,0)""",
+ 'trace_overcommit':"""SELECT r.company_id,r.warehouse_id,t.trace_id,SUM(t.quantity) reserved FROM sale_reservations r JOIN sale_reservation_trace t ON t.reservation_id=r.id WHERE r.status='activa' GROUP BY r.company_id,r.warehouse_id,t.trace_id HAVING SUM(t.quantity)>(SELECT COALESCE(SUM(e.quantity),0) FROM trace_events e WHERE e.company_id=r.company_id AND e.warehouse_id=r.warehouse_id AND e.trace_id=t.trace_id)""",
+ 'cross_company_stock':"""SELECT m.id FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id JOIN products p ON p.id=m.product_id JOIN stock_batches b ON b.id=m.batch_id WHERE m.company_id!=w.company_id OR m.company_id!=p.company_id OR m.company_id!=b.company_id""",
+ 'cross_company_trace':"""SELECT e.id FROM trace_events e JOIN warehouses w ON w.id=e.warehouse_id JOIN trace_units t ON t.id=e.trace_id WHERE e.company_id!=w.company_id OR e.company_id!=t.company_id""",
+ 'cross_company_documents':"""SELECT d.id FROM documents d JOIN contacts c ON c.id=d.contact_id LEFT JOIN lines l ON l.document_id=d.id LEFT JOIN products p ON p.id=l.product_id WHERE d.company_id!=c.company_id OR (p.id IS NOT NULL AND d.company_id!=p.company_id)""",
+ 'invalid_receipt_quantities':"""SELECT id FROM purchase_lines WHERE received_qty<0 OR received_qty>quantity""",
+ 'missing_admin':"""SELECT c.id FROM companies c WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id) AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id AND m.role='admin')"""
+}
+
+def inspect(path):
+    with sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True) as c:
+        c.row_factory=sqlite3.Row;c.execute('BEGIN')
+        integrity=[x[0] for x in c.execute('PRAGMA integrity_check')]
+        fk=[dict(x) for x in c.execute('PRAGMA foreign_key_check')]
+        results={}
+        for name,query in CHECKS.items():
+            results[name]=[dict(x) for x in c.execute(query)]
+        return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description='Comprobación de integridad sin modificar datos');p.add_argument('database',type=Path);args=p.parse_args()
+    if not args.database.is_file():p.error('Base de datos no encontrada')
+    report=inspect(args.database);print(json.dumps(report,ensure_ascii=False,indent=2));raise SystemExit(0 if report['ok'] else 1)
