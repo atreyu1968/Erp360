@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.9
+# ERP360 Business Suite · v0.4.0-alpha.10
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -102,3 +102,7 @@ Políticas de existencias por artículo y almacén: seguridad, mínimo, punto de
 ## Novedades 0.4 alfa 9
 
 Asistente en Compras: calcula propuestas a partir de políticas de reposición y compras pendientes, compara tarifas activas de proveedores activos por coste total sin impuesto o por plazo, ajusta cantidades al tramo mínimo cuando necesario y muestra el exceso respecto a la necesidad. No incrementa cantidades para alcanzar descuentos superiores. El usuario puede elegir otro proveedor de la lista y aprobar hasta 100 líneas; se crean pedidos pendientes agrupados por proveedor y almacén en una transacción. No se envían automáticamente. Sin tarifa aplicable no se propone compra automática. Se revalidan todas las propuestas seleccionadas antes del guardado y una clave de aprobación evita duplicados al reintentar. Permisos: lectura de compras y almacén, escritura de compras para aprobar. Migración al esquema 12, copia previa. Limitaciones: no se descuentan ventas comprometidas, ni se incluyen portes, pedido mínimo global, múltiplos de embalaje, fechas de vigencia ni previsiones estacionales. No hay propuestas persistentes antes de aprobar; se recalculan al abrir el asistente.
+
+## Novedades 0.4 alfa 10
+
+Importación CSV UTF-8 con separador punto y coma, cabecera fija y plantilla descargable, hasta 2000 artículos/2 MB. Admite coma o punto decimal sin separador de miles. Vista previa de altas y cambios, actualización opcional, transacción única y rechazo si cambia el catálogo revisado. Conserva IDs, clasificación estructurada y movimientos; no elimina ni desarchiva productos. Exportación de campos básicos, con prefijo de seguridad para textos que podrían ejecutarse como fórmulas en hojas de cálculo (no es una copia de seguridad ni ida y vuelta exacta para esos textos). No exporta tarifas, inventarios ni clasificación estructurada. Búsqueda exacta por referencia o código de barras, compatible con lectores USB en modo teclado, sin asumir unicidad. Impresión individual de etiquetas EAN-13 con dígito de control válido; otros códigos se imprimen solo como texto. Pendiente comprobar impresión y lectura con dispositivos físicos, etiquetas masivas, Code 128, QR, GS1, migración de clientes/proveedores y otros formatos. Migración al esquema 13; copia previa.
