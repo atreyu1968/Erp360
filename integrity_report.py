@@ -170,6 +170,15 @@ def inspect(path):
           AND a.start_date<=b.end_date AND b.start_date<=a.end_date""")]
         results['treasury_statement_continuity']=[dict(x) for x in c.execute("""SELECT a.id,b.id other_id FROM treasury_bank_statements a JOIN treasury_bank_statements b
           ON a.company_id=b.company_id AND a.treasury_id=b.treasury_id AND date(a.end_date,'+1 day')=b.start_date WHERE a.closing<>b.opening""")]
+        from treasury_reconciliation import saved as saved_reconciliation
+        results['treasury_reconciliation_integrity']=[]
+        for r in c.execute('SELECT id,company_id FROM treasury_reconciliations'):
+            try:saved_reconciliation(c,r['company_id'],r['id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_reconciliation_integrity'].append({'reconciliation_id':r['id']})
+        for tab,col in [('treasury_reconciliation_bank','movement_id'),('treasury_reconciliation_ledger','line_id')]:
+            results['treasury_reconciliation_integrity'].extend({'table':tab,'id':x['id']} for x in c.execute(f"""SELECT a.{col} id FROM {tab} a
+              WHERE NOT EXISTS(SELECT 1 FROM treasury_reconciliation_cancellations z WHERE z.reconciliation_id=a.reconciliation_id)
+              GROUP BY a.{col} HAVING COUNT(*)>1"""))
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
