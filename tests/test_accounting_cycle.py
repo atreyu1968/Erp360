@@ -64,6 +64,7 @@ class AccountingCycle(base.V03):
   # Simulate offline damage in a disposable database, not in user data.
   with base.erp.db() as c:
    c.execute('DROP TRIGGER journal_entry_posted')
+   c.execute('DROP TRIGGER journal_entry_validate')
    c.execute("UPDATE journal_entries SET draft='{}' WHERE id=?",(i,))
   d=q(a,'GET',pa+'/accounting/audit');self.assertFalse(d['structural_ok'])
   self.assertEqual(next(x for x in d['checks'] if x['key']=='asientos_contenido')['sample_ids'],[i])
