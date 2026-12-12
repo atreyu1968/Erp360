@@ -208,6 +208,8 @@ def reverse(co:int,i:int,r:Request,d:dict):
         if c.execute('SELECT 1 FROM accounting_year_closing_entries WHERE entry_id=?',(i,)).fetchone():raise HTTPException(409,'Asiento de cierre o apertura protegido')
         if c.execute('SELECT 1 FROM treasury_receipts WHERE company_id=? AND entry_id=? UNION SELECT 1 FROM treasury_portfolio p JOIN treasury_receipt_allocations a ON a.portfolio_id=p.id WHERE p.company_id=? AND p.entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por cobros; usa rectificación específica')
         if c.execute('SELECT 1 FROM treasury_payments WHERE company_id=? AND entry_id=? UNION SELECT 1 FROM treasury_portfolio p JOIN treasury_payment_allocations a ON a.portfolio_id=p.id WHERE p.company_id=? AND p.entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por pagos; usa rectificación específica')
+        if c.execute("""SELECT 1 FROM treasury_portfolio p JOIN treasury_sepa_items a ON a.portfolio_id=p.id
+          WHERE p.company_id=? AND p.entry_id=? AND NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=a.batch_id)""",(co,i)).fetchone():raise HTTPException(409,'Factura reservada en remesa interna')
         reason=value(d,'reason',200);day=parse_date(d.get('date')).isoformat()
         if day<x['entry_date']:raise HTTPException(422,'Fecha anterior al asiento original')
         p=open_period(c,co,day)
