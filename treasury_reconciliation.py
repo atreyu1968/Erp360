@@ -120,7 +120,11 @@ def saved(c,co,i):
         if digest(r['data'])!=r['data_hash'] or plan(c,co,r['statement_id'],{'movement_ids':b,'line_ids':ls,'reason':p['reason']},False)!=p:raise ValueError()
     except (ValueError,TypeError,KeyError):raise HTTPException(409,'Conciliación no íntegra')
     x=c.execute('SELECT * FROM treasury_reconciliation_cancellations WHERE reconciliation_id=?',(i,)).fetchone()
-    if x and x['company_id']!=co:raise HTTPException(409,'Cancelación no íntegra')
+    if x:
+        try:
+            q=json.loads(x['request_data'])
+            if x['company_id']!=co or q['id']!=i or q['payload']['confirm'] is not True or q['payload']['data_hash']!=r['data_hash'] or q['payload']['reason'].strip()!=x['reason']:raise ValueError()
+        except (ValueError,TypeError,KeyError,AttributeError):raise HTTPException(409,'Cancelación no íntegra')
     return {'id':i,'data':p,'hash':r['data_hash'],'created':r['created'],'cancellation':dict(x) if x else None}
 
 def preview(co:int,i:int,r:Request,d:dict):
@@ -171,17 +175,25 @@ def report(c,co,i):
             a=active(c,table,col,x['id']);x['reconciliation_id']=a['reconciliation_id'] if a else None
     h=[saved(c,co,r['id']) for r in c.execute('SELECT id FROM treasury_reconciliations WHERE company_id=? AND statement_id=? ORDER BY id',(co,i))]
     # Suggest only reciprocal unique matches with identical signed amount and date within 3 days.
-    by_amount={}
+    buckets={}
     for l in ls:
-        if l['reconciliation_id'] is None:by_amount.setdefault(l['amount'],[]).append(l)
+        if l['reconciliation_id'] is None:
+            k=(l['amount'],l['entry_date'])
+            buckets.setdefault(k,[]).append(l['id'])
+    # Only singleton buckets can produce a unique match. Cap counters at two.
     candidates={};reverse={}
     for m in b:
         if m['reconciliation_id'] is not None:continue
-        for l in by_amount.get(m['amount'],[]):
-            days=abs((parse_date(m['booking_date'])-parse_date(l['entry_date'])).days)
-            if days<=3:
-                candidates.setdefault(m['id'],[]).append(l['id']);reverse.setdefault(l['id'],[]).append(m['id'])
-    suggestions=[{'movement_id':m,'line_id':ls0[0]} for m,ls0 in candidates.items() if len(ls0)==1 and len(reverse[ls0[0]])==1]
+        day=parse_date(m['booking_date'])
+        matches=[];count=0
+        for delta in range(-3,4):
+            group=buckets.get((m['amount'],(day+timedelta(days=delta)).isoformat()),[])
+            count+=len(group)
+            if len(group)==1:matches.append(group[0])
+        if count==1:candidates[m['id']]=matches[0]
+        # All potentially ambiguous bank rows count against each singleton ledger row.
+        for lid in matches:reverse[lid]=min(2,reverse.get(lid,0)+1)
+    suggestions=[{'movement_id':m,'line_id':lid} for m,lid in candidates.items() if reverse[lid]==1]
     period=[l for l in ls if p['start_date']<=l['entry_date']<=p['end_date']]
     return {'statement_id':i,'account':dict(t),'start':p['start_date'],'end':p['end_date'],'opening':p['opening'],'closing':p['closing'],
       'bank':b,'ledger':ls,'history':h,'suggestions':suggestions,
