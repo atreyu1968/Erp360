@@ -6,6 +6,7 @@ from fastapi import Request
 from billing_lab import check as lab_check
 from verifactu_test import selftest
 from fiscal_issuance_lab import check as issuance_check
+from fiscal_lab_pdf import archive_check
 from verifactu_xml import report_data as xml_report
 from verifactu_queue import hash_bytes,mock_response,WAIT,MAX_ATTEMPTS
 from verifactu_connection import local_report
@@ -66,6 +67,7 @@ def check_company(c,co):
     chain=lab_check(c,co)
     checks['cadena_lab']=len(chain['issues'])
     checks['emision_lab']=len(issuance_check(c,co)['issues'])
+    checks['pdf_archivados_lab']=len(archive_check(c,co))
     return checks
 
 def report(co:int,r:Request):

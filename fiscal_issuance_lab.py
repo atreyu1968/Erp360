@@ -97,7 +97,8 @@ def append(c,co,u,key,request,original=None):
     if old:
         if old['request_data']!=canonical(request):raise HTTPException(409,'Identificador reutilizado con otros datos')
         return {'id':old['id'],'replayed':True}
-    if not check(c,co)['ok']:raise HTTPException(409,'Cadena de ensayo inconsistente')
+    from fiscal_lab_pdf import archive_check
+    if not check(c,co)['ok'] or archive_check(c,co):raise HTTPException(409,'Cadena o archivo de ensayo inconsistente')
     prev=c.execute('SELECT * FROM fiscal_lab_issues WHERE company_id=? ORDER BY seq DESC LIMIT 1',(co,)).fetchone()
     t=now();created=t.isoformat()
     if prev and created<prev['created']:raise HTTPException(409,'Reloj del servidor atrasado')
@@ -114,6 +115,8 @@ def append(c,co,u,key,request,original=None):
     p=dict(environment='SYNTHETIC_ISSUANCE_ONLY',kind=kind,identity={'number':number,'issued':issued},created=created,previous={'number':prev['number'],'issued':prev['issued'],'hash':prev['hash']} if prev else None,**extra)
     h=fingerprint(kind,hash_fields(p));payload=canonical(p);xml=xml_bytes(p,h)
     i=c.execute("""INSERT INTO fiscal_lab_issues(company_id,request_key,request_data,seq,kind,series,ordinal,number,issued,created,previous_hash,hash,original_id,payload,payload_hash,xml,xml_hash,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(co,key,canonical(request),seq,kind,series,ordinal,number,issued,created,p['previous']['hash'] if p['previous'] else '',h,oid,payload,digest(payload.encode('utf-8')),xml,digest(xml),u['id'])).lastrowid
+    from fiscal_lab_pdf import store_archive
+    store_archive(c,one(c,'SELECT * FROM fiscal_lab_issues WHERE id=?',(i,)))
     audit(c,u,co,'fiscal.lab.'+kind,i);return {'id':i,'replayed':False}
 
 def issue(co:int,r:Request,d:dict):

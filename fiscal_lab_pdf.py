@@ -1,6 +1,6 @@
 """Reproducible, non-fiscal PDF proofs of immutable synthetic issuance records."""
-import io,json
-from datetime import datetime
+import io,json,hashlib
+from datetime import datetime,timezone
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -11,6 +11,27 @@ from verifactu_qr import test_url,matrix,SIZE_MM,QUIET_MM,NIF
 
 def register_lab_pdf(g):
     globals().update({k:g[k] for k in ('app','db','one')})
+    previous=g['migrate']
+    def migrate(c):
+        previous(c)
+        c.execute("""CREATE TABLE IF NOT EXISTS fiscal_lab_pdf_archive(
+          issue_id INTEGER PRIMARY KEY REFERENCES fiscal_lab_issues(id),pdf BLOB NOT NULL,
+          sha256 TEXT NOT NULL,renderer TEXT NOT NULL,origin TEXT NOT NULL CHECK(origin IN ('at_issue','regenerated')),
+          archived TEXT NOT NULL)""")
+        for action in ('UPDATE','DELETE'):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS fiscal_lab_pdf_no_{action.lower()} BEFORE {action} ON fiscal_lab_pdf_archive
+            BEGIN SELECT RAISE(ABORT,'PDF de ensayo archivado'); END""")
+        # Only backfill when migrating from a release before the archive existed.
+        # Earlier migrate functions reset user_version, so use a separate marker.
+        c.execute("CREATE TABLE IF NOT EXISTS fiscal_lab_archive_meta(id INTEGER PRIMARY KEY CHECK(id=1))")
+        if not c.execute('SELECT 1 FROM fiscal_lab_archive_meta WHERE id=1').fetchone():
+            for co in c.execute('SELECT DISTINCT company_id FROM fiscal_lab_issues'):
+                if not check(c,co[0])['ok']:raise RuntimeError('Cadena LAB inconsistente; migración cancelada')
+            for row in c.execute('SELECT * FROM fiscal_lab_issues ORDER BY id'):
+                store_archive(c,row,'regenerated')
+            c.execute('INSERT INTO fiscal_lab_archive_meta VALUES(1)')
+        c.execute('PRAGMA user_version=30')
+    g['migrate']=migrate
     app.add_api_route('/api/c/{co}/billing/issuance-lab/{i}/pdf',download,methods=['GET'])
 
 def euro(n):
@@ -97,11 +118,26 @@ def render(p,h,seq,xml_hash):
     c.showPage();c.save()
     return out.getvalue()
 
+def pdf_digest(data):return hashlib.sha256(data).hexdigest().upper()
+
+def store_archive(c,row,origin='at_issue'):
+    data=render(json.loads(row['payload']),row['hash'],row['seq'],row['xml_hash'])
+    c.execute('INSERT INTO fiscal_lab_pdf_archive VALUES(?,?,?,?,?,?)',(row['id'],data,pdf_digest(data),'lab-pdf-v1',origin,datetime.now(timezone.utc).isoformat()))
+
+def archive_check(c,co):
+    errors=[]
+    for x in c.execute("""SELECT i.id,i.seq,a.pdf,a.sha256 FROM fiscal_lab_issues i
+      LEFT JOIN fiscal_lab_pdf_archive a ON a.issue_id=i.id WHERE i.company_id=? ORDER BY i.seq""",(co,)):
+        if x['pdf'] is None or not x['pdf'].startswith(b'%PDF-') or pdf_digest(x['pdf'])!=x['sha256']:
+            errors.append({'seq':x['seq'],'problem':'PDF archivado ausente o alterado'})
+    return errors
+
 def download(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN');access(c,r,co)
         row=one(c,'SELECT * FROM fiscal_lab_issues WHERE company_id=? AND id=?',(co,i))
         if not check(c,co)['ok']:raise HTTPException(409,'Cadena de ensayo inconsistente')
-        data=dict(row)
-    result=render(json.loads(data['payload']),data['hash'],data['seq'],data['xml_hash'])
+        if archive_check(c,co):raise HTTPException(409,'Archivo PDF inconsistente')
+        data=one(c,'SELECT pdf FROM fiscal_lab_pdf_archive WHERE issue_id=?',(row['id'],))
+        result=data['pdf']
     return Response(result,media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="ERP360-LAB-{i}-NO-FISCAL.pdf"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
