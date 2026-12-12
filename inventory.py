@@ -27,11 +27,11 @@ SCHEMA=[
 """CREATE INDEX IF NOT EXISTS inventories_company ON inventories(company_id,id)"""
 ]
 
-def catalogue(co:int,r:Request):
+def catalogue(co:int,r:Request,include_classifications:bool=True):
     with db() as c:
         permit(c,auth(c,r),co,'articulos')
         return {'families':rows(c,"""SELECT f.*,p.name AS parent_name FROM product_families f LEFT JOIN product_families p ON p.id=f.parent_id AND p.company_id=f.company_id WHERE f.company_id=? ORDER BY f.code""",(co,)),
-        'classifications':rows(c,"""SELECT pc.*,f.name AS family_name,p.name AS parent_name FROM product_classifications pc LEFT JOIN product_families f ON f.id=pc.family_id AND f.company_id=pc.company_id LEFT JOIN product_families p ON p.id=f.parent_id AND p.company_id=pc.company_id WHERE pc.company_id=?""",(co,))}
+        'classifications':rows(c,"""SELECT pc.*,f.name AS family_name,p.name AS parent_name FROM product_classifications pc LEFT JOIN product_families f ON f.id=pc.family_id AND f.company_id=pc.company_id LEFT JOIN product_families p ON p.id=f.parent_id AND p.company_id=pc.company_id WHERE pc.company_id=?""",(co,)) if include_classifications else []}
 
 def create_family(co:int,r:Request,d:dict):
     with db() as c:

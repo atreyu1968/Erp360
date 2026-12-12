@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-beta.2
+# ERP360 Business Suite · v0.4.0-beta.3
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -151,3 +151,7 @@ Sin cambio de esquema (19). Pendientes: pruebas de navegador y dispositivos, car
 ## 0.4 Beta 2 — experiencia de usuario
 
 Pestañas de trabajo en Inicio, Artículos, Ventas, Compras y Almacenes; se conserva la sección seleccionada por empresa durante la sesión. Las tablas del área principal disponen de filtros locales, búsqueda general insensible a acentos y paginación de 25, 50 o 100 filas, sin recargar la página. Los encabezados permanecen visibles durante el desplazamiento interno. Formularios más anchos y compactos, acciones inferiores fijas, foco de teclado, bloqueo de cierre/cambio de empresa durante el guardado. Se mantiene la identidad visual y el esquema 19. La paginación se realiza en el navegador; todavía no reduce el volumen descargado ni sustituye la paginación de servidor. Se añade un trabajo CI independiente con Chromium y Playwright, base temporal, pruebas de pestañas, filtros, navegación móvil y separación de empresas; sin datos de producción. Pendientes: ver resultados del navegador y auditoría visual, carga sostenida y paginación de servidor.
+
+## 0.4 Beta 3 — rendimiento del catálogo
+
+Paginación real en el servidor para la pantalla de artículos: 25, 50 o 100 registros, filtro de activos/archivados y búsquedas insensibles a acentos en referencia, descripción, código de barras, familia, marca y política de trazabilidad. La consulta limita resultados y devuelve el total filtrado; las familias se consultan sin descargar todas las clasificaciones. Conserva los endpoints anteriores para otras operaciones. Añade índices de catálogo, movimientos, trazabilidad, pedidos y reservas. Migración a esquema 20; copia previa. Prueba de 5000 artículos y 80 consultas concurrentes con 8 hilos en SQLite local, sin umbrales de latencia que dependan del hardware; los resultados se imprimen en CI. No equivale a carga sostenida de usuarios reales ni certifica una capacidad comercial. Otras pantallas y selectores todavía pueden descargar listas completas. Las búsquedas de subcadenas pueden recorrer el catálogo de la empresa; no se ha añadido un motor de búsqueda de texto completo. La paginación por desplazamiento puede variar si otro usuario modifica los datos entre páginas. Pendiente extender paginación a ventas, compras y stock y medir con volúmenes mayores.
