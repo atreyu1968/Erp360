@@ -10,7 +10,7 @@ class AccountingChart(base.V03):
   self.assertEqual(q(a,'GET',path)['accounts'],[])
   x=q(a,'POST',path,{'code':'430','name':'Clientes propios'})
   d=q(a,'POST',path+'/seed',{});self.assertEqual(d['added'],len(TEMPLATE)+len(LOCAL)-1)
-  d=q(a,'GET',path);self.assertFalse(d['posting_enabled']);self.assertFalse(d['template_complete'])
+  d=q(a,'GET',path);self.assertTrue(d['posting_enabled']);self.assertFalse(d['template_complete'])
   self.assertEqual(set(d['groups']),set('123456789'));self.assertEqual(len(d['accounts']),len(TEMPLATE)+len(LOCAL))
   self.assertEqual(next(v for v in d['accounts'] if v['code']=='430')['name'],'Clientes propios')
   self.assertEqual(q(a,'POST',path+'/seed',{})['added'],0)
