@@ -140,6 +140,15 @@ def change_period(co:int,i:int,pid:int,r:Request,d:dict):
         if p['status']==status:return {'revision':rev,'year_revision':yr,'unchanged':True}
         if status=='abierto':role(c,u,co,{'admin'})
         if status=='bloqueado' and c.execute("SELECT 1 FROM journal_entries WHERE company_id=? AND period_id=? AND status='borrador'",(co,pid)).fetchone():raise HTTPException(409,'Hay asientos provisionales pendientes en el periodo')
+        if status=='bloqueado':
+            from accounting_adjustments import plan_schedule
+            from accounting_assets import schedule
+            import json
+            for x in c.execute('SELECT a.data,(SELECT COUNT(*) FROM accounting_adjustment_events e WHERE e.plan_id=a.id) done FROM accounting_adjustment_plans a WHERE a.company_id=?',(co,)):
+                if any(p['start_date']<=m['date']<=p['end_date'] for m in plan_schedule(json.loads(x['data']))[x['done']:]):raise HTTPException(409,'Hay ajustes pendientes en el periodo')
+            for x in c.execute("""SELECT a.*,(SELECT COUNT(*) FROM fixed_asset_events e WHERE e.asset_id=a.id AND e.kind='amortizacion') done FROM fixed_assets a
+                WHERE a.company_id=? AND NOT EXISTS(SELECT 1 FROM fixed_asset_events e WHERE e.asset_id=a.id AND e.kind='baja')""",(co,)):
+                if any(p['start_date']<=m['date']<=p['end_date'] for m in schedule(x['in_service'],x['life_months'],x['cost']-x['residual'])[x['done']:]):raise HTTPException(409,'Hay amortizaciones pendientes en el periodo')
         c.execute('UPDATE accounting_periods SET status=?,revision=revision+1 WHERE company_id=? AND id=?',(status,co,pid))
         c.execute('UPDATE accounting_years SET revision=revision+1 WHERE company_id=? AND id=?',(co,i))
         event(c,u,co,i,pid,'bloquear' if status=='bloqueado' else 'desbloquear',reason)
