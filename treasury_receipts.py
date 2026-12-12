@@ -1,7 +1,7 @@
 """Confirmed customer receipts and full compensating corrections, no bank execution."""
 import json
 from datetime import date
-from fastapi import Request,HTTPException
+from fastapi import Request,HTTPException,Response
 from accounting_periods import parse_date
 from accounting_bridge import digest
 from accounting_journal import normalize,insert,finalize,get_entry,fingerprint
@@ -58,7 +58,7 @@ def register_receipts(g):
           BEGIN SELECT RAISE(ABORT,'Asiento gestionado por cobros'); END""")
         c.execute('PRAGMA user_version=52')
     g['migrate']=migrate
-    for method,path,fn in [('GET','treasury/receipts',listing),('GET','treasury/receipts/{i}',detail),
+    for method,path,fn in [('GET','treasury/receipts',listing),('GET','treasury/receipts/{i}',detail),('GET','treasury/receipts/{i}/pdf',receipt_pdf),
       ('POST','treasury/receipts/preview',preview),('POST','treasury/receipts',post),
       ('POST','treasury/receipts/{i}/reverse/preview',reverse_preview),('POST','treasury/receipts/{i}/reverse',reverse)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
@@ -194,3 +194,21 @@ def post(co:int,r:Request,d:dict):
 def reverse(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=writer(c,r,co);return execute(c,co,u,d,i)
+
+def receipt_pdf(co:int,i:int,r:Request):
+    from accounting_reports import pdf,sheet
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co);x=saved(c,co,i)
+        company=one(c,'SELECT name,tax_id FROM companies WHERE id=?',(co,))
+        contact=one(c,'SELECT name FROM contacts WHERE company_id=? AND id=?',(co,x['contact_id']))
+        account=one(c,'SELECT name,code FROM treasury_accounts WHERE company_id=? AND id=?',(co,x['treasury_id']))
+        method=one(c,'SELECT name FROM treasury_methods WHERE company_id=? AND id=?',(co,x['method_id']))
+        allocations=[]
+        for a in x['data']['allocations']:
+            d=one(c,'SELECT d.series,d.number FROM treasury_portfolio p JOIN accounting_external_documents d ON d.id=p.document_id AND d.company_id=p.company_id WHERE p.company_id=? AND p.id=?',(co,a['portfolio_id']))
+            allocations.append([d['series']+' '+d['number'],a['maturity_revision'],a['ordinal'],a['amount']])
+        meta={'informe':'Justificante interno de '+x['kind'],'empresa':company['name'],'ejercicio':str(x['year_id']),'NIF':company['tax_id'],
+              'fecha':x['event_date'],'cliente':contact['name'],'cuenta':account['code']+' · '+account['name'],'medio':method['name'],
+              'referencia':x['reference'],'estado':'Rectificado' if x['reversed'] else 'Registrado','evidencia':x['data']['evidence'],'asiento':x['journal_number'],'huella':x['data_hash']}
+    b=pdf(meta,[sheet('Asignaciones',['Factura','Revisión','Cuota','Importe'],allocations+[['TOTAL','','',x['amount']]])])
+    return Response(b,media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="ERP360-cobro-{i}.pdf"','Cache-Control':'private, no-store'})
