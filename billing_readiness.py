@@ -5,13 +5,14 @@ from datetime import datetime,timezone
 from fastapi import Request
 from billing_lab import check as lab_check
 from verifactu_test import selftest
+from fiscal_issuance_lab import check as issuance_check
 from verifactu_xml import report_data as xml_report
 from verifactu_queue import hash_bytes,mock_response,WAIT,MAX_ATTEMPTS
 from verifactu_connection import local_report
 
 BLOCKERS=[
- ('emision','Numeración fiscal, emisión y registro de alta atómicos','No implementados'),
- ('rectificacion','Rectificación y anulación de registros emitidos','Solo simulaciones'),
+ ('emision','Numeración fiscal, emisión y registro de alta atómicos','Motor aislado de ensayo; emisión fiscal no implementada'),
+ ('rectificacion','Rectificación y anulación de registros emitidos','Anulación de altas de ensayo; no fiscal'),
  ('huella','Huella reglamentaria vinculada a cada registro fiscal','Solo vectores y XML sintético'),
  ('xml','Validación con XSD oficiales y reglas de negocio','Validación oficial y reglas pendientes'),
  ('qr','QR y leyenda en factura fiscal emitida','Solo hoja de ensayo'),
@@ -64,6 +65,7 @@ def check_company(c,co):
         except (ValueError,TypeError,KeyError):checks['cola_historial']+=1
     chain=lab_check(c,co)
     checks['cadena_lab']=len(chain['issues'])
+    checks['emision_lab']=len(issuance_check(c,co)['issues'])
     return checks
 
 def report(co:int,r:Request):

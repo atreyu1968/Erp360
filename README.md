@@ -233,3 +233,7 @@ Facturación > Laboratorio > Cola de ensayo (administradores de empresa). Cada t
 ## 0.5 Alfa 9.6 — diagnóstico de preparación
 
 Facturación > Laboratorio > Auditoría técnica (administradores). Informe de solo lectura por empresa y exportación JSON: coherencia de origen, series, contratos, reversiones y enlaces, importes, revisiones, huellas y estados de cola, cadena LAB, vectores oficiales, XSD local y certificado. No contiene claves privadas ni identidades fiscales de clientes. Los controles son internos y no prueban cumplimiento normativo. El informe siempre identifica bloqueos de producción; no emite declaración responsable. La revisión de requisitos está en AUDITORIA_FACTURACION.md. Esquema 28 sin cambios.
+
+## 0.5 Alfa 9.7 — motor de emisión aislado
+
+Facturación > Laboratorio > Emisión de ensayo (administradores). Altas F1 sintéticas con base en céntimos, IVA 21 % o IGIC 7 % ilustrativos e identidades fijas inválidas. Numeración LAB por empresa, impuesto y año; secuencia común de altas/anulaciones por empresa. Transacción única, claves de petición idempotentes, registro y XML inmutables, anulación vinculada sin consumir otro número ni modificar el alta. Huella con el algoritmo AEAT previamente ensayado; comprobación de secuencia, importes, identidad, huella y contenido XML. Descarga NO REMITIR. No hay emisión fiscal real, documentos PDF finales, QR asociado, XSD oficial comprobado, remisión o contabilidad. No vincula borradores ni series comerciales; no es una declaración responsable. Esquema 29.
