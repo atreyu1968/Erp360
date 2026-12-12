@@ -103,13 +103,15 @@ def render_pdf(s,b,i,revision):
         c.restoreState()
     parties=Table([[party(s['issuer'],'EMISOR'),party(s['customer'],'DESTINATARIO')]],colWidths=[width/2,width/2],hAlign='LEFT')
     parties.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#F2F5FA')),('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10)]))
-    story=[parties,Spacer(1,12),p('Fecha del documento: '+s['document_date']+'   |   Serie prevista: '+s['series']['code']+' / '+str(s['series']['year'])),title('Conceptos')]
+    story=[parties,Spacer(1,12),p('Fecha del documento: '+s['document_date']+'   |   Serie prevista: '+s['series']['code']+' / '+str(s['series']['year'])+' | Tipo: '+s['series']['kind']),title('Conceptos')]
     lines=[]
     for l in s['lines']:
         mode=TREATMENTS.get(l.get('treatment','sujeta' if l['tax'] else 'pendiente'),'Pendiente')
         desc=l['description']+'\n'+mode
         if l.get('fiscal_reference'):desc+='\n'+l['fiscal_reference']
         lines.append([p(desc,small),p(str(l['quantity']/1000),right),p(money(l['price']),right),p(f"{l.get('discount',0)/100:g} %",right),p(money(l['base']),right),p(f"{l['tax']/100:g} %",right),p(money(l['tax_amount']),right)])
+    if s.get('correction'):
+        x=s['correction'];story.insert(2,p(f"Reversión simulada de B-{x['original_id']} | Revisión {x['original_revision']} | Motivo: {x['reason']}",bold))
     story.append(grid(['Concepto','Cant.','Precio','Dto.','Base',s['issuer']['region'],'Cuota'],lines,[width-310,38,64,39,65,41,63]))
     story.append(title('Desglose tributario'))
     taxes=[[p(TREATMENTS.get(t.get('treatment','sujeta' if t['rate'] else 'pendiente'),'Pendiente'),small),p(f"{t['rate']/100:g} %",right),p(money(t['base']),right),p(money(t['tax']),right),p(f"{t.get('surcharge_rate',0)/100:g} %",right),p(money(t.get('surcharge',0)),right)] for t in s['taxes']]

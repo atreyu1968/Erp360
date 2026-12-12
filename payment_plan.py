@@ -16,6 +16,7 @@ def update_plan(co:int,i:int,r:Request,d:dict):
         if type(d.get('revision')) is not int or d['revision']!=x['revision']:raise HTTPException(409,'El borrador ha cambiado; vuelve a abrirlo')
         snap=json.loads(x['snapshot'])
         if snap.get('status')!='borrador_no_fiscal' or snap.get('number') is not None:raise HTTPException(409,'Solo se editan borradores no fiscales')
+        if snap.get('correction'):raise HTTPException(409,'La simulación de reversión no tiene vencimientos de cobro')
         reason=value(d,'reason',300);note=value(d,'note',500,False)
         entries=d.get('installments')
         if not isinstance(entries,list) or len(entries)>24:raise HTTPException(422,'Introduce hasta 24 vencimientos')

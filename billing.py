@@ -27,7 +27,7 @@ def register_billing(g):
 def overview(co:int,r:Request):
     with db() as c:
         c.execute('BEGIN');permit(c,auth(c,r),co,'facturacion')
-        items=rows(c,"""SELECT p.id,p.source_id,p.created,p.series_id,p.revision,s.code,s.year,p.snapshot FROM invoice_preparations p JOIN invoice_series s ON s.id=p.series_id AND s.company_id=p.company_id WHERE p.company_id=? ORDER BY p.id DESC LIMIT 200""",(co,))
+        items=rows(c,"""SELECT p.id,p.source_id,p.created,p.series_id,p.revision,s.code,s.year,s.kind,p.snapshot FROM invoice_preparations p JOIN invoice_series s ON s.id=p.series_id AND s.company_id=p.company_id WHERE p.company_id=? ORDER BY p.id DESC LIMIT 200""",(co,))
         for x in items:
             d=json.loads(x.pop('snapshot'));x.update(customer=d['customer']['name'],total=d['totals'].get('payable',d['totals']['total']),region=d['issuer']['region'],warnings=d['warnings'])
         return {'series':rows(c,'SELECT * FROM invoice_series WHERE company_id=? ORDER BY year DESC,code',(co,)),'preparations':items,'fiscal_issuance':False}
@@ -58,7 +58,7 @@ def prepare(co:int,r:Request,d:dict):
         source=d.get('source_id');sid=d.get('series_id')
         if type(source) is not int or type(sid) is not int:raise HTTPException(422,'Selecciona documento y serie')
         doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='factura_borrador'",(co,source))
-        series=one(c,"SELECT * FROM invoice_series WHERE company_id=? AND id=? AND kind='ordinaria'",(co,sid))
+        series=one(c,"SELECT * FROM invoice_series WHERE company_id=? AND id=? AND kind IN ('ordinaria','simplificada')",(co,sid))
         old=c.execute('SELECT p.* FROM invoice_preparations p JOIN invoice_source_links l ON l.preparation_id=p.id WHERE p.company_id=? AND l.source_id=?',(co,source)).fetchone()
         if old:
             if old['series_id']!=sid or len(json.loads(old['snapshot']).get('source_ids',[source]))>1:raise HTTPException(409,'El documento ya tiene una preparación')
@@ -75,6 +75,7 @@ def prepare(co:int,r:Request,d:dict):
             for k,caption in [('name','nombre'),('tax_id','NIF'),('address','domicilio'),('city','municipio')]:
                 if not party[k].strip():warnings.append(label+': falta '+caption)
         warnings.extend(fiscal_warnings(lines))
+        if series['kind']=='simplificada':warnings.append('Candidata a factura simplificada: verificar límites, actividad y requisitos antes de emitir.')
         snapshot={'source_id':source,'document_date':doc['date'],'prepared_date':date.today().isoformat(),
                   'issuer':issuer,'customer':customer,'series':{k:series[k] for k in ('code','kind','year')},
                   'lines':lines,'taxes':taxes,'totals':{'base':base,'tax':tax,'total':base+tax},'warnings':warnings,

@@ -53,6 +53,7 @@ def edit(co:int,i:int,r:Request,d:dict):
         if type(d.get('revision')) is not int or d['revision']!=x['revision']:raise HTTPException(409,'El borrador ha cambiado; vuelve a abrirlo')
         reason=value(d,'reason',300);snap=json.loads(x['snapshot'])
         if snap.get('status')!='borrador_no_fiscal' or snap.get('number') is not None:raise HTTPException(409,'Solo se editan borradores no fiscales')
+        if snap.get('correction'):raise HTTPException(409,'La simulación de reversión conserva el original y no se edita')
         old_payable=snap['totals'].get('payable',snap['totals']['total'])
         calc=calculate(d,snap['issuer']['region']);snap.update(calc)
         if old_payable!=calc['totals']['payable'] and snap.get('payment_plan',{}).get('installments'):
