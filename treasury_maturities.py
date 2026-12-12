@@ -136,6 +136,8 @@ def eligible(c,co,i):
 
 def proposal(c,co,i,d):
     x,amount,p=eligible(c,co,i);h=plan_history(c,co,p,x['issued'])
+    from treasury_sepa import reserved
+    if reserved(c,p['id']):raise HTTPException(409,'Vencimiento reservado en remesa interna')
     if c.execute('SELECT 1 FROM treasury_receipt_allocations WHERE portfolio_id=? UNION ALL SELECT 1 FROM treasury_payment_allocations WHERE portfolio_id=?',(p['id'],p['id'])).fetchone():raise HTTPException(409,'El calendario ya tiene liquidaciones registradas; renegociación con liquidaciones pendiente')
     if type(d.get('revision')) is not int or d['revision']!=len(h):raise HTTPException(409,'Plan de vencimientos desactualizado')
     mode=d.get('mode');term=None
