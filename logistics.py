@@ -179,15 +179,22 @@ def partial_receive(co:int,i:int,r:Request,d:dict):
         o=one(c,'SELECT * FROM purchase_orders WHERE company_id=? AND id=?',(co,i))
         key=value(d,'request_key',100);ref=value(d,'reference',150,False);ls=d.get('lines')
         if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Indica entre 1 y 100 líneas')
-        amounts={}
+        amounts={};allocations={}
+        from trace_returns import parse_allocations
         for x in ls:
             if not isinstance(x,dict) or type(x.get('line_id')) is not int or x['line_id']<=0:raise HTTPException(422,'Línea inválida')
             if x['line_id'] in amounts:raise HTTPException(422,'Línea repetida')
             amounts[x['line_id']]=qty(x.get('quantity'))
-        return record_receipt(c,co,u,o,amounts,key,ref)
+            a=parse_allocations(x.get('allocations',[]))
+            if sum(a.values())>amounts[x['line_id']]:raise HTTPException(422,'Identificación superior a la cantidad recibida')
+            if a:allocations[x['line_id']]=a
+        return record_receipt(c,co,u,o,amounts,key,ref,allocations)
 
-def record_receipt(c,co,u,o,amounts,key,ref):
-    i=o['id'];payload=json.dumps([ref,sorted(amounts.items())],ensure_ascii=False,separators=(',',':'))
+def record_receipt(c,co,u,o,amounts,key,ref,allocations=None):
+    allocations=allocations or {}
+    i=o['id'];parts=[ref,sorted(amounts.items())]
+    if allocations:parts.append(sorted((lid,sorted(a.items())) for lid,a in allocations.items()))
+    payload=json.dumps(parts,ensure_ascii=False,separators=(',',':'))
     previous=c.execute('SELECT * FROM purchase_receipts WHERE company_id=? AND order_id=? AND request_key=?',(co,i,key)).fetchone()
     if previous:
         if previous['payload']!=payload:raise HTTPException(409,'La clave de recepción ya se usó con otros datos')
@@ -202,7 +209,10 @@ def record_receipt(c,co,u,o,amounts,key,ref):
     receipt=c.execute('INSERT INTO purchase_receipts(company_id,order_id,request_key,payload,reference) VALUES(?,?,?,?,?)',(co,i,key,payload,ref)).lastrowid
     b=batch(c,co,u,'recepcion_parcial',receipt,'Recepción PC-'+str(i)+' '+ref)
     for line_id,q in amounts.items():
-        entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q,lines[line_id]['price'])
+        mid=entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q,lines[line_id]['price'])
+        if line_id in allocations:
+            from trace_returns import receipt_allocations
+            receipt_allocations(c,co,u,o['warehouse_id'],lines[line_id]['product_id'],receipt,line_id,mid,b,allocations[line_id])
         c.execute('UPDATE purchase_lines SET received_qty=received_qty+? WHERE id=? AND order_id=?',(q,line_id,i))
         c.execute('INSERT INTO receipt_lines(receipt_id,line_id,quantity) VALUES(?,?,?)',(receipt,line_id,q))
     c.execute('UPDATE purchase_receipts SET batch_id=? WHERE id=?',(b,receipt))
@@ -277,7 +287,8 @@ def create_return(co:int,r:Request,d:dict):
         if type(mid) is not int or mid<=0:raise HTTPException(422,'Movimiento de origen inválido')
         origin=one(c,RETURN_QUERY+' AND m.id=?',(co,mid));permit(c,u,co,RETURN_KINDS[origin['kind']],True)
         q=qty(d.get('quantity'));reason=value(d,'reason',300);key=value(d,'request_key',100)
-        if c.execute('SELECT 1 FROM dispatch_trace_lines WHERE company_id=? AND movement_id=?',(co,mid)).fetchone():raise HTTPException(409,'Esta expedición contiene lotes o series; la devolución trazada requiere el circuito específico aún no habilitado')
+        from trace_returns import origin_allocations
+        if origin_allocations(c,co,mid):raise HTTPException(409,'Movimiento con lotes o series; utiliza la devolución trazada')
         prev=c.execute('SELECT * FROM stock_returns WHERE company_id=? AND request_key=?',(co,key)).fetchone()
         if prev:
             if (prev['original_movement_id'],prev['quantity'],prev['reason'])!=(mid,q,reason):raise HTTPException(409,'Clave de devolución utilizada con otros datos')

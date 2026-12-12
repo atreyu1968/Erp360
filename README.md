@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.12
+# ERP360 Business Suite · v0.4.0-alpha.13
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -114,3 +114,7 @@ Reservas completas de pedidos de venta en un único almacén, con stock libre no
 ## Novedades 0.4 alfa 12
 
 Expedición de albaranes con selección FEFO voluntaria. Vista previa de lotes y números de serie por línea, orden de caducidad ascendente (sin fecha al final), exclusión de identificadores vencidos según fecha UTC del servidor y uso de stock libre sin identificar para completar cantidades. La confirmación recalcula y compara la selección; las salidas físicas, los eventos de trazabilidad y el consumo de reservas se registran en una única transacción. Consulta de identificadores por albarán. Los movimientos con identificadores asociados bloquean la devolución ordinaria hasta implementar la devolución trazada. No se incluye aún identificación por línea de recepción, selección manual de identificadores, reservas trazadas ni trazabilidad obligatoria por artículo. Las desasignaciones manuales y salidas no comerciales conservan su circuito previo; no constituyen un bloqueo general de mercancía caducada. Migración al esquema 15; copia previa.
+
+## Novedades 0.4 alfa 13
+
+Recepciones parciales con asignación opcional de identificadores previamente registrados por artículo, cantidad por lote y unidad por serie. El movimiento de entrada, identificación y recepción quedan vinculados en la misma transacción. Consulta en el pedido de compra. Devoluciones trazadas de clientes y a proveedores vinculadas al movimiento original, con cantidades acumuladas máximas por identificador y para el componente sin identificar. Las series no pueden duplicarse simultáneamente; en devoluciones a proveedor se exige saldo identificado en el almacén original. La devolución a proveedor se basa en el saldo agregado del identificador, no en la procedencia física de cada unidad de un lote. No se generan facturas rectificativas ni asientos. Los lotes vencidos devueltos permanecen identificados y se excluyen del FEFO, pero no existe cuarentena general. No se reconstruye la trazabilidad de movimientos antiguos. Migración al esquema 16; copia previa. Pendiente: reservas por identificador, obligatoriedad por artículo, retirada de producto y pruebas físicas.
