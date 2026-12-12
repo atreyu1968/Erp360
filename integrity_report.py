@@ -23,6 +23,8 @@ CHECKS={
  'unbalanced_journal':"""SELECT j.id FROM journal_entries j LEFT JOIN journal_lines l ON l.entry_id=j.id WHERE j.status='contabilizado' GROUP BY j.id HAVING COUNT(l.id)<2 OR SUM(l.debit)<>SUM(l.credit)""",
  'invalid_journal_sequence':"""SELECT company_id,year_id FROM journal_entries WHERE status='contabilizado' GROUP BY company_id,year_id HAVING MIN(number)<>1 OR MAX(number)<>COUNT(*)""",
  'invalid_journal_dates':"""SELECT j.id FROM journal_entries j JOIN accounting_periods p ON p.id=j.period_id WHERE j.company_id<>p.company_id OR j.year_id<>p.year_id OR j.entry_date<p.start_date OR j.entry_date>p.end_date""",
+ 'treasury_account_scope':"""SELECT t.id FROM treasury_accounts t LEFT JOIN accounting_accounts a ON a.id=t.account_id LEFT JOIN centers z ON z.id=t.center_id WHERE a.id IS NULL OR a.company_id<>t.company_id OR length(a.code)<=3 OR NOT ((t.kind='caja' AND substr(a.code,1,3)='570') OR (t.kind='banco' AND substr(a.code,1,3) IN ('572','574'))) OR (t.center_id IS NOT NULL AND (z.id IS NULL OR z.company_id<>t.company_id))""",
+ 'treasury_method_scope':"""SELECT m.id FROM treasury_methods m LEFT JOIN treasury_accounts t ON t.id=m.treasury_id WHERE (m.treasury_id IS NULL AND m.kind IN ('transferencia','domiciliacion','efectivo','cheque')) OR (m.treasury_id IS NOT NULL AND (t.id IS NULL OR t.company_id<>m.company_id OR (m.active=1 AND t.active=0) OR NOT ((m.kind='efectivo' AND t.kind='caja') OR (m.kind IN ('transferencia','domiciliacion','cheque','tarjeta') AND t.kind='banco') OR m.kind='otros')))""",
  'missing_admin':"""SELECT c.id FROM companies c WHERE EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id) AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.company_id=c.id AND m.role='admin')"""
 }
 
