@@ -59,3 +59,26 @@ class Logistics(base.V03):
   self.assertEqual(len(detail['receipts']),3)
   self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],12000)
   q(a,'POST',path+'/receive',status=409)
+ def test_returns(self):
+  q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb
+  w=q(a,'POST',pa+'/warehouses',{'code':'W','name':'Central'})['id']
+  s=q(a,'POST',pa+'/contacts',{'kind':'proveedor','name':'Proveedor'})['id']
+  cl=q(a,'POST',pa+'/contacts',{'kind':'cliente','name':'Cliente'})['id']
+  p=q(a,'POST',pa+'/products',{'sku':'P','name':'Producto','price':'10','tax':'7','cost':'5'})['id']
+  i=q(a,'POST',pa+'/purchases',{'supplier_id':s,'warehouse_id':w,'lines':[{'product_id':p,'quantity':'10'}]})['id']
+  q(a,'POST',pa+f'/purchases/{i}/receive')
+  mid=q(a,'GET',pa+'/returns')['origins'][0]['id']
+  d={'movement_id':mid,'quantity':'2','reason':'Defecto','request_key':'r1'}
+  q(b,'POST',pb+'/returns',d,404)
+  q(a,'POST',pa+'/returns',d);self.assertTrue(q(a,'POST',pa+'/returns',d)['replayed'])
+  q(a,'POST',pa+'/returns',{**d,'quantity':'3'},409)
+  q(a,'POST',pa+'/returns',{**d,'quantity':'9','request_key':'over'},409)
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],8000)
+  sale=q(a,'POST',pa+'/documents',{'kind':'albaran','contact_id':cl,'lines':[{'product_id':p,'quantity':'5'}]})['id']
+  q(a,'POST',pa+f'/documents/{sale}/dispatch',{'warehouse_id':w})
+  q(a,'POST',pa+'/returns',{**d,'quantity':'4','request_key':'no-stock'},409)
+  origins=q(a,'GET',pa+'/returns')['origins'];out=next(x for x in origins if x['kind']=='expedicion')
+  q(a,'POST',pa+'/returns',{'movement_id':out['id'],'quantity':'1','reason':'Cliente','request_key':'r2'})
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
+  self.assertEqual(len(q(a,'GET',pa+'/returns')['history']),2)
+  self.assertEqual(q(b,'GET',pb+'/returns'),{'origins':[],'history':[]})

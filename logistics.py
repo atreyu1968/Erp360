@@ -13,7 +13,7 @@ def register_logistics(g):
         if 'received_qty' not in cols:
             c.execute('ALTER TABLE purchase_lines ADD COLUMN received_qty INTEGER NOT NULL DEFAULT 0 CHECK(received_qty>=0 AND received_qty<=quantity)')
             c.execute("UPDATE purchase_lines SET received_qty=quantity WHERE order_id IN (SELECT id FROM purchase_orders WHERE status='recibido')")
-        c.execute('PRAGMA user_version=5')
+        c.execute('PRAGMA user_version=6')
     g['migrate']=migrate4
     for method,path,fn in [
         ('GET','warehouses',warehouses),('POST','warehouses',warehouse),
@@ -22,7 +22,7 @@ def register_logistics(g):
         ('GET','purchase-options',purchase_options),('GET','purchases',purchases),
         ('POST','purchases',purchase),('GET','purchases/{i}',purchase_detail),
         ('POST','purchases/{i}/receive',receive),('POST','purchases/{i}/receipts',partial_receive),('POST','purchases/{i}/cancel',cancel),
-        ('POST','documents/{i}/dispatch',dispatch)]:
+        ('POST','documents/{i}/dispatch',dispatch),('GET','returns',returns_list),('POST','returns',create_return)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
 SCHEMA=[
@@ -34,7 +34,9 @@ SCHEMA=[
 """CREATE INDEX IF NOT EXISTS stock_lookup ON stock_movements(company_id,warehouse_id,product_id)""",
 """CREATE INDEX IF NOT EXISTS purchases_company ON purchase_orders(company_id,id)""",
 """CREATE TABLE IF NOT EXISTS purchase_receipts(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),order_id INTEGER NOT NULL REFERENCES purchase_orders(id),request_key TEXT NOT NULL,payload TEXT NOT NULL,batch_id INTEGER REFERENCES stock_batches(id),reference TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,order_id,request_key))""",
-"""CREATE TABLE IF NOT EXISTS receipt_lines(receipt_id INTEGER NOT NULL REFERENCES purchase_receipts(id),line_id INTEGER NOT NULL REFERENCES purchase_lines(id),quantity INTEGER NOT NULL CHECK(quantity>0),PRIMARY KEY(receipt_id,line_id))"""
+"""CREATE TABLE IF NOT EXISTS receipt_lines(receipt_id INTEGER NOT NULL REFERENCES purchase_receipts(id),line_id INTEGER NOT NULL REFERENCES purchase_lines(id),quantity INTEGER NOT NULL CHECK(quantity>0),PRIMARY KEY(receipt_id,line_id))""",
+"""CREATE TABLE IF NOT EXISTS stock_returns(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),original_movement_id INTEGER NOT NULL REFERENCES stock_movements(id),request_key TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),reason TEXT NOT NULL,batch_id INTEGER REFERENCES stock_batches(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,request_key))""",
+"""CREATE INDEX IF NOT EXISTS returns_origin ON stock_returns(company_id,original_movement_id)"""
 ]
 
 def get_warehouse(c,co,i):
@@ -198,3 +200,51 @@ def dispatch(co:int,i:int,r:Request,d:dict):
         for l in c.execute('SELECT * FROM lines WHERE document_id=?',(i,)):
             entry(c,co,b,w['id'],l['product_id'],-l['quantity'])
         audit(c,u,co,'sales.dispatch',i);return {'id':b}
+
+# Returns reverse physical quantities against an actual posted stock movement.
+# They do not modify original orders, issue credit notes or create fiscal entries.
+RETURN_KINDS={'recepcion':'compras','recepcion_parcial':'compras','expedicion':'ventas'}
+RETURN_QUERY="""SELECT m.id,m.warehouse_id,m.product_id,m.quantity,b.kind,b.source_id,b.created,
+w.name AS warehouse,p.name AS product,
+COALESCE((SELECT SUM(rt.quantity) FROM stock_returns rt WHERE rt.company_id=m.company_id AND rt.original_movement_id=m.id),0) AS returned_qty
+FROM stock_movements m JOIN stock_batches b ON b.id=m.batch_id AND b.company_id=m.company_id
+JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id
+JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id
+WHERE m.company_id=? AND b.kind IN ('recepcion','recepcion_parcial','expedicion')"""
+
+def returns_list(co:int,r:Request):
+    with db() as c:
+        u=auth(c,r);permit(c,u,co,'almacen')
+        allowed=[]
+        for k in ('compras','ventas'):
+            try:permit(c,u,co,k);allowed.append(k)
+            except HTTPException as e:
+                if e.status_code!=403:raise
+        origins=[x for x in rows(c,RETURN_QUERY+' ORDER BY m.id DESC LIMIT 200',(co,)) if RETURN_KINDS[x['kind']] in allowed]
+        for x in origins:x['remaining_qty']=abs(x['quantity'])-x['returned_qty']
+        history=rows(c,"""SELECT rt.id,rt.original_movement_id,rt.quantity,rt.reason,rt.created,b.kind,w.name AS warehouse,p.name AS product
+        FROM stock_returns rt JOIN stock_movements m ON m.id=rt.original_movement_id AND m.company_id=rt.company_id
+        JOIN stock_batches b ON b.id=m.batch_id AND b.company_id=m.company_id
+        JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id
+        JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id WHERE rt.company_id=? ORDER BY rt.id DESC LIMIT 200""",(co,))
+        return {'origins':origins,'history':[x for x in history if RETURN_KINDS.get(x['kind']) in allowed]}
+
+def create_return(co:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'almacen',True)
+        mid=d.get('movement_id')
+        if type(mid) is not int or mid<=0:raise HTTPException(422,'Movimiento de origen inválido')
+        origin=one(c,RETURN_QUERY+' AND m.id=?',(co,mid));permit(c,u,co,RETURN_KINDS[origin['kind']],True)
+        q=qty(d.get('quantity'));reason=value(d,'reason',300);key=value(d,'request_key',100)
+        prev=c.execute('SELECT * FROM stock_returns WHERE company_id=? AND request_key=?',(co,key)).fetchone()
+        if prev:
+            if (prev['original_movement_id'],prev['quantity'],prev['reason'])!=(mid,q,reason):raise HTTPException(409,'Clave de devolución utilizada con otros datos')
+            return {'id':prev['id'],'batch_id':prev['batch_id'],'replayed':True}
+        if q>abs(origin['quantity'])-origin['returned_qty']:raise HTTPException(409,'La devolución supera la cantidad disponible del movimiento original')
+        i=c.execute('INSERT INTO stock_returns(company_id,original_movement_id,request_key,quantity,reason) VALUES(?,?,?,?,?)',(co,mid,key,q,reason)).lastrowid
+        k='devolucion_proveedor' if origin['quantity']>0 else 'devolucion_cliente'
+        b=batch(c,co,u,k,i,reason)
+        entry(c,co,b,origin['warehouse_id'],origin['product_id'],-q if origin['quantity']>0 else q)
+        c.execute('UPDATE stock_returns SET batch_id=? WHERE id=?',(b,i))
+        audit(c,u,co,'stock.return',f'{mid}:{i}')
+        return {'id':i,'batch_id':b,'replayed':False}

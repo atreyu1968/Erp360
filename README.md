@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.2
+# ERP360 Business Suite · v0.4.0-alpha.3
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -69,8 +69,12 @@ No hay conexión con AEAT/ATC, bancos, Seguridad Social ni terceros. Repositorio
 - Migración a esquema 4: realizar copia de seguridad antes de arrancar la actualización.
 - Pruebas de regresión incluidas en tests/test_v04.py. No implica certificación ni validación comercial.
 
-Pendiente: devoluciones, tarifas por proveedor, inventario con recuento formal, lotes y números de serie, valoración FIFO/PMP, alertas, edición de almacenes, idempotencia de movimientos manuales y pruebas de concurrencia/seguridad. Las ventas pueden continuar hasta borrador de factura sin expedición; no es un sistema fiscal ni contable.
+Pendiente: tarifas por proveedor, inventario con recuento formal, lotes y números de serie, valoración FIFO/PMP, alertas, edición de almacenes, idempotencia de movimientos manuales y pruebas de concurrencia/seguridad. Las ventas pueden continuar hasta borrador de factura sin expedición; no es un sistema fiscal ni contable.
 
 ## Novedades 0.4 alfa 2
 
 Recepciones parciales por línea, referencia del albarán de proveedor, histórico de recepciones y cantidades pendientes. El pedido se cierra al recibir todas las líneas. Se rechazan sobreentregas, líneas ajenas y cancelaciones con mercancía recibida. La clave de solicitud evita duplicar una recepción cuando se reintenta con los mismos datos. La migración 5 conserva existencias anteriores y completa las cantidades de los pedidos ya recibidos sin crear nuevos movimientos. Antes de actualizar, realizar copia de seguridad. Las recepciones históricas de alfa 1 se conservan en el libro de movimientos, sin generar fichas de recepción retroactivas. Pruebas incluidas, ejecución pendiente de verificar.
+
+## Novedades 0.4 alfa 3
+
+Devoluciones físicas de clientes y a proveedores vinculadas al movimiento original, incluso recepciones anteriores. Se controla el límite acumulado de devolución, la existencia disponible en almacén, la separación de empresas y los permisos de almacén y compras/ventas. El mismo identificador de solicitud no duplica el movimiento. Las devoluciones no reabren pedidos ni modifican sus cantidades históricas, no generan abonos, facturas rectificativas ni asientos. Listado de los 200 movimientos elegibles y las 200 devoluciones más recientes, pendiente de paginación. Migración automática al esquema 6; realizar copia previa. Pruebas incluidas, ejecución pendiente.
