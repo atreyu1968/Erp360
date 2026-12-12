@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.7.0-alpha.1',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.7.0-alpha.2',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -33,7 +33,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>49:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>50:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -308,4 +308,6 @@ from accounting_audit import register_accounting_audit
 register_accounting_audit(globals())
 from treasury import register_treasury
 register_treasury(globals())
+from treasury_portfolio import register_portfolio
+register_portfolio(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
