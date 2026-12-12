@@ -47,6 +47,8 @@ class Adjustments(base.V03):
    d={'request_key':'accrual-create-'+str(sale),'confirm':True,'kind':'ingreso_devengado' if sale else 'gasto_devengado','code':'DEV-'+str(sale),'description':'Servicio pendiente','evidence':'Contrato '+str(sale),'initial_date':'2026-12-31','end':'2027-01-01','amount':10000,'account_id':chart['700' if sale else '629'],'offset_account_id':chart['4309' if sale else '4109']}
    i=q(a,'POST',ep,d)['id'];path=ep+'/'+str(i)
    q(a,'POST',ep,{**d,'code':'DUP','request_key':'accrual-duplicate-'+str(sale)},409)
+   years=q(a,'GET',pa+'/accounting/years')['years'];year=next(z for z in years if z['label']=='2026');yp=pa+'/accounting/years/'+str(year['id']);period=q(a,'GET',yp)['periods'][-1]
+   q(a,'PUT',yp+'/periods/'+str(period['id']),{'status':'bloqueado','revision':period['revision'],'year_revision':year['revision'],'reason':'Cierre'},409)
    p=q(a,'POST',path+'/preview',{'kind':'devengo','date':'2026-12-31'})
    req={'kind':'devengo','date':'2026-12-31','preview_hash':p['preview_hash'],'confirm':True,'request_key':'accrual-post-'+str(sale)}
    with ThreadPoolExecutor(max_workers=2) as pool:rs=list(pool.map(lambda _:a.post(path+'/post',json=req),range(2)))
