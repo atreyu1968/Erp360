@@ -66,15 +66,29 @@ def register_receipts(g):
 def writer(c,r,co):
     u=access(c,r,co,True);permit(c,u,co,'contabilidad',True);return u
 
+def read_one(c,sql,args):
+    x=c.execute(sql,args).fetchone()
+    if not x:raise HTTPException(404,'Registro no encontrado')
+    return x
+
 def saved(c,co,i):
-    r=one(c,'SELECT * FROM treasury_receipts WHERE company_id=? AND id=?',(co,i))
-    j=one(c,'SELECT * FROM journal_entries WHERE company_id=? AND id=?',(co,r['entry_id']))
+    r=read_one(c,'SELECT * FROM treasury_receipts WHERE company_id=? AND id=?',(co,i))
+    j=read_one(c,'SELECT * FROM journal_entries WHERE company_id=? AND id=?',(co,r['entry_id']))
     try:
-        s=json.loads(r['data']);ls=rows(c,'SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],))
-        alloc=rows(c,'SELECT portfolio_id,maturity_revision,ordinal,amount FROM treasury_receipt_allocations WHERE receipt_id=? ORDER BY portfolio_id,ordinal',(i,))
+        s=json.loads(r['data']);ls=[dict(l) for l in c.execute('SELECT * FROM journal_lines WHERE entry_id=? ORDER BY ordinal',(j['id'],))]
+        alloc=[dict(a) for a in c.execute('SELECT portfolio_id,maturity_revision,ordinal,amount FROM treasury_receipt_allocations WHERE receipt_id=? ORDER BY portfolio_id,ordinal',(i,))]
         if digest(r['data'])!=r['data_hash'] or j['status']!='contabilizado' or fingerprint(j,ls,j['number'])!=r['journal_hash'] or j['posted_hash']!=r['journal_hash'] or json.loads(j['draft'])!=s['journal'] or alloc!=s['allocations'] or sum(a['amount'] for a in alloc)!=r['amount'] or any(s[k]!=r[k] for k in ('treasury_id','method_id','contact_id','kind','original_id','event_date','reference','amount')):raise ValueError()
+        t=read_one(c,'SELECT account_id FROM treasury_accounts WHERE company_id=? AND id=?',(co,r['treasury_id']))
+        account=None
+        for a in alloc:
+            p=read_one(c,"""SELECT p.account_id,d.contact_id,d.direction,j.center_id FROM treasury_portfolio p JOIN accounting_external_documents d ON d.id=p.document_id AND d.company_id=p.company_id JOIN journal_entries j ON j.id=p.entry_id AND j.company_id=p.company_id WHERE p.id=? AND p.company_id=?""",(a['portfolio_id'],co))
+            if p['contact_id']!=r['contact_id'] or p['direction']!='venta' or p['center_id']!=j['center_id'] or (account is not None and account!=p['account_id']):raise ValueError()
+            account=p['account_id']
+        n=r['amount'];expected=[(t['account_id'],n,0),(account,0,n)]
+        if r['kind']=='rectificacion':expected=[(a,b2,d2) for a,d2,b2 in expected]
+        if [(l['account_id'],l['debit'],l['credit']) for l in ls]!=expected:raise ValueError()
         if r['kind']=='rectificacion':
-            old=one(c,'SELECT * FROM treasury_receipts WHERE company_id=? AND id=? AND kind=?',(co,r['original_id'],'cobro'))
+            old=read_one(c,'SELECT * FROM treasury_receipts WHERE company_id=? AND id=? AND kind=?',(co,r['original_id'],'cobro'))
             orig=json.loads(old['data'])
             if digest(old['data'])!=old['data_hash'] or s['allocations']!=orig['allocations'] or s['journal']['lines']!=[{**l,'debit':l['credit'],'credit':l['debit']} for l in orig['journal']['lines']]:raise ValueError()
     except (ValueError,TypeError,KeyError):raise HTTPException(409,'Cobro o rectificación no íntegros')
