@@ -2,7 +2,7 @@
 import calendar,json
 from datetime import timedelta
 from fastapi import Request,HTTPException
-from accounting_periods import parse_date
+from accounting_periods import parse_date,open_period
 from accounting_journal import normalize,insert,finalize,get_entry,fingerprint
 from accounting_bridge import digest
 from fiscal_issuance_lab import canonical,key_of
@@ -144,6 +144,9 @@ def create(co:int,r:Request,d:dict):
             if old['request_data']!=request:raise HTTPException(409,'Identificador reutilizado')
             return {'id':old['id'],'replayed':True}
         s=prepare(c,co,d)
+        open_period(c,co,s['initial_date'])
+        for m in plan_schedule(s):
+            if c.execute("""SELECT 1 FROM accounting_periods p JOIN accounting_years y ON y.id=p.year_id AND y.company_id=p.company_id WHERE p.company_id=? AND ? BETWEEN p.start_date AND p.end_date AND (p.status='bloqueado' OR y.status='cerrado')""",(co,m['date'])).fetchone():raise HTTPException(409,'El calendario incluye un periodo bloqueado')
         if c.execute('SELECT 1 FROM accounting_adjustment_plans WHERE company_id=? AND (code=? OR source_line_id=?)',(co,s['code'],s['source_line_id'])).fetchone():raise HTTPException(409,'Código o partida ya asignados')
         if not s['deferred']:
             # Prevent the same evidence being used twice for the same kind.
