@@ -252,7 +252,7 @@ def parent(c,co,code):
 def listing(co:int,r:Request):
     with db() as c:
         access(c,r,co)
-        return {'groups':GROUPS,'template_version':TEMPLATE_VERSION,'template_complete':False,'posting_enabled':False,
+        return {'groups':GROUPS,'template_version':TEMPLATE_VERSION,'template_complete':False,'posting_enabled':True,
                 'accounts':rows(c,'SELECT * FROM accounting_accounts WHERE company_id=? ORDER BY code',(co,))}
 
 def seed(co:int,r:Request):
