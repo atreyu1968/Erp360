@@ -121,7 +121,8 @@ def detail(co:int,i:int,r:Request):
         adjustments=rows(c,'SELECT p.id,p.code FROM accounting_adjustment_plans p JOIN journal_lines l ON l.id=p.source_line_id WHERE p.company_id=? AND l.entry_id=? UNION SELECT p.id,p.code FROM accounting_adjustment_events e JOIN accounting_adjustment_plans p ON p.id=e.plan_id AND p.company_id=e.company_id WHERE e.company_id=? AND e.entry_id=?',(co,i,co,i))
         closing=c.execute('SELECT c.year_id,e.kind FROM accounting_year_closing_entries e JOIN accounting_year_closings c ON c.id=e.closing_id WHERE c.company_id=? AND e.entry_id=?',(co,i)).fetchone()
         receipt=c.execute('SELECT id,kind FROM treasury_receipts WHERE company_id=? AND entry_id=?',(co,i)).fetchone()
-        return {**dict(x),'receipt':dict(receipt) if receipt else None,'closing':dict(closing) if closing else None,'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
+        receipt_managed=bool(receipt or c.execute('SELECT 1 FROM treasury_portfolio p JOIN treasury_receipt_allocations a ON a.portfolio_id=p.id WHERE p.company_id=? AND p.entry_id=?',(co,i)).fetchone())
+        return {**dict(x),'receipt_managed':receipt_managed,'receipt':dict(receipt) if receipt else None,'closing':dict(closing) if closing else None,'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
                 'reversed':bool(c.execute('SELECT 1 FROM journal_entries WHERE company_id=? AND source_id=?',(co,i)).fetchone())}
 
 def replay(c,co,key,request):
