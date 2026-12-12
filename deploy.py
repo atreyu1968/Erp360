@@ -1,0 +1,144 @@
+"""Versioned local/server installation. Run only on a trusted host."""
+import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, venv
+from pathlib import Path
+
+SOURCE=Path(__file__).resolve().parent
+SCHEMA=20
+
+def write_json(path, data):
+    tmp=path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
+    os.replace(tmp,path)
+
+@contextlib.contextmanager
+def locked(root):
+    root.mkdir(parents=True,exist_ok=True)
+    with (root/'erp360.lock').open('a+b') as f:
+        f.seek(0,2)
+        if f.tell()==0:f.write(b'0');f.flush()
+        f.seek(0)
+        if os.name=='nt':
+            import msvcrt
+            try:msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            except OSError:raise RuntimeError('ERP360 está en uso. Detén el servidor antes de instalar.')
+        else:
+            import fcntl
+            try:fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except OSError:raise RuntimeError('ERP360 está en uso. Detén el servidor antes de instalar.')
+        try:yield
+        finally:
+            f.seek(0)
+            if os.name=='nt':msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
+            else:fcntl.flock(f.fileno(),fcntl.LOCK_UN)
+
+def database(root):
+    return root/'data'/'erp.sqlite3'
+
+def schema(path):
+    if not path.exists():return None
+    with contextlib.closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as c:
+        return c.execute('PRAGMA user_version').fetchone()[0]
+
+def snapshot(src,dest):
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    fd=os.open(dest,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
+    try:
+        with contextlib.closing(sqlite3.connect(src.resolve().as_uri()+'?mode=ro',uri=True)) as a,contextlib.closing(sqlite3.connect(dest)) as b:
+            a.backup(b)
+            if b.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise RuntimeError('Copia no íntegra')
+            if b.execute('PRAGMA foreign_key_check').fetchone():raise RuntimeError('Copia con referencias inválidas')
+    except BaseException:
+        dest.unlink(missing_ok=True);raise
+
+def backup(root):
+    src=database(root)
+    if not src.exists():return None
+    dest=root/'backups'/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
+    snapshot(src,dest);print('Copia verificada:',dest,flush=True);return dest
+
+def py(release):
+    return release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+
+def active(root):
+    m=json.loads((root/'active.json').read_text(encoding='utf-8'))
+    name=m['release']
+    if not re.fullmatch(r'[A-Za-z0-9._-]+',name) or name in ('.','..'):raise RuntimeError('Versión activa inválida')
+    release=root/'releases'/name
+    if not py(release).is_file():raise RuntimeError('No se encuentra el entorno activo')
+    return release,m
+
+def env_for(db,secure=False):
+    return {**os.environ,'ERP_DB':str(db),'ERP_SECURE_COOKIE':'1' if secure else '0'}
+
+def verify(release,db):
+    subprocess.run([str(py(release)),'-c','import app; app.init()'],cwd=release,env=env_for(db),check=True)
+    subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(db)],cwd=release,check=True)
+
+def install(root):
+    if sys.version_info<(3,11):raise RuntimeError('Se requiere Python 3.11 o posterior')
+    source=SOURCE
+    version=re.search(r"version='([^']+)'",(source/'app.py').read_text(encoding='utf-8')).group(1)
+    if schema(database(root)) is not None and schema(database(root))>SCHEMA:raise RuntimeError('No se permite instalar una versión con esquema anterior a los datos')
+    root.mkdir(parents=True,exist_ok=True)
+    releases=root/'releases';releases.mkdir(exist_ok=True)
+    # Do not move a venv: its generated executables can contain absolute paths.
+    release=releases/(version+'-'+datetime.datetime.now().strftime('%Y%m%d%H%M%S%f'))
+    release.mkdir()
+    try:
+        for path in source.glob('*.py'):
+            if path.name!='deploy.py':shutil.copy2(path,release/path.name)
+        shutil.copy2(source/'requirements.txt',release/'requirements.txt')
+        shutil.copytree(source/'static',release/'static')
+        venv.EnvBuilder(with_pip=True).create(release/'.venv')
+        subprocess.run([str(py(release)),'-m','pip','install','-r',str(release/'requirements.txt')],check=True)
+        copy=backup(root)
+        with tempfile.TemporaryDirectory(prefix='erp360-check-') as tmp:
+            check=Path(tmp)/'test.sqlite3'
+            if copy:snapshot(copy,check)
+            verify(release,check)
+        # Activate only after the isolated migration and integrity checks succeed.
+        shutil.copy2(source/'deploy.py',root/'deploy.next.py')
+        os.replace(root/'deploy.next.py',root/'deploy.py')
+        write_json(root/'active.json',{'release':release.name,'version':version,'schema':SCHEMA})
+    except BaseException:
+        shutil.rmtree(release,ignore_errors=True);raise
+    print('Instalación preparada:',root,'·',version,flush=True)
+    print('Inicia con: python "'+str(root/'deploy.py')+'" start --target "'+str(root)+'"',flush=True)
+
+def start(root,host,port,secure):
+    release,m=active(root);db=database(root)
+    old=schema(db)
+    if old is not None and old>m['schema']:raise RuntimeError('La base pertenece a una versión posterior; arranque rechazado')
+    if old is not None and old<m['schema']:backup(root)
+    verify(release,db)
+    if host not in ('127.0.0.1','localhost','::1'):
+        print('AVISO: limita el acceso a la LAN de confianza; para redes externas utiliza proxy HTTPS y cookie segura.',flush=True)
+    print(f'ERP360 {m["version"]} · {host}:{port}',flush=True)
+    subprocess.run([str(py(release)),'-m','uvicorn','app:app','--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
+
+def main():
+    parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
+    parser.add_argument('action',choices=['install','start','backup','check'])
+    parser.add_argument('--target',type=Path,required=True)
+    parser.add_argument('--host',default='127.0.0.1')
+    parser.add_argument('--port',type=int,default=8000)
+    parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
+    args=parser.parse_args();root=args.target.expanduser().resolve()
+    if not 1<=args.port<=65535:parser.error('Puerto inválido')
+    try:
+        with locked(root):
+            if args.action=='install':
+                if root==SOURCE or not (SOURCE/'app.py').is_file():raise RuntimeError('Ejecuta install desde una distribución y elige otro directorio de destino')
+                install(root)
+            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie)
+            elif args.action=='backup':
+                if not backup(root):raise RuntimeError('No existe una base de datos')
+            else:
+                release,_=active(root)
+                subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(database(root))],check=True)
+    except KeyboardInterrupt:return 130
+    except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+        print('ERP360:',e,file=sys.stderr);return 1
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())
