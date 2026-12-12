@@ -74,6 +74,9 @@ def plan(c,co,i,d):
     if type(n) is not int or n==i:raise HTTPException(422,'Ejercicio siguiente obligatorio')
     z=get_year(c,co,n)
     if y['status']!='abierto' or z['status']!='abierto' or parse_date(z['start_date'])!=parse_date(y['end_date'])+timedelta(days=1):raise HTTPException(409,'Ejercicios abiertos y consecutivos obligatorios')
+    if c.execute("""SELECT 1 FROM accounting_years y WHERE y.company_id=? AND y.end_date<? AND EXISTS(
+      SELECT 1 FROM journal_entries j WHERE j.company_id=y.company_id AND j.year_id=y.id AND j.status='contabilizado')
+      AND NOT EXISTS(SELECT 1 FROM accounting_year_closings x WHERE x.company_id=y.company_id AND x.year_id=y.id)""",(co,y['start_date'])).fetchone():raise HTTPException(409,'Existe un ejercicio anterior con movimientos sin cierre y apertura')
     ps=rows(c,'SELECT * FROM accounting_periods WHERE company_id=? AND year_id=? ORDER BY ordinal',(co,i))
     if [(p['ordinal'],p['start_date'],p['end_date']) for p in ps]!=calendar_periods(parse_date(y['start_date']),parse_date(y['end_date'])) or any(p['status']!='bloqueado' for p in ps[:-1]) or ps[-1]['status']!='abierto':raise HTTPException(409,'Bloquea los periodos anteriores y deja abierto el último')
     if c.execute("SELECT 1 FROM journal_entries WHERE company_id=? AND ((year_id=? AND status='borrador') OR (year_id=? AND status<>'descartado'))",(co,i,n)).fetchone():raise HTTPException(409,'Existen borradores pendientes o movimientos en el ejercicio siguiente')
@@ -155,6 +158,14 @@ def close(co:int,i:int,r:Request,d:dict):
         # Verify the original year is fully settled and next-year balances match the opening.
         settled=calculate(c,co,i,None,None,None,None,'exact',False)
         if not settled['balanced'] or any(x['closing_debtor'] or x['closing_creditor'] for x in settled['rows']):raise HTTPException(409,'El cierre no ha saldado todas las cuentas')
+        expected={}
+        for stage in p['stages']['apertura']:
+            for l in stage['lines']:
+                k=(stage['center_id'],l['account_id']);expected[k]=expected.get(k,0)+l['debit']-l['credit']
+        actual={(x['center_id'],x['account_id']):x['net'] for x in rows(c,"""SELECT j.center_id,l.account_id,SUM(l.debit-l.credit) net
+          FROM journal_entries j JOIN journal_lines l ON l.entry_id=j.id WHERE j.company_id=? AND j.year_id=? AND j.status='contabilizado'
+          GROUP BY j.center_id,l.account_id HAVING SUM(l.debit-l.credit)<>0""",(co,p['next_year_id']))}
+        if actual!={k:v for k,v in expected.items() if v}:raise HTTPException(409,'Apertura no coincide con saldos previstos')
         data={'proposal':p,'entries':entries,'reason':reason};raw=canonical(data)
         cid=c.execute("""INSERT INTO accounting_year_closings(company_id,year_id,next_year_id,preclose_number,data,data_hash,request_key,request_data,created_by)
             VALUES(?,?,?,?,?,?,?,?,?)""",(co,i,p['next_year_id'],p['preclose_number'],raw,digest(raw),key,request,u['id'])).lastrowid
