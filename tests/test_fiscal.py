@@ -10,6 +10,8 @@ class Fiscal(base.V03):
    source=q(client,'POST',path+'/documents',{'kind':'factura_borrador','contact_id':c,'lines':[{'product_id':p,'quantity':'1'}]})['id']
    i=q(client,'POST',path+'/billing/preparations',{'source_id':source,'series_id':sid})['id']
    return path+f'/billing/preparations/{i}'
+  with base.erp.db() as conn:
+   conn.execute('UPDATE companies SET region=? WHERE id=?',('IVA',int(pb.split('/')[-1])))
   ig=draft(a,pa);iva=draft(b,pb)
   self.assertEqual(q(a,'GET',ig)['lines'][0]['treatment'],'pendiente')
   def line(mode,tax='0',ref='',surcharge='0'):

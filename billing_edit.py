@@ -53,7 +53,10 @@ def edit(co:int,i:int,r:Request,d:dict):
         if type(d.get('revision')) is not int or d['revision']!=x['revision']:raise HTTPException(409,'El borrador ha cambiado; vuelve a abrirlo')
         reason=value(d,'reason',300);snap=json.loads(x['snapshot'])
         if snap.get('status')!='borrador_no_fiscal' or snap.get('number') is not None:raise HTTPException(409,'Solo se editan borradores no fiscales')
+        old_payable=snap['totals'].get('payable',snap['totals']['total'])
         calc=calculate(d,snap['issuer']['region']);snap.update(calc)
+        if old_payable!=calc['totals']['payable'] and snap.get('payment_plan',{}).get('installments'):
+            snap['payment_plan']={'status':'requiere_revision','installments':[],'note':'El líquido ha cambiado. Configura de nuevo los vencimientos.'}
         snap['warnings']=[w for w in snap['warnings'] if not w.startswith(('Revisar el motivo','Retención:','Fiscal:'))]
         snap['warnings'].extend(fiscal_warnings(snap['lines']))
         if calc['totals']['withholding_rate']:snap['warnings'].append('Retención: tipo y líneas sujetos a validación fiscal manual')
