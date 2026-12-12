@@ -89,6 +89,8 @@ def plan(c,co,i,d):
     if c.execute("""SELECT 1 FROM accounting_external_documents d LEFT JOIN accounting_document_postings p ON p.document_id=d.id AND p.company_id=d.company_id
         LEFT JOIN journal_entries j ON j.id=p.entry_id
         WHERE d.company_id=? AND ((p.entry_id IS NULL AND d.issued<=?) OR (j.year_id=? AND NOT EXISTS(SELECT 1 FROM accounting_tax_reviews r WHERE r.company_id=d.company_id AND r.document_id=d.id)))""",(co,y['end_date'],i)).fetchone():raise HTTPException(409,'Facturas pendientes de contabilizar o clasificar fiscalmente')
+    from accounting_audit import structural
+    if any(structural(c,co).values()):raise HTTPException(409,'Hay incidencias estructurales: consulta Auditoría contable')
     trial=calculate(c,co,i,None,None,None,None,'exact',False);financial=build(trial)
     if not trial['balanced'] or financial['unclassified']:raise HTTPException(409,'Balance descuadrado o cuentas sin clasificación')
     # Verify original journal hashes before freezing the financial snapshot.
