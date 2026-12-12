@@ -1,5 +1,6 @@
 """Invoice preparation only. No fiscal numbering or issuance."""
 import json,re
+from fiscal import group,warnings as fiscal_warnings
 from datetime import date
 from fastapi import Request,HTTPException
 
@@ -66,18 +67,17 @@ def prepare(co:int,r:Request,d:dict):
         customer=identity(one(c,"SELECT * FROM contacts WHERE company_id=? AND id=? AND kind='cliente'",(co,doc['contact_id'])))
         lines=rows(c,'SELECT description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=? ORDER BY id',(source,))
         if not lines:raise HTTPException(422,'Documento sin líneas')
-        taxes={}
-        for line in lines:
-            x=taxes.setdefault(line['tax'],{'rate':line['tax'],'base':0,'tax':0});x['base']+=line['base'];x['tax']+=line['tax_amount']
+        for line in lines:line.update(treatment='sujeta' if line['tax'] else 'pendiente',fiscal_reference='',surcharge_rate=0,surcharge_amount=0)
+        taxes=group(lines)
         base=sum(x['base'] for x in lines);tax=sum(x['tax_amount'] for x in lines)
         warnings=[]
         for label,party in [('Emisor',issuer),('Cliente',customer)]:
             for k,caption in [('name','nombre'),('tax_id','NIF'),('address','domicilio'),('city','municipio')]:
                 if not party[k].strip():warnings.append(label+': falta '+caption)
-        if any(x['tax']==0 for x in lines):warnings.append('Revisar el motivo de no repercusión del impuesto en las líneas al 0 %')
+        warnings.extend(fiscal_warnings(lines))
         snapshot={'source_id':source,'document_date':doc['date'],'prepared_date':date.today().isoformat(),
                   'issuer':issuer,'customer':customer,'series':{k:series[k] for k in ('code','kind','year')},
-                  'lines':lines,'taxes':list(taxes.values()),'totals':{'base':base,'tax':tax,'total':base+tax},'warnings':warnings,
+                  'lines':lines,'taxes':taxes,'totals':{'base':base,'tax':tax,'total':base+tax},'warnings':warnings,
                   'status':'borrador_no_fiscal','number':None}
         i=c.execute('INSERT INTO invoice_preparations(company_id,source_id,series_id,snapshot,created_by) VALUES(?,?,?,?,?)',(co,source,sid,json.dumps(snapshot,ensure_ascii=False),u['id'])).lastrowid
         audit(c,u,co,'billing.prepare',i);return {'id':i,'replayed':False}

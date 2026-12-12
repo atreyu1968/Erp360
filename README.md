@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.5.0-alpha.2
+# ERP360 Business Suite · v0.5.0-alpha.3
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -169,3 +169,7 @@ Nuevo módulo Facturación con permisos propios (administradores; otros perfiles
 ## 0.5 Alfa 2 — edición y revisiones de borradores
 
 Edición de conceptos, cantidades, precios, impuestos y descuento porcentual por línea. Retención manual única sobre la suma de las bases netas de las líneas seleccionadas. Cálculo en servidor con Decimal y céntimos: base neta redondeada por línea, cuota redondeada por línea, agrupación por tipo, retención redondeada sobre base seleccionada, líquido = total con impuesto menos retención. Conservación de la revisión anterior y motivo obligatorio; control optimista de concurrencia, consulta histórica por empresa. No altera ventas ni stock; no modifica emisor ni cliente, no emite facturas ni consume numeración. No valida fiscalmente tipos, descuentos o retenciones; no incluye descuentos globales, retenciones múltiples ni actualización de datos fiscales. Migración a esquema 22, instalador actualizado. Pendientes: PDF, fiscalidad especial, numeración y registros de emisión.
+
+## 0.5 Alfa 3 — clasificación fiscal de líneas
+
+El editor distingue operaciones sujetas no exentas (incluido tipo cero justificado), exentas, no sujetas, inversión del sujeto pasivo y clasificación pendiente. Para las operaciones sin repercusión, se exige cuota y recargo cero y fundamento fiscal manual. Los tipos cero anteriores sin clasificación conservan el estado pendiente. Recargo de equivalencia manual únicamente para líneas sujetas con IVA positivo, con referencia fiscal obligatoria; se calcula por separado sobre la base neta y se incorpora al total antes de retención. El desglose se agrupa por tratamiento, tipo, recargo y referencia. No se asignan tipos ni recargos automáticamente, ni se verifica la elegibilidad del destinatario, localización, fecha de devengo, validez jurídica de la referencia o régimen de la operación. Se conserva el impuesto configurado en la empresa; no se soportan operaciones mixtas IVA/IGIC ni se deduce automáticamente el impuesto a partir del domicilio. Referencias de diseño: RD 1619/2012 art. 6 (https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696), Ley 37/1992 (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740), Agencia Tributaria Canaria (https://www3.gobiernodecanarias.org/tributos/atc/es/w/igic-impuesto-general-indirecto-canario-). No se generan facturas ni registros fiscales reales. Sin cambio de esquema 22; los nuevos campos se almacenan en snapshots JSON.

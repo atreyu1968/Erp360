@@ -2,6 +2,7 @@
 import json
 from decimal import Decimal
 from fastapi import Request,HTTPException
+from fiscal import classify,group,warnings as fiscal_warnings
 
 def register_billing_edit(g):
     globals().update({k:g[k] for k in ('app','db','auth','permit','one','rows','audit','value','scaled','roundint')})
@@ -20,27 +21,30 @@ def register_billing_edit(g):
     for method,path,fn in [('PUT','billing/preparations/{i}',edit),('GET','billing/preparations/{i}/revisions',history),('GET','billing/preparations/{i}/revisions/{v}',revision_detail)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
-def calculate(d):
+def calculate(d,region):
     ls=d.get('lines')
     if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Añade entre 1 y 100 líneas')
     rate=scaled(d.get('withholding_rate',0),100,10000)
-    lines=[];taxes={}
+    lines=[]
     for l in ls:
         if not isinstance(l,dict):raise HTTPException(422,'Línea inválida')
         desc=value(l,'description',500)
         q=scaled(l.get('quantity'),1000,100000000);price=scaled(l.get('price'));tax=scaled(l.get('tax'),100,10000)
         discount=scaled(l.get('discount',0),100,10000);subject=l.get('withholding',False)
         if not q or type(subject) is not bool:raise HTTPException(422,'Cantidad o indicador de retención inválido')
+        surcharge=scaled(l.get('surcharge_rate',0),100,10000)
+        reference=value(l,'fiscal_reference',500,False)
+        treatment=classify(l,tax,surcharge,region,reference)
         gross=roundint(Decimal(q)*price/1000)
         base=roundint(Decimal(q)*price*(10000-discount)/10000000)
         quota=roundint(Decimal(base)*tax/10000)
-        lines.append(dict(description=desc,quantity=q,price=price,tax=tax,discount=discount,gross=gross,discount_amount=gross-base,base=base,tax_amount=quota,withholding=subject))
-        x=taxes.setdefault(tax,dict(rate=tax,base=0,tax=0));x['base']+=base;x['tax']+=quota
+        lines.append(dict(description=desc,quantity=q,price=price,tax=tax,discount=discount,gross=gross,discount_amount=gross-base,base=base,tax_amount=quota,withholding=subject,treatment=treatment,fiscal_reference=reference,surcharge_rate=surcharge,surcharge_amount=roundint(Decimal(base)*surcharge/10000)))
     base=sum(x['base'] for x in lines);tax=sum(x['tax_amount'] for x in lines);gross=sum(x['gross'] for x in lines)
     wb=sum(x['base'] for x in lines if x['withholding'])
     if rate and not wb:raise HTTPException(422,'Selecciona las líneas sujetas a retención')
     retained=roundint(Decimal(wb)*rate/10000)
-    return dict(lines=lines,taxes=[taxes[k] for k in sorted(taxes)],totals=dict(base=base,tax=tax,total=base+tax,gross=gross,discount=gross-base,withholding_base=wb,withholding_rate=rate,withholding=retained,payable=base+tax-retained))
+    surcharge=sum(x['surcharge_amount'] for x in lines)
+    return dict(lines=lines,taxes=group(lines),totals=dict(base=base,tax=tax,surcharge=surcharge,total=base+tax+surcharge,gross=gross,discount=gross-base,withholding_base=wb,withholding_rate=rate,withholding=retained,payable=base+tax+surcharge-retained))
 
 def edit(co:int,i:int,r:Request,d:dict):
     with db() as c:
@@ -49,9 +53,9 @@ def edit(co:int,i:int,r:Request,d:dict):
         if type(d.get('revision')) is not int or d['revision']!=x['revision']:raise HTTPException(409,'El borrador ha cambiado; vuelve a abrirlo')
         reason=value(d,'reason',300);snap=json.loads(x['snapshot'])
         if snap.get('status')!='borrador_no_fiscal' or snap.get('number') is not None:raise HTTPException(409,'Solo se editan borradores no fiscales')
-        calc=calculate(d);snap.update(calc)
-        snap['warnings']=[w for w in snap['warnings'] if not w.startswith(('Revisar el motivo','Retención:'))]
-        if any(l['tax']==0 for l in snap['lines']):snap['warnings'].append('Revisar el motivo de no repercusión del impuesto en las líneas al 0 %')
+        calc=calculate(d,snap['issuer']['region']);snap.update(calc)
+        snap['warnings']=[w for w in snap['warnings'] if not w.startswith(('Revisar el motivo','Retención:','Fiscal:'))]
+        snap['warnings'].extend(fiscal_warnings(snap['lines']))
         if calc['totals']['withholding_rate']:snap['warnings'].append('Retención: tipo y líneas sujetos a validación fiscal manual')
         c.execute('INSERT INTO invoice_draft_revisions(preparation_id,revision,snapshot,changed_by,reason) VALUES(?,?,?,?,?)',(i,x['revision'],x['snapshot'],u['id'],reason))
         c.execute('UPDATE invoice_preparations SET snapshot=?,revision=revision+1 WHERE company_id=? AND id=?',(json.dumps(snap,ensure_ascii=False),co,i))
