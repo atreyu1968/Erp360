@@ -5,7 +5,7 @@ from fastapi import Request,HTTPException
 from accounting_periods import get_year,parse_date,calendar_periods,event
 from accounting_journal import normalize,insert,finalize,get_entry,fingerprint
 from accounting_trial_balance import calculate
-from accounting_statements import build
+from accounting_statements import build,BMAP,PMAP
 from accounting_adjustments import plan_schedule
 from accounting_assets import schedule
 from accounting_bridge import digest
@@ -97,6 +97,7 @@ def plan(c,co,i,d):
         FROM journal_entries j JOIN journal_lines l ON l.entry_id=j.id JOIN accounting_accounts a ON a.id=l.account_id AND a.company_id=j.company_id
         WHERE j.company_id=? AND j.year_id=? AND j.status='contabilizado' GROUP BY j.center_id,a.id HAVING SUM(l.debit-l.credit)<>0
         ORDER BY j.center_id,a.code""",(co,i)):
+        if x['code'][:3] not in BMAP and x['code'][:3] not in PMAP:raise HTTPException(409,'Cuenta sin clasificar por centro: '+x['code'])
         if x['code'].startswith(('8','9','129')):raise HTTPException(409,'Regulariza patrimonio neto y aplica el resultado anterior (129) por centro antes del cierre')
         groups.setdefault(x['center_id'],[]).append(x)
     result_account=one(c,"SELECT id FROM accounting_accounts WHERE company_id=? AND code='129' AND active=1",(co,))['id'] if any(x['code'][0] in '67' for ls in groups.values() for x in ls) else None
