@@ -130,6 +130,9 @@ def create(co:int,r:Request,d:dict):
         start=parse_date(d.get('in_service')).isoformat();res=d.get('residual');months=d.get('life_months');fm=d.get('fiscal_months')
         if start<l['entry_date'] or type(res) is not int or not 0<=res<cost or type(months) is not int or not 1<=months<=600 or (fm is not None and (type(fm) is not int or not 1<=fm<=600)):raise HTTPException(422,'Fecha, residual o vida útil inválidos')
         if add_months(parse_date(start),max(months,fm or 1)).year>2199:raise HTTPException(422,'Vida útil fuera del intervalo admitido')
+        for m in schedule(start,months,cost-res):
+            if c.execute("""SELECT 1 FROM accounting_periods p JOIN accounting_years y ON y.id=p.year_id AND y.company_id=p.company_id
+              WHERE p.company_id=? AND ? BETWEEN p.start_date AND p.end_date AND (p.status='bloqueado' OR y.status='cerrado')""",(co,m['date'])).fetchone():raise HTTPException(409,'La amortización incluye un periodo bloqueado')
         code=value(d,'code',50).upper();name=value(d,'name',180)
         if c.execute('SELECT 1 FROM fixed_assets WHERE company_id=? AND (code=? OR acquisition_line_id=?)',(co,code,l['id'])).fetchone():raise HTTPException(409,'Código o adquisición ya registrados')
         i=c.execute("""INSERT INTO fixed_assets(company_id,code,name,acquisition_line_id,asset_account_id,accumulated_account_id,expense_account_id,loss_account_id,
