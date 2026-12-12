@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.3
+# ERP360 Business Suite · v0.4.0-alpha.4
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -78,3 +78,7 @@ Recepciones parciales por línea, referencia del albarán de proveedor, históri
 ## Novedades 0.4 alfa 3
 
 Devoluciones físicas de clientes y a proveedores vinculadas al movimiento original, incluso recepciones anteriores. Se controla el límite acumulado de devolución, la existencia disponible en almacén, la separación de empresas y los permisos de almacén y compras/ventas. El mismo identificador de solicitud no duplica el movimiento. Las devoluciones no reabren pedidos ni modifican sus cantidades históricas, no generan abonos, facturas rectificativas ni asientos. Listado de los 200 movimientos elegibles y las 200 devoluciones más recientes, pendiente de paginación. Migración automática al esquema 6; realizar copia previa. Pruebas incluidas, ejecución pendiente.
+
+## Novedades 0.4 alfa 4
+
+Tarifas de proveedor por artículo y tramo mínimo, referencia externa, descuento porcentual, plazo de entrega y precio neto. En compras, se aplica en servidor el mayor tramo elegible por línea, salvo precio manual explícito. Sin tarifa activa se usa el coste de catálogo; si existe tarifa pero no se alcanza el mínimo, se exige ajustar cantidad o introducir precio manual. El precio neto se redondea al céntimo antes de calcular la base. El pedido conserva una copia del precio, descuento, referencia y plazo en el momento de creación. Comparación de tarifas mediante la búsqueda del listado de compras. Migración al esquema 7. Pendiente: familias/subfamilias estructuradas, vigencia por fechas, divisas, pedido mínimo global, validación de cambios concurrentes entre vista previa y guardado, y pruebas de ejecución.

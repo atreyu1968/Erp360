@@ -13,7 +13,10 @@ def register_logistics(g):
         if 'received_qty' not in cols:
             c.execute('ALTER TABLE purchase_lines ADD COLUMN received_qty INTEGER NOT NULL DEFAULT 0 CHECK(received_qty>=0 AND received_qty<=quantity)')
             c.execute("UPDATE purchase_lines SET received_qty=quantity WHERE order_id IN (SELECT id FROM purchase_orders WHERE status='recibido')")
-        c.execute('PRAGMA user_version=6')
+        cols={x['name'] for x in c.execute('PRAGMA table_info(purchase_lines)')}
+        for name,typ in [('tariff_id','INTEGER REFERENCES supplier_tariffs(id)'),('supplier_ref',"TEXT NOT NULL DEFAULT ''"),('list_price','INTEGER'),('discount','INTEGER'),('lead_days','INTEGER')]:
+            if name not in cols:c.execute('ALTER TABLE purchase_lines ADD COLUMN '+name+' '+typ)
+        c.execute('PRAGMA user_version=7')
     g['migrate']=migrate4
     for method,path,fn in [
         ('GET','warehouses',warehouses),('POST','warehouses',warehouse),
@@ -22,7 +25,7 @@ def register_logistics(g):
         ('GET','purchase-options',purchase_options),('GET','purchases',purchases),
         ('POST','purchases',purchase),('GET','purchases/{i}',purchase_detail),
         ('POST','purchases/{i}/receive',receive),('POST','purchases/{i}/receipts',partial_receive),('POST','purchases/{i}/cancel',cancel),
-        ('POST','documents/{i}/dispatch',dispatch),('GET','returns',returns_list),('POST','returns',create_return)]:
+        ('POST','documents/{i}/dispatch',dispatch),('GET','returns',returns_list),('POST','returns',create_return),('GET','tariffs',tariffs),('GET','tariff-options',tariff_options),('POST','tariffs',create_tariff),('PUT','tariffs/{i}',update_tariff)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
 SCHEMA=[
@@ -36,7 +39,9 @@ SCHEMA=[
 """CREATE TABLE IF NOT EXISTS purchase_receipts(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),order_id INTEGER NOT NULL REFERENCES purchase_orders(id),request_key TEXT NOT NULL,payload TEXT NOT NULL,batch_id INTEGER REFERENCES stock_batches(id),reference TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,order_id,request_key))""",
 """CREATE TABLE IF NOT EXISTS receipt_lines(receipt_id INTEGER NOT NULL REFERENCES purchase_receipts(id),line_id INTEGER NOT NULL REFERENCES purchase_lines(id),quantity INTEGER NOT NULL CHECK(quantity>0),PRIMARY KEY(receipt_id,line_id))""",
 """CREATE TABLE IF NOT EXISTS stock_returns(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),original_movement_id INTEGER NOT NULL REFERENCES stock_movements(id),request_key TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),reason TEXT NOT NULL,batch_id INTEGER REFERENCES stock_batches(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,request_key))""",
-"""CREATE INDEX IF NOT EXISTS returns_origin ON stock_returns(company_id,original_movement_id)"""
+"""CREATE INDEX IF NOT EXISTS returns_origin ON stock_returns(company_id,original_movement_id)""",
+"""CREATE TABLE IF NOT EXISTS supplier_tariffs(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),supplier_id INTEGER NOT NULL REFERENCES contacts(id),product_id INTEGER NOT NULL REFERENCES products(id),min_qty INTEGER NOT NULL CHECK(min_qty>0),list_price INTEGER NOT NULL CHECK(list_price>=0),discount INTEGER NOT NULL CHECK(discount BETWEEN 0 AND 10000),supplier_ref TEXT NOT NULL,lead_days INTEGER NOT NULL CHECK(lead_days>=0),active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),UNIQUE(company_id,supplier_id,product_id,min_qty))""",
+"""CREATE INDEX IF NOT EXISTS tariffs_lookup ON supplier_tariffs(company_id,supplier_id,product_id,active,min_qty)"""
 ]
 
 def get_warehouse(c,co,i):
@@ -109,7 +114,7 @@ def move(co:int,r:Request,d:dict):
 def purchase_options(co:int,r:Request):
     with db() as c:
         permit(c,auth(c,r),co,'compras',True)
-        return {'suppliers':rows(c,"SELECT id,name FROM contacts WHERE company_id=? AND kind='proveedor' AND active=1 ORDER BY name",(co,)), 'products':rows(c,'SELECT id,name,cost,tax FROM products WHERE company_id=? AND active=1 ORDER BY name',(co,)), 'warehouses':rows(c,'SELECT id,name FROM warehouses WHERE company_id=? ORDER BY name',(co,))}
+        return {'suppliers':rows(c,"SELECT id,name FROM contacts WHERE company_id=? AND kind='proveedor' AND active=1 ORDER BY name",(co,)), 'products':rows(c,'SELECT id,name,sku,cost,tax FROM products WHERE company_id=? AND active=1 ORDER BY name',(co,)), 'warehouses':rows(c,'SELECT id,name FROM warehouses WHERE company_id=? ORDER BY name',(co,)), 'tariffs':rows(c,'SELECT * FROM supplier_tariffs WHERE company_id=? AND active=1',(co,))}
 
 def purchases(co:int,r:Request):
     with db() as c:
@@ -125,9 +130,16 @@ def purchase(co:int,r:Request,d:dict):
         i=c.execute('INSERT INTO purchase_orders(company_id,supplier_id,warehouse_id) VALUES(?,?,?)',(co,s,w)).lastrowid
         for l in ls:
             if not isinstance(l,dict):raise HTTPException(422,'Línea inválida')
-            p=get_product(c,co,l.get('product_id'));q=qty(l.get('quantity'));price=scaled(l.get('price',Decimal(p['cost'])/100));tax=scaled(l.get('tax',Decimal(p['tax'])/100),100,10000)
+            p=get_product(c,co,l.get('product_id'));q=qty(l.get('quantity'))
+            tariff=None
+            if 'price' in l:price=scaled(l['price'])
+            else:
+                tariff=c.execute('SELECT * FROM supplier_tariffs WHERE company_id=? AND supplier_id=? AND product_id=? AND active=1 AND min_qty<=? ORDER BY min_qty DESC LIMIT 1',(co,s,p['id'],q)).fetchone()
+                if tariff is None and c.execute('SELECT 1 FROM supplier_tariffs WHERE company_id=? AND supplier_id=? AND product_id=? AND active=1',(co,s,p['id'])).fetchone():raise HTTPException(422,'Cantidad inferior al mínimo de tarifa; ajusta la cantidad o indica un precio manual')
+                price=net_price(tariff) if tariff else p['cost']
+            tax=scaled(l.get('tax',Decimal(p['tax'])/100),100,10000)
             base=roundint(Decimal(q)*price/1000);amount=roundint(Decimal(base)*tax/10000)
-            c.execute('INSERT INTO purchase_lines(order_id,product_id,description,quantity,price,tax,base,tax_amount) VALUES(?,?,?,?,?,?,?,?)',(i,p['id'],p['name'],q,price,tax,base,amount))
+            c.execute('INSERT INTO purchase_lines(order_id,product_id,description,quantity,price,tax,base,tax_amount,tariff_id,supplier_ref,list_price,discount,lead_days) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(i,p['id'],p['name'],q,price,tax,base,amount,tariff['id'] if tariff else None,tariff['supplier_ref'] if tariff else '',tariff['list_price'] if tariff else None,tariff['discount'] if tariff else None,tariff['lead_days'] if tariff else None))
         audit(c,u,co,'purchase.create',i);return {'id':i}
 
 def purchase_detail(co:int,i:int,r:Request):
@@ -248,3 +260,45 @@ def create_return(co:int,r:Request,d:dict):
         c.execute('UPDATE stock_returns SET batch_id=? WHERE id=?',(b,i))
         audit(c,u,co,'stock.return',f'{mid}:{i}')
         return {'id':i,'batch_id':b,'replayed':False}
+
+def net_price(t):
+    return roundint(Decimal(t['list_price'])*(10000-t['discount'])/10000)
+
+def tariffs(co:int,r:Request):
+    with db() as c:
+        permit(c,auth(c,r),co,'compras')
+        result=rows(c,"""SELECT t.*,s.name AS supplier,p.name AS product,p.sku FROM supplier_tariffs t
+        JOIN contacts s ON s.id=t.supplier_id AND s.company_id=t.company_id
+        JOIN products p ON p.id=t.product_id AND p.company_id=t.company_id
+        WHERE t.company_id=? ORDER BY p.name,s.name,t.min_qty""",(co,))
+        return [{**x,'net_price':net_price(x)} for x in result]
+
+def tariff_options(co:int,r:Request):
+    with db() as c:
+        permit(c,auth(c,r),co,'compras',True)
+        return {'suppliers':rows(c,"SELECT id,name FROM contacts WHERE company_id=? AND kind='proveedor' AND active=1 ORDER BY name",(co,)),
+                'products':rows(c,'SELECT id,name,sku FROM products WHERE company_id=? AND active=1 ORDER BY name',(co,))}
+
+def tariff_fields(c,co,d):
+    s=one(c,"SELECT id FROM contacts WHERE company_id=? AND id=? AND kind='proveedor' AND active=1",(co,d.get('supplier_id')))['id']
+    p=get_product(c,co,d.get('product_id'))['id']
+    active=d.get('active',1)
+    if active not in (0,1,'0','1'):raise HTTPException(422,'Estado inválido')
+    return (s,p,qty(d.get('min_qty')),scaled(d.get('list_price')),scaled(d.get('discount',0),100,10000),value(d,'supplier_ref',100,False),scaled(d.get('lead_days',0),1,3650),int(active))
+
+def create_tariff(co:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'compras',True)
+        fields=tariff_fields(c,co,d)
+        try:i=c.execute('INSERT INTO supplier_tariffs(company_id,supplier_id,product_id,min_qty,list_price,discount,supplier_ref,lead_days,active) VALUES(?,?,?,?,?,?,?,?,?)',(co,*fields)).lastrowid
+        except sqlite3.IntegrityError:raise HTTPException(409,'Ya existe una tarifa para este proveedor, artículo y tramo')
+        audit(c,u,co,'tariff.create',i);return {'id':i}
+
+def update_tariff(co:int,i:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'compras',True)
+        old=one(c,'SELECT * FROM supplier_tariffs WHERE company_id=? AND id=?',(co,i))
+        fields=tariff_fields(c,co,d)
+        if fields[:3]!=(old['supplier_id'],old['product_id'],old['min_qty']):raise HTTPException(422,'El proveedor, artículo y tramo son inmutables; crea otra tarifa')
+        c.execute('UPDATE supplier_tariffs SET list_price=?,discount=?,supplier_ref=?,lead_days=?,active=? WHERE company_id=? AND id=?',(*fields[3:],co,i))
+        audit(c,u,co,'tariff.update',i);return {'ok':True}

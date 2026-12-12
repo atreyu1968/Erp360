@@ -82,3 +82,38 @@ class Logistics(base.V03):
   self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
   self.assertEqual(len(q(a,'GET',pa+'/returns')['history']),2)
   self.assertEqual(q(b,'GET',pb+'/returns'),{'origins':[],'history':[]})
+ def test_supplier_tariffs(self):
+  q=self.req;a,b,v=self.a,self.b,self.v;pa,pb=self.pa,self.pb
+  w=q(a,'POST',pa+'/warehouses',{'code':'W','name':'Central'})['id']
+  s=q(a,'POST',pa+'/contacts',{'kind':'proveedor','name':'Proveedor'})['id']
+  other=q(b,'POST',pb+'/contacts',{'kind':'proveedor','name':'Ajeno'})['id']
+  p=q(a,'POST',pa+'/products',{'sku':'P','name':'Producto','price':'15','tax':'7','cost':'6'})['id']
+  d={'supplier_id':s,'product_id':p,'min_qty':'5','list_price':'10','discount':'10','supplier_ref':'EXT-1','lead_days':3}
+  j=q(a,'POST',pa+'/tariffs',d)['id']
+  q(a,'POST',pa+'/tariffs',d,409)
+  q(a,'POST',pa+'/tariffs',{**d,'supplier_id':other},404)
+  k=q(a,'POST',pa+'/tariffs',{**d,'min_qty':'10','discount':'20'})['id']
+  self.assertEqual([x['net_price'] for x in q(a,'GET',pa+'/tariffs')],[900,800])
+  self.assertEqual(q(b,'GET',pb+'/tariffs'),[])
+  q(b,'PUT',pb+f'/tariffs/{j}',d,404)
+  order={'supplier_id':s,'warehouse_id':w,'lines':[{'product_id':p,'quantity':'4'}]}
+  q(a,'POST',pa+'/purchases',order,422)
+  order['lines']=[{'product_id':p,'quantity':'12'}]
+  i=q(a,'POST',pa+'/purchases',order)['id'];path=pa+f'/purchases/{i}'
+  line=q(a,'GET',path)['lines'][0]
+  self.assertEqual((line['price'],line['tariff_id'],line['discount'],line['supplier_ref'],line['lead_days']),(800,k,2000,'EXT-1',3))
+  self.assertEqual((line['base'],line['tax_amount']),(9600,672))
+  q(a,'PUT',pa+f'/tariffs/{k}',{**d,'min_qty':'10','discount':'25'})
+  self.assertEqual(q(a,'GET',path)['lines'][0]['price'],800)
+  i2=q(a,'POST',pa+'/purchases',order)['id']
+  self.assertEqual(q(a,'GET',pa+f'/purchases/{i2}')['lines'][0]['price'],750)
+  order['lines']=[{'product_id':p,'quantity':'1','price':'11'}]
+  i3=q(a,'POST',pa+'/purchases',order)['id']
+  self.assertEqual(q(a,'GET',pa+f'/purchases/{i3}')['lines'][0]['price'],1100)
+  q(a,'PUT',pa+f'/tariffs/{k}',{**d,'min_qty':'10','active':0})
+  order['lines']=[{'product_id':p,'quantity':'12'}]
+  i4=q(a,'POST',pa+'/purchases',order)['id']
+  self.assertEqual(q(a,'GET',pa+f'/purchases/{i4}')['lines'][0]['price'],900)
+  q(a,'POST',pa+'/users',{'email':'v@example.org','password':base.PW,'role':'consulta'})
+  q(v,'POST','/api/login',{'email':'v@example.org','password':base.PW})
+  q(v,'POST',pa+'/tariffs',d,403)
