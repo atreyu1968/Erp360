@@ -45,7 +45,7 @@ def create_series(co:int,r:Request,d:dict):
 def sources(co:int,r:Request):
     with db() as c:
         u=auth(c,r);permit(c,u,co,'facturacion');permit(c,u,co,'ventas')
-        return rows(c,"""SELECT d.id,d.date,ct.name AS customer,COALESCE(SUM(l.base+l.tax_amount),0) total FROM documents d JOIN contacts ct ON ct.id=d.contact_id AND ct.company_id=d.company_id JOIN lines l ON l.document_id=d.id WHERE d.company_id=? AND d.kind='factura_borrador' AND NOT EXISTS(SELECT 1 FROM invoice_preparations p WHERE p.company_id=d.company_id AND p.source_id=d.id) GROUP BY d.id ORDER BY d.id DESC LIMIT 200""",(co,))
+        return rows(c,"""SELECT d.id,d.date,d.contact_id,d.center_id,ct.name AS customer,COALESCE(SUM(l.base+l.tax_amount),0) total FROM documents d JOIN contacts ct ON ct.id=d.contact_id AND ct.company_id=d.company_id JOIN lines l ON l.document_id=d.id WHERE d.company_id=? AND d.kind='factura_borrador' AND NOT EXISTS(SELECT 1 FROM invoice_source_links p WHERE p.source_id=d.id) GROUP BY d.id ORDER BY d.id DESC LIMIT 200""",(co,))
 
 def identity(x,issuer=False):
     keys=['name','tax_id','address','postcode','city','province','country']
@@ -59,9 +59,9 @@ def prepare(co:int,r:Request,d:dict):
         if type(source) is not int or type(sid) is not int:raise HTTPException(422,'Selecciona documento y serie')
         doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='factura_borrador'",(co,source))
         series=one(c,"SELECT * FROM invoice_series WHERE company_id=? AND id=? AND kind='ordinaria'",(co,sid))
-        old=c.execute('SELECT * FROM invoice_preparations WHERE company_id=? AND source_id=?',(co,source)).fetchone()
+        old=c.execute('SELECT p.* FROM invoice_preparations p JOIN invoice_source_links l ON l.preparation_id=p.id WHERE p.company_id=? AND l.source_id=?',(co,source)).fetchone()
         if old:
-            if old['series_id']!=sid:raise HTTPException(409,'El documento ya tiene una preparación')
+            if old['series_id']!=sid or len(json.loads(old['snapshot']).get('source_ids',[source]))>1:raise HTTPException(409,'El documento ya tiene una preparación')
             return {'id':old['id'],'replayed':True}
         issuer=identity(one(c,'SELECT * FROM companies WHERE id=?',(co,)),True)
         customer=identity(one(c,"SELECT * FROM contacts WHERE company_id=? AND id=? AND kind='cliente'",(co,doc['contact_id'])))
@@ -80,6 +80,7 @@ def prepare(co:int,r:Request,d:dict):
                   'lines':lines,'taxes':taxes,'totals':{'base':base,'tax':tax,'total':base+tax},'warnings':warnings,
                   'status':'borrador_no_fiscal','number':None}
         i=c.execute('INSERT INTO invoice_preparations(company_id,source_id,series_id,snapshot,created_by) VALUES(?,?,?,?,?)',(co,source,sid,json.dumps(snapshot,ensure_ascii=False),u['id'])).lastrowid
+        c.execute('INSERT INTO invoice_source_links VALUES(?,?)',(source,i))
         audit(c,u,co,'billing.prepare',i);return {'id':i,'replayed':False}
 
 def detail(co:int,i:int,r:Request):
