@@ -57,6 +57,34 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('#nav [data-go="Compras"]').click()
             page.get_by_role('tab',name='Aprovisionamiento').click()
             expect(page.get_by_role('button',name='Priorizar coste')).to_be_visible()
+            # B2B synthetic lifecycle through the actual invoice lab UI.
+            issue=post(f'/c/{co}/billing/issuance-lab',{'request_key':'browser-b2b-issue-0001','region':'IGIC','base_cents':10000})['id']
+            ep=f'/c/{co}/billing/issuance-lab/{issue}/b2b'
+            page.locator('#nav [data-go="Facturación"]').click()
+            def open_b2b():
+                page.get_by_role('tab',name='Laboratorio',exact=True).click()
+                page.get_by_role('button',name='Emisión de ensayo',exact=True).click()
+                page.locator(f'[data-vfissueid="{issue}"]').click()
+                page.get_by_role('button',name='Estados B2B',exact=True).click()
+                expect(page.get_by_role('dialog')).to_be_visible()
+            open_b2b()
+            page.get_by_role('button',name='Registrar aceptación comercial',exact=True).click()
+            page.locator('#save').click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            open_b2b()
+            expect(page.locator('#fields')).to_contain_text('Aceptada')
+            page.get_by_role('button',name='Registrar pago parcial',exact=True).click()
+            page.locator('#f_amount').fill('20')
+            page.locator('#save').click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            open_b2b()
+            expect(page.locator('#fields')).to_contain_text('Pago parcial')
+            page.get_by_role('button',name='Registrar pago completo',exact=True).click()
+            page.locator('#save').click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            state=ctx.request.get(url+'/api'+ep).json()
+            assert state['paid_cents']==10700 and state['outstanding_cents']==0 and state['revision']==3,state
+            assert not state['transmission']
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
