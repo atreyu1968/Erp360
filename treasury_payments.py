@@ -146,6 +146,8 @@ def proposal(c,co,d):
             parts,rev=current_installments(c,co,p,x['issued']);paid=settlements(c,co,p,rev,parts,day)
             docs[i]=(p,parts,rev,paid)
         p,parts,rev,paid=docs[i];n=a['ordinal']-1
+        from treasury_sepa import reserved
+        if reserved(c,p['id'],n+1):raise HTTPException(409,'Cancela primero la remesa interna asociada')
         k=(p['id'],n)
         if k in seen or a['maturity_revision']!=rev or not 0<=n<len(parts) or a['amount']>parts[n]['amount']-paid[n]:raise HTTPException(409,'Vencimiento duplicado, desactualizado o sobrepago')
         seen.add(k);allocations.append({'portfolio_id':p['id'],'maturity_revision':rev,'ordinal':n+1,'amount':a['amount']})
