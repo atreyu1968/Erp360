@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.8
+# ERP360 Business Suite · v0.4.0-alpha.9
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -98,3 +98,7 @@ Informe operativo de existencias FIFO y PMP móvil por artículo y almacén. Los
 ## Novedades 0.4 alfa 8
 
 Políticas de existencias por artículo y almacén: seguridad, mínimo, punto de pedido, máximo y plazo de suministro. Panel de alertas y necesidades de reposición. La posición proyectada suma existencias físicas y cantidades aún pendientes de recepcionar en pedidos de compra abiertos; no descuenta compromisos de venta, stock bloqueado ni lotes caducados. Se propone alcanzar el máximo cuando la posición proyectada es igual o inferior al punto de pedido. La alerta prioriza la situación física (sin stock, bajo seguridad, bajo mínimo) antes de la reposición o exceso proyectados. La cobertura y demanda durante el plazo se estiman con expediciones comerciales brutas de los últimos 30 días, sin ajustar devoluciones, estacionalidad ni ventas no expedidas. No se crean pedidos automáticamente. Permisos: lectura de compras y almacén, escritura de almacén para políticas. Migración al esquema 11, copia previa. Pendientes: pedidos comprometidos, previsiones, reposición agrupada por proveedor, mínimos y múltiplos de compra y aprobación de propuestas.
+
+## Novedades 0.4 alfa 9
+
+Asistente en Compras: calcula propuestas a partir de políticas de reposición y compras pendientes, compara tarifas activas de proveedores activos por coste total sin impuesto o por plazo, ajusta cantidades al tramo mínimo cuando necesario y muestra el exceso respecto a la necesidad. No incrementa cantidades para alcanzar descuentos superiores. El usuario puede elegir otro proveedor de la lista y aprobar hasta 100 líneas; se crean pedidos pendientes agrupados por proveedor y almacén en una transacción. No se envían automáticamente. Sin tarifa aplicable no se propone compra automática. Se revalidan todas las propuestas seleccionadas antes del guardado y una clave de aprobación evita duplicados al reintentar. Permisos: lectura de compras y almacén, escritura de compras para aprobar. Migración al esquema 12, copia previa. Limitaciones: no se descuentan ventas comprometidas, ni se incluyen portes, pedido mínimo global, múltiplos de embalaje, fechas de vigencia ni previsiones estacionales. No hay propuestas persistentes antes de aprobar; se recalculan al abrir el asistente.
