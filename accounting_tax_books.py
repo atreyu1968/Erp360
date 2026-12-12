@@ -97,10 +97,10 @@ def detail(co:int,i:int,r:Request):
 def review(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);x,s,j,ls=load_document(c,co,i)
-        key=key_of(d);request=canonical({'document_id':i,**{k:v for k,v in d.items() if k!='request_key'}})
+        key=key_of(d);request=canonical({**{k:v for k,v in d.items() if k not in ('request_key','document_id')},'document_id':i})
         old=c.execute('SELECT * FROM accounting_tax_reviews WHERE company_id=? AND request_key=?',(co,key)).fetchone()
         if old:
-            if old['request_data']!=request:raise HTTPException(409,'Identificador reutilizado')
+            if old['document_id']!=i or old['request_data']!=request:raise HTTPException(409,'Identificador reutilizado')
             return {'revision':old['revision'],'replayed':True}
         latest=c.execute('SELECT COALESCE(MAX(revision),0) FROM accounting_tax_reviews WHERE company_id=? AND document_id=?',(co,i)).fetchone()[0]
         if d.get('confirm') is not True or d.get('document_hash')!=x['data_hash'] or type(d.get('revision')) is not int:raise HTTPException(422,'Confirma el documento y su clasificación')
