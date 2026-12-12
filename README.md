@@ -1,24 +1,60 @@
-# ERP360 Business Suite
+# ERP360 Business Suite · v0.3.0
 
-ERP comercial multiempresa, multiusuario y multicentro para autónomos, pymes y asesorías. Proyecto en desarrollo; sin componentes educativos.
+Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
-## Estado
+## Instalación local (Windows 10/11)
 
-Versión de desarrollo 0.3.0 preparada localmente: núcleo multiempresa, usuarios, permisos por módulo, fichas de clientes/proveedores/artículos, centros de trabajo y circuito comercial hasta borrador de factura. La carga del código fuente completo a este repositorio está pendiente; este README no representa una distribución instalable.
+1. Instalar Python 3.11 o 3.12 y marcar la opción de añadir Python al PATH.
+2. Extraer todo el ZIP a una carpeta propia (por ejemplo, `C:\ERP360`).
+3. Ejecutar `INICIAR_WINDOWS.bat`. En el primer inicio se descargan dependencias desde Internet. Dejar abierta la ventana de consola mientras se utiliza el programa.
+4. Abrir http://127.0.0.1:8000. Crear el superadministrador con una contraseña propia de al menos 12 caracteres. Hacerlo localmente antes de habilitar cualquier acceso de red.
+5. En Empresas, crear una organización indicando el correo de su administrador y una contraseña inicial si es un usuario nuevo. Si se emplea el mismo correo que el superadministrador, también recibirá permisos de esa empresa. Cerrar sesión y entrar como administrador de empresa si se empleó otro correo.
+6. Crear clientes, proveedores y artículos. En Ventas, crear un presupuesto con varias líneas y convertirlo sucesivamente en pedido, albarán y borrador de factura. No tienen validez fiscal.
 
-## Arquitectura
+## Linux / instalación manual
 
-FastAPI, interfaz HTML/CSS/JavaScript y SQLite para desarrollo. PostgreSQL previsto antes de explotación comercial con concurrencia elevada. Cada empresa mantiene sus propios registros y permisos.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
 
-## Hoja de ruta
+La base se crea en `data/erp.sqlite3`. No se incluyen usuarios ni datos de ejemplo. Para copias consistentes, detener el servidor antes de copiar la carpeta `data`, o utilizar la API de copia de seguridad de SQLite. No usar la base directamente desde una carpeta de red. Para pruebas de red local, cambiar el host a `0.0.0.0` únicamente en una red controlada y tras la configuración inicial; proteger con HTTPS mediante proxy y configurar `ERP_SECURE_COOKIE=1`. No publicar esta versión en Internet. El navegador no accede directamente a SQLite.
 
-- 0.4: compras, almacenes, existencias e inventario.
-- 0.5: facturación profesional y requisitos fiscales aplicables, IVA e IGIC.
-- 0.6: contabilidad PGC.
-- 0.7: tesorería y conciliación.
-- 0.8: recursos humanos, nóminas y control horario.
-- 0.9: TPV, proyectos, producción y servicios técnicos.
-- 0.10: portales, integraciones y automatización.
-- 1.0: auditoría, seguridad, instalación y lanzamiento comercial.
+## Capacidades de esta versión
 
-**Advertencia:** no utilizar con datos empresariales reales ni emitir facturas fiscales hasta completar la validación técnica, jurídica y de seguridad. No se concede una licencia de uso mediante este README. El titular deberá determinar las condiciones comerciales y de distribución.
+- Alta de empresas; acceso a empresas por pertenencia explícita. El superadministrador no puede consultar registros internos sin una pertenencia.
+- Inicio/cierre de sesión, contraseñas con scrypt y sal aleatoria, cookies HttpOnly/SameSite, sesiones con caducidad de ocho horas y protección básica de solicitudes de escritura.
+- Roles: administrador, ventas, compras y consulta. Consulta de registros empresariales disponible a miembros; creación restringida por rol. Alta de usuarios y asignación a empresas. Un usuario puede pertenecer a varias empresas.
+- Alta, consulta, edición y archivo de clientes, proveedores y productos. Fichas ampliadas, centros de trabajo y perfil empresarial.
+- Documentos comerciales de varias líneas; precios e impuestos conservados por línea; cálculo con enteros en céntimos y redondeo decimal; conversión sin duplicados. Referencia interna, no numeración fiscal. Tipos impositivos introducidos manualmente, sin validación normativa.
+- Panel con datos reales de la empresa y auditoría básica de altas y conversiones.
+- Diseño adaptable, tema oscuro, búsqueda en vista y formularios emergentes.
+
+## Pruebas
+
+```sh
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+```
+
+La prueba integrada crea dos empresas y usuarios, comprueba los permisos, bloquea referencias cruzadas entre empresas, verifica una operación de 1.200 € más 7 % (1.284 €), convierte documentos, impide conversiones repetidas y comprueba la persistencia y el cierre de sesión. El JavaScript se ha comprobado sintácticamente con Node. No se ha realizado una auditoría de seguridad independiente, prueba de carga ni validación visual completa en navegador.
+
+## Siguiente desarrollo
+
+1. Recuperación de contraseñas, protección frente a intentos de acceso y copias automatizadas.
+2. Compras, inventarios, almacenes y movimientos, control de existencias y devoluciones.
+3. Facturación legal española, series y rectificativas, requisitos SIF/VERI*FACTU, facturación electrónica y validación tributaria aplicable a IVA e IGIC; no habilitar emisión hasta completar y verificar.
+4. Tesorería, contabilidad PGC, fiscalidad, RRHH, nóminas, portales y otros módulos.
+5. PostgreSQL para explotación multiusuario comercial, pruebas de concurrencia y seguridad, despliegue TLS, monitorización y mantenimiento. SQLite es únicamente la base de desarrollo inicial.
+
+No hay conexión con AEAT/ATC, bancos, Seguridad Social ni terceros. Repositorio oficial: https://github.com/atreyu1968/Erp360. Revisar requisitos legales, protección de datos, controles de seguridad y operaciones antes de cualquier puesta en producción.
+
+## Novedades 0.3
+
+- Permisos por módulo (sin acceso, lectura o escritura), con comprobación en servidor.
+- Revocación de membresías y protección del último administrador.
+- Centros de trabajo asociados a los documentos de ventas.
+- Migración automática del esquema de la versión 0.2 al arrancar. Antes de actualizar, detener el servidor y ejecutar `python backup.py` desde la carpeta antigua (copiar antes el script si no existe). Conservar la copia fuera del directorio de instalación.
+- Pruebas automatizadas: `python -m pytest -q` (instalar también pytest).

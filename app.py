@@ -1,0 +1,205 @@
+import os, sqlite3, secrets, hashlib, hmac, re, json, time
+from pathlib import Path
+from contextlib import contextmanager
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from fastapi import FastAPI, Request, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT=Path(__file__).parent
+DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
+app=FastAPI(title='ERP360 Business Suite',version='0.3.0',docs_url=None,redoc_url=None,openapi_url=None)
+ROLES={'admin','ventas','compras','consulta'}
+SCHEMA='''
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tax_id TEXT NOT NULL,region TEXT NOT NULL CHECK(region IN ('IGIC','IVA')));
+CREATE TABLE IF NOT EXISTS memberships(user_id INTEGER REFERENCES users(id),company_id INTEGER REFERENCES companies(id),role TEXT NOT NULL,PRIMARY KEY(user_id,company_id));
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),kind TEXT NOT NULL,name TEXT NOT NULL,tax_id TEXT NOT NULL,email TEXT NOT NULL,phone TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),sku TEXT NOT NULL,name TEXT NOT NULL,price INTEGER NOT NULL,tax INTEGER NOT NULL,UNIQUE(company_id,sku));
+CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),kind TEXT NOT NULL,contact_id INTEGER NOT NULL REFERENCES contacts(id),date TEXT NOT NULL,source_id INTEGER REFERENCES documents(id),created_by INTEGER REFERENCES users(id),status TEXT NOT NULL DEFAULT 'borrador',UNIQUE(company_id,source_id));
+CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY,document_id INTEGER NOT NULL REFERENCES documents(id),product_id INTEGER REFERENCES products(id),description TEXT NOT NULL,quantity INTEGER NOT NULL,price INTEGER NOT NULL,tax INTEGER NOT NULL,base INTEGER NOT NULL,tax_amount INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,company_id INTEGER,user_id INTEGER NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+'''
+@contextmanager
+def db():
+    DB.parent.mkdir(parents=True,exist_ok=True)
+    c=sqlite3.connect(DB,timeout=10);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=10000')
+    try:
+        yield c;c.commit()
+    except: c.rollback();raise
+    finally:c.close()
+def init():
+    with db() as c:
+        c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
+        c.execute('BEGIN IMMEDIATE');migrate(c)
+def password(p,salt=None):
+    salt=salt or secrets.token_hex(16)
+    return salt+':'+hashlib.scrypt(p.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
+def validate_password(p):
+    if not isinstance(p,str) or not 12<=len(p)<=128: raise HTTPException(422,'La contraseña debe tener entre 12 y 128 caracteres.')
+    return p
+def value(d,k,maxlen=150,required=True):
+    v=d.get(k,'');v=v.strip() if isinstance(v,str) else ''
+    if len(v)>maxlen or (required and not v):raise HTTPException(422,'Campo inválido: '+k)
+    return v
+def email(d):
+    e=value(d,'email',254).lower()
+    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',e):raise HTTPException(422,'Correo no válido')
+    return e
+def scaled(v,scale=100,maxv=1000000000):
+    try:
+        a=Decimal(str(v));b=a*scale
+        if not a.is_finite() or b!=b.to_integral_value() or b<0 or b>maxv:raise ValueError()
+        return int(b)
+    except (InvalidOperation,ValueError,TypeError):raise HTTPException(422,'Importe, cantidad o porcentaje inválido')
+def roundint(v):return int(v.quantize(Decimal('1'),rounding=ROUND_HALF_UP))
+def one(c,q,p=()):
+    r=c.execute(q,p).fetchone()
+    if not r:raise HTTPException(404,'Registro no encontrado')
+    return r
+def rows(c,q,p=()):return [dict(x) for x in c.execute(q,p)]
+def audit(c,u,co,action,detail):c.execute('INSERT INTO audit(company_id,user_id,action,detail) VALUES(?,?,?,?)',(co,u['id'],action,str(detail)))
+def auth(c,r):
+    t=r.cookies.get('erp_session','');h=hashlib.sha256(t.encode()).hexdigest()
+    u=c.execute('SELECT u.id,u.email,u.platform FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token=? AND s.expires>?',(h,int(time.time()))).fetchone()
+    if not u:raise HTTPException(401,'Inicia sesión')
+    return u
+def role(c,u,co,allowed=None):
+    m=c.execute('SELECT role FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co)).fetchone()
+    if not m or (allowed and m['role'] not in allowed):raise HTTPException(403,'Acceso no autorizado a esta empresa u operación')
+    return m['role']
+MODULES=('clientes','proveedores','articulos','ventas','centros','empresa')
+def permissions(m):
+    rr=m['role']
+    if rr=='admin':return {k:'write' for k in MODULES}
+    if m['permissions'] is not None:return json.loads(m['permissions'])
+    d={k:'read' for k in MODULES}
+    for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos'),'consulta':()}[rr]:d[k]='write'
+    return d
+def permit(c,u,co,k,write=False):
+    m=one_membership(c,u,co);a=permissions(m).get(k,'none')
+    if a=='none' or (write and a!='write'):raise HTTPException(403,'Permiso de módulo insuficiente')
+def one_membership(c,u,co):
+    role(c,u,co);return one(c,'SELECT * FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co))
+def platform(u):
+    if not u['platform']:raise HTTPException(403,'Solo administración de plataforma')
+def session(c,response,uid):
+    token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),uid,int(time.time())+28800));response.set_cookie('erp_session',token,max_age=28800,httponly=True,samesite='strict',secure=os.getenv('ERP_SECURE_COOKIE')=='1')
+@app.middleware('http')
+async def protections(r,call_next):
+    if r.method in ('POST','PUT','PATCH','DELETE') and r.headers.get('x-erp-request')!='1':return Response('Solicitud no autorizada',403)
+    res=await call_next(r);res.headers['X-Content-Type-Options']='nosniff';res.headers['X-Frame-Options']='DENY';res.headers['Cache-Control']='no-store';return res
+@app.on_event('startup')
+def startup():init()
+@app.get('/')
+def home():return FileResponse(ROOT/'static'/'index.html')
+@app.get('/api/setup')
+def setup_state():
+    with db() as c:return {'needed':not bool(c.execute('SELECT 1 FROM users LIMIT 1').fetchone())}
+@app.post('/api/setup')
+def setup(d:dict,response:Response):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if c.execute('SELECT 1 FROM users LIMIT 1').fetchone():raise HTTPException(409,'Instalación ya configurada')
+        uid=c.execute('INSERT INTO users(email,password,platform) VALUES(?,?,1)',(email(d),password(validate_password(d.get('password'))))).lastrowid
+        session(c,response,uid);return {'ok':True}
+@app.post('/api/login')
+def login(d:dict,response:Response):
+    with db() as c:
+        u=c.execute('SELECT * FROM users WHERE email=?',(email(d),)).fetchone();p=d.get('password','')
+        if not isinstance(p,str) or len(p)>128:raise HTTPException(401,'Credenciales incorrectas')
+        expected=u['password'] if u else password('invalid-password')
+        if not hmac.compare_digest(password(p,expected.split(':')[0]),expected) or not u:raise HTTPException(401,'Credenciales incorrectas')
+        session(c,response,u['id']);return {'ok':True}
+@app.post('/api/logout')
+def logout(r:Request,response:Response):
+    with db() as c:c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(r.cookies.get('erp_session','').encode()).hexdigest(),))
+    response.delete_cookie('erp_session');return {'ok':True}
+@app.get('/api/me')
+def me(r:Request):
+    with db() as c:
+        u=auth(c,r);return {**dict(u),'companies':[{**x,'permissions':permissions(x)} for x in rows(c,'SELECT c.*,m.role,m.permissions FROM companies c JOIN memberships m ON c.id=m.company_id WHERE m.user_id=? ORDER BY c.name',(u['id'],))]}
+@app.get('/api/companies')
+def companies(r:Request):
+    with db() as c:u=auth(c,r);platform(u);return rows(c,'SELECT * FROM companies ORDER BY name')
+@app.post('/api/companies')
+def create_company(r:Request,d:dict):
+    with db() as c:
+        u=auth(c,r);platform(u);reg=value(d,'region')
+        if reg not in ('IVA','IGIC'):raise HTTPException(422,'Régimen no válido')
+        e=email({'email':d.get('admin_email')});p=d.get('admin_password');existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
+        uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(p)))).lastrowid
+        co=c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',(value(d,'name'),value(d,'tax_id',30),reg)).lastrowid
+        c.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)',(uid,co,'admin'));audit(c,u,co,'company.create',co);return {'id':co}
+@app.get('/api/c/{co}/users')
+def users(co:int,r:Request):
+    with db() as c:u=auth(c,r);role(c,u,co,{'admin'});return [{**m,'permissions':permissions(m)} for m in rows(c,'SELECT u.id,u.email,m.role,m.permissions FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=?',(co,))]
+@app.post('/api/c/{co}/users')
+def add_user(co:int,r:Request,d:dict):
+    with db() as c:
+        u=auth(c,r);role(c,u,co,{'admin'});e=email(d);rr=value(d,'role')
+        if rr not in ROLES:raise HTTPException(422,'Rol inválido')
+        existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
+        uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(d.get('password'))))).lastrowid
+        if c.execute('SELECT 1 FROM memberships WHERE user_id=? AND company_id=?',(uid,co)).fetchone():raise HTTPException(409,'Usuario ya asignado')
+        c.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)',(uid,co,rr));audit(c,u,co,'user.add',uid);return {'id':uid}
+@app.get('/api/c/{co}/contacts')
+def contacts(co:int,r:Request):
+    with db() as c:
+        u=auth(c,r);per=permissions(one_membership(c,u,co));return [x for x in rows(c,'SELECT * FROM contacts WHERE company_id=? ORDER BY name',(co,)) if per['clientes' if x['kind']=='cliente' else 'proveedores']!='none']
+@app.post('/api/c/{co}/contacts')
+def contact(co:int,r:Request,d:dict):
+    with db() as c:
+        u=auth(c,r);k=value(d,'kind');allowed={'cliente':{'admin','ventas'},'proveedor':{'admin','compras'}}
+        if k not in allowed:raise HTTPException(422,'Tipo inválido')
+        permit(c,u,co,'clientes' if k=='cliente' else 'proveedores',True);i=c.execute('INSERT INTO contacts(company_id,kind,name,tax_id,email,phone,address,postcode,city,province,country,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(co,k,*contact_fields(d))).lastrowid;audit(c,u,co,'contact.create',i);return {'id':i}
+@app.get('/api/c/{co}/products')
+def products(co:int,r:Request):
+    with db() as c:u=auth(c,r);permit(c,u,co,'articulos');return rows(c,'SELECT * FROM products WHERE company_id=? ORDER BY name',(co,))
+@app.post('/api/c/{co}/products')
+def product(co:int,r:Request,d:dict):
+    with db() as c:
+        u=auth(c,r);permit(c,u,co,'articulos',True);sku=value(d,'sku',50)
+        if c.execute('SELECT 1 FROM products WHERE company_id=? AND sku=?',(co,sku)).fetchone():raise HTTPException(409,'Referencia duplicada')
+        i=c.execute('INSERT INTO products(company_id,sku,name,price,tax,category,unit,barcode,cost,notes) VALUES(?,?,?,?,?,?,?,?,?,?)',(co,*product_fields(d))).lastrowid;audit(c,u,co,'product.create',i);return {'id':i}
+KINDS=['presupuesto','pedido','albaran','factura_borrador']
+@app.get('/api/c/{co}/documents')
+def documents(co:int,r:Request):
+    with db() as c:u=auth(c,r);permit(c,u,co,'ventas');return rows(c,'''SELECT d.*,ct.name AS customer,ce.name AS center_name,COALESCE(SUM(l.base),0) AS base,COALESCE(SUM(l.tax_amount),0) AS tax,COALESCE(SUM(l.base+l.tax_amount),0) AS total FROM documents d JOIN contacts ct ON ct.id=d.contact_id LEFT JOIN centers ce ON ce.id=d.center_id AND ce.company_id=d.company_id LEFT JOIN lines l ON l.document_id=d.id WHERE d.company_id=? GROUP BY d.id ORDER BY d.id DESC''',(co,))
+@app.get('/api/c/{co}/documents/{i}')
+def document(co:int,i:int,r:Request):
+    with db() as c:u=auth(c,r);permit(c,u,co,'ventas');d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));return {**dict(d),'lines':rows(c,'SELECT * FROM lines WHERE document_id=?',(i,))}
+@app.post('/api/c/{co}/documents')
+def create_document(co:int,r:Request,d:dict):
+    from datetime import date
+    with db() as c:
+        u=auth(c,r);permit(c,u,co,'ventas',True);k=value(d,'kind')
+        if k not in KINDS:raise HTTPException(422,'Tipo inválido')
+        ct=one(c,"SELECT id FROM contacts WHERE id=? AND company_id=? AND kind='cliente' AND active=1",(d.get('contact_id'),co));ls=d.get('lines')
+        if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Añade entre 1 y 100 líneas')
+        center=d.get('center_id') or None
+        if center is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,center))
+        i=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,created_by,center_id) VALUES(?,?,?,?,?,?)',(co,k,ct['id'],date.today().isoformat(),u['id'],center)).lastrowid
+        for l in ls:
+            if not isinstance(l,dict):raise HTTPException(422,'Línea inválida')
+            p=one(c,'SELECT * FROM products WHERE company_id=? AND id=? AND active=1',(co,l.get('product_id')));q=scaled(l.get('quantity'),1000,100000000)
+            if not q:raise HTTPException(422,'Cantidad debe ser positiva')
+            b=roundint(Decimal(q)*p['price']/1000);t=roundint(Decimal(b)*p['tax']/10000)
+            c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) VALUES(?,?,?,?,?,?,?,?)',(i,p['id'],p['name'],q,p['price'],p['tax'],b,t))
+        audit(c,u,co,'document.create',i);return {'id':i}
+@app.post('/api/c/{co}/documents/{i}/convert')
+def convert(co:int,i:int,r:Request):
+    from datetime import date
+    with db() as c:
+        u=auth(c,r);permit(c,u,co,'ventas',True);c.execute('BEGIN IMMEDIATE');d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
+        if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
+        if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
+        j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid
+        c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) SELECT ?,product_id,description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=?',(j,i));audit(c,u,co,'document.convert',f'{i}>{j}');return {'id':j}
+@app.get('/api/c/{co}/audit')
+def logs(co:int,r:Request):
+    with db() as c:u=auth(c,r);role(c,u,co,{'admin'});return rows(c,'SELECT a.*,u.email FROM audit a JOIN users u ON a.user_id=u.id WHERE a.company_id=? ORDER BY a.id DESC LIMIT 200',(co,))
+from extension import register
+register(globals())
+app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
