@@ -23,6 +23,10 @@ def register_accounting_audit(g):
         c.execute("""CREATE TRIGGER IF NOT EXISTS journal_beta_draft_guard BEFORE UPDATE ON journal_entries
           WHEN NEW.status<>'contabilizado' AND (NEW.post_key IS NOT NULL OR EXISTS(SELECT 1 FROM journal_lines WHERE entry_id=NEW.id))
           BEGIN SELECT RAISE(ABORT,'Un borrador o descarte no puede contener partidas definitivas'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS journal_beta_integer_line BEFORE INSERT ON journal_lines
+          WHEN typeof(NEW.debit)<>'integer' OR typeof(NEW.credit)<>'integer' OR NEW.debit>1000000000000 OR NEW.credit>1000000000000
+          OR typeof(NEW.ordinal)<>'integer' OR NEW.ordinal NOT BETWEEN 1 AND 100
+          BEGIN SELECT RAISE(ABORT,'Importes en céntimos enteros y ordinal válido obligatorios'); END""")
         for action in ('INSERT','UPDATE'):
             c.execute(f"""CREATE TRIGGER IF NOT EXISTS product_account_beta_{action.lower()} BEFORE {action} ON accounting_product_links
               WHEN NOT EXISTS(SELECT 1 FROM products p WHERE p.id=NEW.product_id AND p.company_id=NEW.company_id)
@@ -41,6 +45,8 @@ CHECKS={
  'asientos_metadatos':"""SELECT j.id FROM journal_entries j WHERE j.company_id=? AND
   ((j.status='contabilizado' AND (j.number IS NULL OR typeof(j.number)<>'integer' OR j.number<1 OR j.post_key IS NULL OR length(j.post_key)<1 OR j.posted_hash IS NULL OR length(j.posted_hash)<>64 OR j.posted_hash GLOB '*[^0-9A-F]*' OR j.posted_at IS NULL OR j.posted_by IS NULL))
   OR (j.status<>'contabilizado' AND (j.number IS NOT NULL OR j.post_key IS NOT NULL OR j.posted_hash IS NOT NULL OR j.posted_at IS NOT NULL OR j.posted_by IS NOT NULL OR EXISTS(SELECT 1 FROM journal_lines l WHERE l.entry_id=j.id))))""",
+ 'partidas_importes':"""SELECT l.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE j.company_id=? AND (typeof(l.debit)<>'integer' OR typeof(l.credit)<>'integer' OR l.debit>1000000000000 OR l.credit>1000000000000 OR typeof(l.ordinal)<>'integer' OR l.ordinal NOT BETWEEN 1 AND 100)""",
+ 'cuentas_jerarquia':"""SELECT a.id FROM accounting_accounts a LEFT JOIN accounting_accounts p ON p.id=a.parent_id WHERE a.company_id=? AND ((length(a.code)=3 AND a.parent_id IS NOT NULL) OR (length(a.code)>3 AND (p.id IS NULL OR p.company_id<>a.company_id OR p.code<>substr(a.code,1,3) OR p.parent_id IS NOT NULL OR (a.active=1 AND p.active=0))))""",
  'numeracion':"""SELECT year_id id FROM journal_entries WHERE company_id=? AND status='contabilizado' GROUP BY year_id HAVING COUNT(number)<>COUNT(*) OR MIN(number)<>1 OR MAX(number)<>COUNT(*)""",
  'asiento_centro':"""SELECT j.id FROM journal_entries j LEFT JOIN centers z ON z.id=j.center_id WHERE j.company_id=? AND j.center_id IS NOT NULL AND (z.id IS NULL OR z.company_id<>j.company_id)""",
  'partidas_cuenta':"""SELECT l.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id LEFT JOIN accounting_accounts a ON a.id=l.account_id WHERE j.company_id=? AND (a.id IS NULL OR a.company_id<>j.company_id OR a.code<>l.account_code OR j.status<>'contabilizado')""",
