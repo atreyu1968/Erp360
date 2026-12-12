@@ -87,6 +87,21 @@ def inspect(path):
                     else:retired=True
             except (ValueError,TypeError,KeyError,HTTPException):
                 results['invalid_fixed_assets'].append({'id':a['id']})
+        from accounting_adjustments import plan_schedule
+        results['invalid_adjustments']=[]
+        for a in c.execute('SELECT * FROM accounting_adjustment_plans'):
+            try:
+                s=json.loads(a['data'])
+                if digest(a['data'])!=a['data_hash'] or any(s[k]!=a[k] for k in ('kind','code','amount','source_line_id')):raise ValueError()
+                if s['deferred']:
+                    l=c.execute('SELECT j.company_id,j.posted_hash,j.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE l.id=?',(a['source_line_id'],)).fetchone()
+                    if not l or l['company_id']!=a['company_id'] or l['posted_hash']!=s['source_hash'] or l['id']!=s['source_entry_id']:raise ValueError()
+                plan=plan_schedule(s)
+                for n,e in enumerate(c.execute('SELECT * FROM accounting_adjustment_events WHERE plan_id=? ORDER BY sequence',(a['id'],)),1):
+                    p=json.loads(e['data']);j=c.execute('SELECT * FROM journal_entries WHERE id=?',(e['entry_id'],)).fetchone()
+                    if n>len(plan) or e['sequence']!=n or e['company_id']!=a['company_id'] or digest(e['data'])!=e['data_hash'] or not j or j['company_id']!=a['company_id'] or j['status']!='contabilizado' or json.loads(j['draft'])!=p['journal'] or (e['event_date'],e['amount'])!=(plan[n-1]['date'],plan[n-1]['amount']):raise ValueError()
+            except (ValueError,TypeError,KeyError,HTTPException):
+                results['invalid_adjustments'].append({'id':a['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
