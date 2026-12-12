@@ -1,5 +1,5 @@
 """Company-scoped accounting years and monthly administrative locks.
-No accounting entries or statutory year-end closing in this release.
+Administrative calendar; no statutory year-end closing.
 """
 import calendar
 from datetime import date,timedelta
@@ -100,7 +100,7 @@ def listing(co:int,r:Request):
     with db() as c:
         c.execute('BEGIN');u=access(c,r,co)
         selected=c.execute('SELECT year_id FROM accounting_year_choices WHERE company_id=? AND user_id=?',(co,u['id'])).fetchone()
-        return {'selected_id':selected[0] if selected else None,'posting_enabled':False,
+        return {'selected_id':selected[0] if selected else None,'posting_enabled':True,
                 'years':rows(c,"""SELECT y.*,(SELECT COUNT(*) FROM accounting_periods p WHERE p.year_id=y.id) period_count,
                     (SELECT COUNT(*) FROM accounting_periods p WHERE p.year_id=y.id AND p.status='bloqueado') locked_count
                     FROM accounting_years y WHERE y.company_id=? ORDER BY y.start_date DESC""",(co,))}
@@ -139,6 +139,7 @@ def change_period(co:int,i:int,pid:int,r:Request,d:dict):
         if y['status']!='abierto' or y['revision']!=yr or p['revision']!=rev:raise HTTPException(409,'Ejercicio cerrado o revisión desactualizada')
         if p['status']==status:return {'revision':rev,'year_revision':yr,'unchanged':True}
         if status=='abierto':role(c,u,co,{'admin'})
+        if status=='bloqueado' and c.execute("SELECT 1 FROM journal_entries WHERE company_id=? AND period_id=? AND status='borrador'",(co,pid)).fetchone():raise HTTPException(409,'Hay asientos provisionales pendientes en el periodo')
         c.execute('UPDATE accounting_periods SET status=?,revision=revision+1 WHERE company_id=? AND id=?',(status,co,pid))
         c.execute('UPDATE accounting_years SET revision=revision+1 WHERE company_id=? AND id=?',(co,i))
         event(c,u,co,i,pid,'bloquear' if status=='bloqueado' else 'desbloquear',reason)
