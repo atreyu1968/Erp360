@@ -127,6 +127,16 @@ def inspect(path):
         for co in c.execute('SELECT id FROM companies'):
             for key,ids in structural(c,co['id']).items():
                 results['accounting_beta_structural'].extend({'company_id':co['id'],'check':key,'id':i} for i in ids)
+        from treasury_maturities import terms_history,term_rows,plan_history
+        from fastapi import HTTPException
+        results['treasury_maturity_history']=[]
+        for t in c.execute('SELECT DISTINCT company_id,contact_id FROM treasury_payment_terms'):
+            try:
+                for v in terms_history(c,t['company_id'],t['contact_id']):term_rows(v['terms'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_maturity_history'].append({'contact_id':t['contact_id']})
+        for p in c.execute('SELECT p.*,d.issued FROM treasury_portfolio p JOIN accounting_external_documents d ON d.id=p.document_id'):
+            try:plan_history(c,p['company_id'],p,p['issued'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_maturity_history'].append({'portfolio_id':p['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
