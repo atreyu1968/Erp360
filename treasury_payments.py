@@ -162,7 +162,9 @@ def proposal(c,co,d):
 def correction(c,co,i,d):
     old=saved(c,co,i);s=old['data'];day=event_day(d)
     if old['kind']!='pago' or old['reversed'] or day<old['event_date']:raise HTTPException(409,'Solo se rectifica una vez un pago original')
+    from treasury_sepa import reserved
     for a in s['allocations']:
+        if reserved(c,a['portfolio_id'],a['ordinal']):raise HTTPException(409,'Cancela primero la remesa interna asociada')
         if day<latest(c,co,a['portfolio_id']):raise HTTPException(409,'Fecha anterior al último movimiento de la factura')
     reason=value(d,'reason',200);reference=value(d,'reference',150)
     j=normalize(c,co,{**s['journal'],'date':day,'description':'Rectificación de pago · '+reason,'reference':reference,
