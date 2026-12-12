@@ -78,6 +78,7 @@ def unmatched(c,co,day):
       WHERE j.company_id=? AND j.status='contabilizado' AND j.entry_date<=?
       AND NOT EXISTS(SELECT 1 FROM accounting_year_closing_entries e WHERE e.entry_id=j.id)
       AND NOT EXISTS(SELECT 1 FROM treasury_receipts r WHERE r.company_id=j.company_id AND r.entry_id=j.id)
+      AND NOT EXISTS(SELECT 1 FROM treasury_payments r WHERE r.company_id=j.company_id AND r.entry_id=j.id)
       AND NOT EXISTS(SELECT 1 FROM accounting_document_postings p WHERE p.company_id=j.company_id AND (p.entry_id=j.id OR p.entry_id=j.source_id))
       GROUP BY l.account_id""",(co,day))}
 
@@ -90,7 +91,8 @@ def record(c,co,i,day,unknown):
     due=parts[0]['due_date'] if parts else None
     age=(parse_date(day)-parse_date(due)).days if due else None
     state='revertido' if reversal else 'por_revisar' if issue else 'confirmado' if p else 'sin_confirmar'
-    from treasury_receipts import settlements
+    if d['direction']=='venta':from treasury_receipts import settlements
+    else:from treasury_payments import settlements
     paid=settlements(c,co,p,revision,parts,day) if p else []
     pending=amount-sum(paid) if state=='confirmado' else None
     bucket=None
@@ -134,8 +136,8 @@ def listing(co:int,r:Request,as_at:str|None=None,direction:str|None=None,contact
                'aging':{b:sum(p['pending'] or 0 for x in ls for p in x['installments'] if p['bucket']==b) for b in ('sin_fecha','no_vencido','1_30','31_60','61_90','mas_90')}}
             totals[k]=t
         contacts=rows(c,'SELECT id,kind,name FROM contacts WHERE company_id=? ORDER BY name',(co,))
-        return {'as_at':day,'items':items,'totals':totals,'contacts':contacts,'currency':'EUR','settlements_enabled':True,'payments_enabled':False,
-          'warnings':['Cartera inicial: solo facturas externas contabilizadas. La admisión confirma el importe íntegro impagado; los cobros posteriores registrados en ERP360 reducen el pendiente. No asigna cobros anteriores.',
+        return {'as_at':day,'items':items,'totals':totals,'contacts':contacts,'currency':'EUR','settlements_enabled':True,'payments_enabled':True,'bank_execution_enabled':False,
+          'warnings':['Cartera inicial: solo facturas externas contabilizadas. La admisión confirma el importe íntegro impagado; los cobros y pagos posteriores registrados en ERP360 reducen el pendiente. No asigna liquidaciones anteriores.',
           'Cualquier movimiento no asignado en la subcuenta impide afirmar un saldo pendiente individual. Las reversiones se señalan, no constituyen rectificativas fiscales.',
           'Fecha de referencia filtra asientos y calcula antigüedad; las admisiones y nombres son los actualmente registrados, no una reconstrucción histórica.',
           'Vencimientos actuales según evidencia documental; no se reconstruyen revisiones históricas a la fecha de referencia. No se presume vencimiento legal ni se ejecutan operaciones bancarias.']}
