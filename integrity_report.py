@@ -159,6 +159,7 @@ def inspect(path):
                 parts,rev=current_installments(c,p['company_id'],p,p['issued'])
                 settlements(c,p['company_id'],p,rev,parts,'2199-12-31')
             except (HTTPException,ValueError,TypeError,KeyError):results['treasury_payment_integrity'].append({'portfolio_id':p['id']})
+        results['treasury_shared_entries']=[dict(x) for x in c.execute('SELECT r.entry_id FROM treasury_receipts r JOIN treasury_payments p ON p.entry_id=r.entry_id')]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
