@@ -137,6 +137,17 @@ def inspect(path):
         for p in c.execute('SELECT p.*,d.issued FROM treasury_portfolio p JOIN accounting_external_documents d ON d.id=p.document_id'):
             try:plan_history(c,p['company_id'],p,p['issued'])
             except (HTTPException,ValueError,TypeError,KeyError):results['treasury_maturity_history'].append({'portfolio_id':p['id']})
+        from treasury_receipts import saved as saved_receipt,settlements
+        from treasury_maturities import current_installments
+        results['treasury_receipt_integrity']=[]
+        for r in c.execute('SELECT id,company_id FROM treasury_receipts'):
+            try:saved_receipt(c,r['company_id'],r['id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_receipt_integrity'].append({'receipt_id':r['id']})
+        for p in c.execute('SELECT p.*,d.issued FROM treasury_portfolio p JOIN accounting_external_documents d ON d.id=p.document_id WHERE EXISTS(SELECT 1 FROM treasury_receipt_allocations a WHERE a.portfolio_id=p.id)'):
+            try:
+                parts,rev=current_installments(c,p['company_id'],p,p['issued'])
+                settlements(c,p['company_id'],p,rev,parts,'2199-12-31')
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_receipt_integrity'].append({'portfolio_id':p['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
