@@ -8,7 +8,7 @@ class TaxBooks(base.V03):
  payload=Fixtures.payload
  register=Fixtures.register
  def review_data(self,day,h,name='Tercero',sale=True,rate=700):
-  return {'request_key':'tax-review-'+('sale' if sale else 'purchase'),'revision':0,'confirm':True,'document_hash':h,
+  return {'request_key':'tax-review-first-'+('sale' if sale else 'purchase'),'revision':0,'confirm':True,'document_hash':h,
     'contact_name':name,'operation_date':day,'fiscal_date':day,'received_date':None if sale else day,'reason':'',
     'lines':[{'treatment':'sujeta','rate_bp':rate,'reason':''}]}
  def document(self,chart,contact,p,day,sale):
@@ -35,7 +35,7 @@ class TaxBooks(base.V03):
   changed={**d,'revision':1,'reason':'Rectificación de nombre','contact_name':'Cliente corregido','request_key':'tax-review-revision-2'}
   q(a,'POST',p1,changed);self.assertEqual(len(q(a,'GET',p1)['history']),2)
   q(a,'POST',p1,{**changed,'request_key':'tax-stale-revision'},409)
-  self.assertEqual(q(a,'GET',path)['registers'][1]['revision'] if q(a,'GET',path)['registers'][1]['id']==i else q(a,'GET',path)['registers'][0]['revision'],2)
+  self.assertEqual(next(z for z in q(a,'GET',path)['registers'] if z['id']==i)['revision'],2)
   q(a,'POST',self.pa+'/accounting/journal/'+str(j)+'/reverse',{'date':day,'reason':'Corrección contable','request_key':'tax-reverse-entry'})
   x=q(a,'GET',path);self.assertEqual(x['by_tax']['IGIC']['output'],700)
   self.assertTrue(any(z['type']=='contraasiento_sin_rectificacion_fiscal' for z in x['issues']))
