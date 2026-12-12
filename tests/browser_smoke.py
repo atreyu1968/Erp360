@@ -344,6 +344,16 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_role('button',name='Preparar cierre',exact=True)).to_be_visible()
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Report center: download actual Excel document.
+            page.get_by_role('button',name='Informes y exportaciones',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Informes y exportaciones contables')
+            page.locator('#f_kind').select_option('diario')
+            with page.expect_download() as downloaded:
+                page.get_by_role('button',name='Descargar Excel',exact=True).click()
+            assert downloaded.value.suggested_filename.endswith('.xlsx')
+            expect(page.locator('#reportstatus')).to_have_text('Informe generado.')
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
