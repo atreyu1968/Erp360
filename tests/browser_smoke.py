@@ -85,6 +85,29 @@ with tempfile.TemporaryDirectory() as tmp:
             state=ctx.request.get(url+'/api'+ep).json()
             assert state['paid_cents']==10700 and state['outstanding_cents']==0 and state['revision']==3,state
             assert not state['transmission']
+            # Document-to-accounting bridge, actual UI and persisted balanced proposal.
+            import datetime
+            sid=post(f'/c/{co}/billing/series',{'code':'F','label':'General','year':datetime.date.today().year,'kind':'ordinaria'})['id']
+            cid=post(f'/c/{co}/contacts',{'kind':'cliente','name':'Cliente contable'})['id']
+            pid=post(f'/c/{co}/products',{'sku':'ACCT','name':'Servicio contable','price':'100','tax':'7'})['id']
+            src=post(f'/c/{co}/documents',{'kind':'factura_borrador','contact_id':cid,'lines':[{'product_id':pid,'quantity':'1'}]})['id']
+            prep=post(f'/c/{co}/billing/preparations',{'source_id':src,'series_id':sid})['id']
+            page.locator('#nav [data-go="Facturación"]').click()
+            def open_accounting():
+                page.get_by_role('tab',name='Borradores',exact=True).click()
+                page.locator(f'[data-billing-detail="{prep}"]').click()
+                page.get_by_role('button',name='Propuestas contables',exact=True).click()
+                expect(page.get_by_role('dialog')).to_be_visible()
+            open_accounting()
+            page.locator('#f_acct_0').select_option('705')
+            page.get_by_role('button',name='Generar propuesta contable',exact=True).click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            open_accounting()
+            expect(page.locator('#fields')).to_contain_text('Prestaciones de servicios')
+            expect(page.locator('#fields')).to_contain_text('Vigente')
+            data=ctx.request.get(url+f'/api/c/{co}/billing/preparations/{prep}/accounting').json()
+            assert len(data['history'])==1 and data['history'][0]['debit_total']==10700 and data['history'][0]['credit_total']==10700 and not data['posted'],data
+            page.keyboard.press('Escape')
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
