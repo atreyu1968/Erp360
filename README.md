@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.6
+# ERP360 Business Suite · v0.4.0-alpha.7
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -90,3 +90,7 @@ Familias y subfamilias de dos niveles, marca, fabricante y unidades por embalaje
 ## Novedades 0.4 alfa 6
 
 Trazabilidad voluntaria de lotes y números de serie por artículo, fechas de fabricación y caducidad, asignación a stock existente, desasignación, traspaso y salida física trazada con histórico. Una serie solo representa una unidad simultánea. El stock asignado queda protegido de salidas ordinarias; para expedir un albarán o devolver mercancía mediante el circuito anterior, hay que desasignar expresamente las cantidades correspondientes. Todavía no existe vínculo obligatorio de lote/serie a cada línea de recepción, expedición, devolución o inventario; tampoco FEFO ni bloqueo por caducidad. La interfaz indica caducidades vencidas según la fecha local. Migración al esquema 9, realizar copia previa. Pruebas incluidas.
+
+## Novedades 0.4 alfa 7
+
+Informe operativo de existencias FIFO y PMP móvil por artículo y almacén. Los costes unitarios se fijan en las nuevas recepciones desde el precio neto del pedido y, opcionalmente, en las entradas manuales. Los traspasos conservan el coste de salida según cada método. Las devoluciones de clientes recuperan el coste medio de la salida original cuando se conoce (no una capa FIFO específica); las devoluciones a proveedores consumen existencias según el método, no por identificación económica del lote. Los ajustes positivos sin coste y todos los movimientos previos a esta migración pueden generar valor desconocido. El informe nunca sustituye un coste ausente por cero. En FIFO la incertidumbre desaparece cuando se consumen las capas desconocidas; en PMP, al vaciarse el saldo afectado. Se calculan con fracciones exactas y se redondean los importes mostrados a céntimos. Acceso: lectura de compras y almacén. Migración al esquema 10: realizar copia previa. Limitaciones: no se incluyen gastos accesorios, impuestos no deducibles, deterioros, regularizaciones económicas, política contable global ni asientos de coste de ventas. No hay reconstrucción automática de costes históricos ni cierres de valoración; el informe recalcula todo el historial y no está optimizado para grandes volúmenes. No utilizar como valoración contable definitiva.

@@ -64,13 +64,13 @@ def batch(c,co,u,kind,source,reason):
     except sqlite3.IntegrityError:
         raise HTTPException(409,'Movimiento de origen ya registrado')
 
-def entry(c,co,b,w,p,q):
+def entry(c,co,b,w,p,q,unit_cost=None):
     get_warehouse(c,co,w);get_product(c,co,p,False)
     if balance(c,co,w,p)+q<0: raise HTTPException(409,'Existencias insuficientes')
     if q<0:
         from traceability import reserved
         if balance(c,co,w,p)+q<reserved(c,co,w,p):raise HTTPException(409,'La salida consumiría existencias asignadas a lotes o series; utiliza la operación trazada o desasigna explícitamente')
-    c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity) VALUES(?,?,?,?,?)',(b,co,w,p,q))
+    c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity,unit_cost) VALUES(?,?,?,?,?,?)',(b,co,w,p,q,unit_cost))
 
 def warehouses(co:int,r:Request):
     with db() as c:
@@ -107,7 +107,10 @@ def move(co:int,r:Request,d:dict):
         k=value(d,'kind');w=get_warehouse(c,co,d.get('warehouse_id'))['id'];p=get_product(c,co,d.get('product_id'),False)['id'];q=qty(d.get('quantity'));reason=value(d,'reason',300)
         if k not in ('entrada','salida','traspaso'):raise HTTPException(422,'Tipo de movimiento inválido')
         b=batch(c,co,u,k,None,reason)
-        entry(c,co,b,w,p,q if k=='entrada' else -q)
+        cost=None
+        if k=='entrada' and d.get('unit_cost') not in (None,''):
+            permit(c,u,co,'compras',True);cost=scaled(d['unit_cost'])
+        entry(c,co,b,w,p,q if k=='entrada' else -q,cost)
         if k=='traspaso':
             target=get_warehouse(c,co,d.get('target_id'))['id']
             if target==w:raise HTTPException(422,'Selecciona un almacén diferente')
@@ -189,7 +192,7 @@ def record_receipt(c,co,u,o,amounts,key,ref):
     receipt=c.execute('INSERT INTO purchase_receipts(company_id,order_id,request_key,payload,reference) VALUES(?,?,?,?,?)',(co,i,key,payload,ref)).lastrowid
     b=batch(c,co,u,'recepcion_parcial',receipt,'Recepción PC-'+str(i)+' '+ref)
     for line_id,q in amounts.items():
-        entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q)
+        entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q,lines[line_id]['price'])
         c.execute('UPDATE purchase_lines SET received_qty=received_qty+? WHERE id=? AND order_id=?',(q,line_id,i))
         c.execute('INSERT INTO receipt_lines(receipt_id,line_id,quantity) VALUES(?,?,?)',(receipt,line_id,q))
     c.execute('UPDATE purchase_receipts SET batch_id=? WHERE id=?',(b,receipt))
