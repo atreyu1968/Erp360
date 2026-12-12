@@ -46,7 +46,10 @@ def history(c,co,table,target,i):
     return out
 
 def terms_history(c,co,i):
-    return history(c,co,'treasury_payment_terms','contact_id',i)
+    h=history(c,co,'treasury_payment_terms','contact_id',i)
+    for v in h:
+        if term_rows(v['terms'])!=v['terms']:raise HTTPException(409,'Condiciones incoherentes')
+    return h
 
 def term_rows(raw):
     if not isinstance(raw,list) or not 1<=len(raw)<=24:raise HTTPException(422,'Entre 1 y 24 tramos')
@@ -110,7 +113,14 @@ def installments(raw,issued,amount):
 
 def plan_history(c,co,p,issued):
     h=history(c,co,'treasury_maturity_plans','portfolio_id',p['id'])
+    contact=c.execute('SELECT contact_id FROM accounting_external_documents WHERE company_id=? AND id=?',(co,p['document_id'])).fetchone()
+    if not contact:raise HTTPException(409,'Origen documental ausente')
+    terms=terms_history(c,co,contact['contact_id']) if any(s['mode']=='condiciones' for s in h) else []
     for s in h:
+        if s['mode']=='condiciones':
+            v=next((v for v in terms if v['revision']==s['terms_revision'] and v['hash']==s['terms_hash']),None)
+            if not v or allocate(issued,p['amount'],v['terms'])!=s['installments']:raise HTTPException(409,'Condiciones de origen incoherentes')
+        elif s['mode']!='manual' or s['terms_revision'] is not None or s['terms_hash'] is not None:raise HTTPException(409,'Modo de vencimiento incoherente')
         if s['document_id']!=p['document_id'] or s['document_hash']!=p['document_hash'] or s['amount']!=p['amount'] or installments(s['installments'],issued,p['amount'])!=s['installments']:raise HTTPException(409,'Plan de vencimientos incoherente')
     return h
 
