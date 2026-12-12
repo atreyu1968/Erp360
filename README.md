@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-beta.1
+# ERP360 Business Suite · v0.4.0-beta.2
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -147,3 +147,7 @@ python integrity_report.py data/erp.sqlite3
 El segundo comando abre una instantánea de lectura, no cambia datos, devuelve JSON y código de salida 0 si las comprobaciones pasan o 1 si detecta incoherencias. Comprueba integridad SQLite, claves foráneas, saldos negativos, duplicación de series, compromisos superiores a existencias, referencias cruzadas entre empresas y cantidades recibidas. Requiere esquema actual. Los identificadores internos del informe no deben divulgarse a terceros. Para restauración real: detener la aplicación, preservar una copia de la base original y sus archivos WAL/SHM, probar primero la copia en un directorio aislado; no sustituir una base activa.
 
 Sin cambio de esquema (19). Pendientes: pruebas de navegador y dispositivos, carga sostenida multiusuario, copias cifradas y restauración operativa, auditoría de seguridad independiente, reservas mixtas y parciales y ajustes de inventario identificados. SQLite debe permanecer en disco local del servidor, no en una carpeta compartida entre terminales. Las terminales acceden mediante HTTP(S) al servidor. No certifica preparación comercial ni fiscal.
+
+## 0.4 Beta 2 — experiencia de usuario
+
+Pestañas de trabajo en Inicio, Artículos, Ventas, Compras y Almacenes; se conserva la sección seleccionada por empresa durante la sesión. Las tablas del área principal disponen de filtros locales, búsqueda general insensible a acentos y paginación de 25, 50 o 100 filas, sin recargar la página. Los encabezados permanecen visibles durante el desplazamiento interno. Formularios más anchos y compactos, acciones inferiores fijas, foco de teclado, bloqueo de cierre/cambio de empresa durante el guardado. Se mantiene la identidad visual y el esquema 19. La paginación se realiza en el navegador; todavía no reduce el volumen descargado ni sustituye la paginación de servidor. Se añade un trabajo CI independiente con Chromium y Playwright, base temporal, pruebas de pestañas, filtros, navegación móvil y separación de empresas; sin datos de producción. Pendientes: ver resultados del navegador y auditoría visual, carga sostenida y paginación de servidor.
