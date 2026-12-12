@@ -333,3 +333,15 @@ Contabilidad → Cierre y apertura. Administrador contable, ejercicio siguiente 
 ## 0.6 Alfa 12 — Centro de informes
 
 Contabilidad → Informes y exportaciones. PDF apaisado A4 con identificación, cabecera y pie corporativos y tablas paginadas; XLSX con hojas por sección, importes numéricos en EUR cuando se conserva precisión y textos protegidos contra fórmulas. Diario, mayor (cuenta exacta o principal), balance de comprobación, estados financieros comparativos, libros fiscales internos y expediente de cierre. Filtros según informe, lectura consistente, huella SHA-256 de los datos, verificación de asientos exportados. ZIP de cierre con datos JSON, XLSX, PDF si no supera el límite y manifest.json con SHA-256 y tamaño de cada fichero. No es una copia restaurable de la base de datos, ni firma digital, ni formato de legalización o presentación de impuestos. Límites: 20.000 filas por informe y 2.500 para PDF; dividir intervalos en informes voluminosos. Las exportaciones incluyen datos empresariales y deben custodiarse. Esquema 47, dependencia openpyxl 3.1.5. Emisión fiscal bloqueada, no apto para producción.
+
+## 0.6 Beta 1 — Auditoría contable
+
+Contabilidad → Auditoría contable. Controles de integridad por empresa, metadatos y secuencia de diario, correspondencia entre borrador congelado y partidas, contraasientos, vínculos de terceros/artículos/documentos, revisiones fiscales, activos, ajustes y expedientes de cierre. Pendientes operativos separados de incidencias estructurales (cuotas futuras incluidas). Informe de solo lectura y comprobación offline extendida. Refuerzo de restricciones SQL frente a NULL y metadatos incompletos; asignaciones de artículos y orígenes comerciales con aislamiento adicional; rechazo de alta de activos con cuotas en periodos bloqueados; cierre en secuencia y verificación de apertura por cuenta y centro. Prueba integral de ciclo con facturas IGIC, activos, ajustes, cierre, apertura y XLSX. Esquema 48. No es una certificación ni una autorización de producción.
+
+### Brechas pendientes antes de comercialización
+
+- Plan PGC y clasificación financiera no exhaustivos; reclasificación por vencimientos, EFE, ECPN y memoria pendientes.
+- Rectificativas externas, prorrata, inversión, compensaciones, liquidación fiscal efectiva y formatos oficiales pendientes. Las revisiones fiscales siguen siendo versionadas, no existe cierre fiscal independiente.
+- Regularización histórica de existencias, activos con amortización anterior, deterioros, ventas y rectificación específica de activos/ajustes pendientes.
+- No existe anulación de factura externa pendiente ni conciliación de facturas con cobros/pagos. Cierre limitado a 100 partidas por centro y ejercicio siguiente vacío. Expediente ZIP no es copia restaurable.
+- Pruebas de carga representativas, auditoría externa, despliegue PostgreSQL, evaluación RGPD, validaciones de autoridades y revisión legal/comercial pendientes. No habilitar emisión fiscal ni producción por el hecho de superar CI.
