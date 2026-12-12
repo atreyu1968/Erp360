@@ -71,7 +71,7 @@ def entry(c,co,b,w,p,q,unit_cost=None):
         from traceability import reserved
         from reservations import reserved_sales
         if balance(c,co,w,p)+q<reserved(c,co,w,p)+reserved_sales(c,co,w,p):raise HTTPException(409,'La salida consumiría existencias reservadas para ventas o asignadas a lotes/series')
-    c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity,unit_cost) VALUES(?,?,?,?,?,?)',(b,co,w,p,q,unit_cost))
+    return c.execute('INSERT INTO stock_movements(batch_id,company_id,warehouse_id,product_id,quantity,unit_cost) VALUES(?,?,?,?,?,?)',(b,co,w,p,q,unit_cost)).lastrowid
 
 def warehouses(co:int,r:Request):
     with db() as c:
@@ -225,10 +225,21 @@ def dispatch(co:int,i:int,r:Request,d:dict):
         doc=one(c,"SELECT * FROM documents WHERE company_id=? AND id=? AND kind='albaran'",(co,i));w=get_warehouse(c,co,d.get('warehouse_id'))
         if doc['center_id'] is not None and w['center_id']!=doc['center_id']:raise HTTPException(422,'El almacén debe pertenecer al centro del albarán')
         from reservations import consume
+        mode=d.get('trace_mode','ordinary')
+        if mode not in ('ordinary','fefo'):raise HTTPException(422,'Modo de expedición inválido')
+        plan=None
+        if mode=='fefo':
+            from document_trace import make_plan,apply_plan
+            plan=make_plan(c,co,doc,w)
+            if not plan['ready']:raise HTTPException(409,'No hay mercancía elegible suficiente')
+            if d.get('fingerprint')!=plan['fingerprint']:raise HTTPException(409,'La selección de mercancía ha cambiado; revisa el plan')
         consume(c,co,u,doc,w['id'])
         b=batch(c,co,u,'expedicion',i,'Salida por albarán de venta')
-        for l in c.execute('SELECT * FROM lines WHERE document_id=?',(i,)):
-            entry(c,co,b,w['id'],l['product_id'],-l['quantity'])
+        if plan:
+            for line in plan['lines']:apply_plan(c,co,u,b,w['id'],line,entry)
+        else:
+            for l in c.execute('SELECT * FROM lines WHERE document_id=?',(i,)):
+                entry(c,co,b,w['id'],l['product_id'],-l['quantity'])
         audit(c,u,co,'sales.dispatch',i);return {'id':b}
 
 # Returns reverse physical quantities against an actual posted stock movement.
@@ -266,6 +277,7 @@ def create_return(co:int,r:Request,d:dict):
         if type(mid) is not int or mid<=0:raise HTTPException(422,'Movimiento de origen inválido')
         origin=one(c,RETURN_QUERY+' AND m.id=?',(co,mid));permit(c,u,co,RETURN_KINDS[origin['kind']],True)
         q=qty(d.get('quantity'));reason=value(d,'reason',300);key=value(d,'request_key',100)
+        if c.execute('SELECT 1 FROM dispatch_trace_lines WHERE company_id=? AND movement_id=?',(co,mid)).fetchone():raise HTTPException(409,'Esta expedición contiene lotes o series; la devolución trazada requiere el circuito específico aún no habilitado')
         prev=c.execute('SELECT * FROM stock_returns WHERE company_id=? AND request_key=?',(co,key)).fetchone()
         if prev:
             if (prev['original_movement_id'],prev['quantity'],prev['reason'])!=(mid,q,reason):raise HTTPException(409,'Clave de devolución utilizada con otros datos')

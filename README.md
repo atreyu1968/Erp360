@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.11
+# ERP360 Business Suite · v0.4.0-alpha.12
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -110,3 +110,7 @@ Importación CSV UTF-8 con separador punto y coma, cabecera fija y plantilla des
 ## Novedades 0.4 alfa 11
 
 Reservas completas de pedidos de venta en un único almacén, con stock libre no identificado por lotes/series. Una reserva activa se libera expresamente o se consume al expedir el albarán derivado, en la misma transacción de salida. Se protegen las cantidades reservadas en todos los movimientos físicos y asignaciones de trazabilidad. El stock muestra físico, reservado, identificado y libre. Planificación y propuestas de aprovisionamiento descuentan las reservas activas; todavía no incluyen pedidos sin reserva, lotes vencidos ni previsiones. No hay reservas parciales, caducidad automática, asignación documental de lotes/series ni FEFO. Una reserva no se consume al convertir el pedido a albarán o borrador de factura, solo al expedir. Migración al esquema 14; realizar copia previa. Pruebas incluidas.
+
+## Novedades 0.4 alfa 12
+
+Expedición de albaranes con selección FEFO voluntaria. Vista previa de lotes y números de serie por línea, orden de caducidad ascendente (sin fecha al final), exclusión de identificadores vencidos según fecha UTC del servidor y uso de stock libre sin identificar para completar cantidades. La confirmación recalcula y compara la selección; las salidas físicas, los eventos de trazabilidad y el consumo de reservas se registran en una única transacción. Consulta de identificadores por albarán. Los movimientos con identificadores asociados bloquean la devolución ordinaria hasta implementar la devolución trazada. No se incluye aún identificación por línea de recepción, selección manual de identificadores, reservas trazadas ni trazabilidad obligatoria por artículo. Las desasignaciones manuales y salidas no comerciales conservan su circuito previo; no constituyen un bloqueo general de mercancía caducada. Migración al esquema 15; copia previa.
