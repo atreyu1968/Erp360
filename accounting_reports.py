@@ -110,11 +110,17 @@ def payload(c,co,kind,year,start,end,center,cutoff,account,children,level,compar
         meta,t,ls=journal_data(c,co,year,start,end,center,cutoff,account if kind=='mayor' else None,children)
         return meta,journal_sheets(meta,t,ls,kind=='mayor'),{'meta':meta,'totals':t,'lines':ls}
     if kind=='balance':
-        d=calculate(c,co,year,start,end,center,cutoff,level,False)
+        meta,where,args=scope(c,co,year,start,end,center,cutoff)
+        verify_entries(c,co,where,args)
+        d=calculate(c,co,year,start,end,center,meta['as_of'],level,False)
         return d,[trial_sheet(d),sheet('Control',['Concepto','Importe'],[[k,v] for k,v in d['differences'].items()])],d
     if kind=='estados':
         if start is not None or center is not None:raise HTTPException(422,'Estados acumulados de toda la empresa')
         d=at_date(c,co,year,end,cutoff);other=at_date(c,co,compare_year,compare_end,None) if compare_year is not None else None
+        for v in (d,other):
+            if v is not None:
+                _,where,args=scope(c,co,v['year_id'],v['start'],v['end'],None,v['as_of'])
+                verify_entries(c,co,where,args)
         return d,financial_sheets(d,other),{'current':d,'comparison':other}
     if kind=='fiscal':
         if center is not None or cutoff is not None:raise HTTPException(422,'Libro fiscal sin filtro contable de centro o corte')
@@ -153,10 +159,7 @@ def xlsx(meta,sheets):
         ws=wb.create_sheet(s['name'][:31]);ws.append(s['headers'])
         for cell in ws[1]:
             cell.font=Font(color='FFFFFF',bold=True);cell.fill=PatternFill('solid',fgColor='183C60')
-        for vals in s['rows']:
-            ws.append([None]*len(s['headers']))
-            n=ws.max_row
-            # append of empty cells may not advance max_row reliably; explicit row index below
+        for n,vals in enumerate(s['rows'],2):
             for i,(h,v) in enumerate(zip(s['headers'],vals),1):
                 cell=ws.cell(n,i)
                 if v is None:continue
@@ -186,7 +189,7 @@ def pdf(meta,sheets):
         story.extend([Spacer(1,12),para(s['name'],styles['Heading2'])])
         if not s['rows']:story.append(para('Sin registros'));continue
         weights=[2.5 if h in ('Concepto','Denominación','Denominación o motivo','Tercero','Referencia') else 1.25 if h in MONEY_COLUMNS else 1 for h in s['headers']]
-        widths=[(page[0]-50)*w/sum(weights) for w in weights]
+        widths=[(page[0]-62)*w/sum(weights) for w in weights]
         values=[[para(h,white) for h in s['headers']]]+[[para(display(v,h)) for h,v in zip(s['headers'],r)] for r in s['rows']]
         t=LongTable(values,colWidths=widths,repeatRows=1,splitByRow=1)
         t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#183c60')),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eef3f8')]),('VALIGN',(0,0),(-1,-1),'TOP'),('LINEBELOW',(0,0),(-1,0),.5,colors.HexColor('#183c60'))]))
