@@ -32,10 +32,17 @@ def register_forecast(g):
             for action in ('UPDATE','DELETE'):
                 c.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_no_{action.lower()} BEFORE {action} ON {table}
                   BEGIN SELECT RAISE(ABORT,'Historial de previsión inmutable'); END""")
+        c.execute("""CREATE TABLE IF NOT EXISTS treasury_forecast_snapshots(
+          id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),data TEXT NOT NULL,data_hash TEXT NOT NULL,
+          request_key TEXT NOT NULL,request_data TEXT NOT NULL,created_by INTEGER NOT NULL REFERENCES users(id),
+          created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(company_id,request_key))""")
+        for action in ('UPDATE','DELETE'):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS treasury_forecast_snapshots_no_{action.lower()} BEFORE {action} ON treasury_forecast_snapshots
+              BEGIN SELECT RAISE(ABORT,'Previsión guardada inmutable'); END""")
         c.execute('PRAGMA user_version=57')
     g['migrate']=migrate
     for method,path,fn in [('GET','treasury/plans',listing),('POST','treasury/plans',save),('GET','treasury/plans/{i}',detail),
-      ('POST','treasury/plans/{i}',revise),('GET','treasury/forecast',forecast),('GET','treasury/forecast/export',export)]:
+      ('POST','treasury/plans/{i}',revise),('GET','treasury/forecast',forecast),('GET','treasury/forecast/export',export),('GET','treasury/forecast-snapshots',snapshot_list),('POST','treasury/forecast-snapshots',snapshot_create),('GET','treasury/forecast-snapshots/{i}',snapshot_detail)]:
         app.add_api_route('/api/c/{co}/'+path,fn,methods=[method])
 
 CATEGORIES=('personal','impuestos','alquiler','financiacion','inversion','ventas_previstas','compras_previstas','otros')
@@ -151,7 +158,7 @@ def calculate(c,co,year_id,cutoff,horizon,scenario,minimum):
         k=(day+timedelta(days=offset)).isoformat();v=sums.get(k,{'receipts':0,'payments':0})
         balance+=v['receipts']-v['payments'];daily.append({'date':k,**v,'balance':balance,'gap':max(0,minimum-balance)})
     low=min([opening]+[v['balance'] for v in daily])
-    return {'year_id':year_id,'cutoff':cutoff,'end':end.isoformat(),'as_of':meta['as_of'],'scenario':scenario,'assumptions':{'receipt_bp':SCENARIOS[scenario][0],'receipt_delay_days':SCENARIOS[scenario][1],'manual_expense_bp':SCENARIOS[scenario][2]},
+    return {'company_id':co,'account_ids':[r['account_id'] for r in c.execute('SELECT account_id FROM treasury_accounts WHERE company_id=? ORDER BY account_id',(co,))],'year_id':year_id,'cutoff':cutoff,'end':end.isoformat(),'as_of':meta['as_of'],'scenario':scenario,'assumptions':{'receipt_bp':SCENARIOS[scenario][0],'receipt_delay_days':SCENARIOS[scenario][1],'manual_expense_bp':SCENARIOS[scenario][2]},
       'opening':opening,'unmapped_net':unmapped,'accounts':accounts,'minimum':minimum,'closing':balance,'lowest_balance':low,'maximum_gap':max(0,minimum-low),
       'first_gap_date':cutoff if opening<minimum else next((v['date'] for v in daily if v['gap']),None),'daily':daily,'events':sorted(events,key=lambda e:(e['projected_date'],e['source'],e['reference'])),'excluded':excluded,
       'warnings':['Saldo inicial contable de cuentas vinculadas, no fondos bancarios disponibles. Las cuentas sin vincular quedan fuera.','Vencimientos vencidos se sitúan en el día siguiente al corte; no se presume cobro efectivo. Las remesas reservadas no se duplican.',
@@ -160,7 +167,7 @@ def calculate(c,co,year_id,cutoff,horizon,scenario,minimum):
 
 def forecast(co:int,r:Request,year_id:int,cutoff:str,horizon:int=90,scenario:str='base',minimum:int=0):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);return calculate(c,co,year_id,cutoff,horizon,scenario,minimum)
+        c.execute('BEGIN');access(c,r,co);v=calculate(c,co,year_id,cutoff,horizon,scenario,minimum);return {**v,'preview_hash':digest(canonical(v))}
 
 def export(co:int,r:Request,year_id:int,cutoff:str,horizon:int=90,scenario:str='base',minimum:int=0):
     from accounting_reports import sheet,xlsx
@@ -172,3 +179,48 @@ def export(co:int,r:Request,year_id:int,cutoff:str,horizon:int=90,scenario:str='
       sheet('Operaciones',['Origen','Dirección','Referencia','Concepto','Fecha prevista','Importe original','Importe escenario'],[[v[k] for k in ('source','direction','reference','label','projected_date','original_amount','amount')] for v in d['events']]),
       sheet('Exclusiones',['Concepto','Valor'],list(d['excluded'].items())),sheet('Advertencias',['Advertencia'],[[w] for w in d['warnings']])]
     return Response(xlsx(meta,sheets),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="ERP360-prevision.xlsx"','Cache-Control':'private, no-store'})
+
+def saved_snapshot(c,co,i):
+    r=read(c,'SELECT * FROM treasury_forecast_snapshots WHERE company_id=? AND id=?',(co,i))
+    d=json.loads(r['data'])
+    if digest(r['data'])!=r['data_hash'] or d['company_id']!=co:raise HTTPException(409,'Previsión guardada no íntegra')
+    return {'id':i,'created':r['created'],'hash':r['data_hash'],'forecast':d}
+
+def snapshot_create(co:int,r:Request,d:dict):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);key=key_of(d)
+        req=canonical({k:v for k,v in d.items() if k!='request_key'})
+        old=c.execute('SELECT id,request_data FROM treasury_forecast_snapshots WHERE company_id=? AND request_key=?',(co,key)).fetchone()
+        if old:
+            if old['request_data']!=req:raise HTTPException(409,'Identificador reutilizado')
+            return {'id':saved_snapshot(c,co,old['id'])['id'],'replayed':True}
+        if d.get('cutoff')!=date.today().isoformat():raise HTTPException(422,'Solo se archivan previsiones realizadas con corte de hoy')
+        if any(type(d.get(k)) is not int for k in ('year_id','horizon','minimum')):raise HTTPException(422,'Parámetros inválidos')
+        p=calculate(c,co,d['year_id'],d['cutoff'],d['horizon'],d.get('scenario'),d['minimum']);raw=canonical(p);h=digest(raw)
+        if d.get('confirm') is not True or d.get('preview_hash')!=h:raise HTTPException(409,'La previsión ha cambiado; vuelve a calcular')
+        i=c.execute('INSERT INTO treasury_forecast_snapshots(company_id,data,data_hash,request_key,request_data,created_by) VALUES(?,?,?,?,?,?)',(co,raw,h,key,req,u['id'])).lastrowid
+        audit(c,u,co,'treasury.forecast.snapshot',i);return {'id':i,'replayed':False}
+
+def snapshot_list(co:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co)
+        return [{'id':x['id'],'created':x['created'],**{k:x['forecast'][k] for k in ('cutoff','end','scenario','opening','closing')}} for x in
+          (saved_snapshot(c,co,r['id']) for r in c.execute('SELECT id FROM treasury_forecast_snapshots WHERE company_id=? ORDER BY id DESC LIMIT 200',(co,)))]
+
+def snapshot_detail(co:int,i:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co);x=saved_snapshot(c,co,i);d=x['forecast'];until=min(date.today().isoformat(),d['end'])
+        ids=d['account_ids'];actual={}
+        if ids:
+            # Join the immutable account identities captured at preparation. Exclude year-cycle movements.
+            for v in c.execute(f"""SELECT j.entry_date,SUM(l.debit-l.credit) net FROM journal_entries j JOIN journal_lines l ON l.entry_id=j.id
+              WHERE j.company_id=? AND j.status='contabilizado' AND j.entry_date>? AND j.entry_date<=?
+              AND l.account_id IN ({','.join('?' for _ in ids)}) AND NOT EXISTS(SELECT 1 FROM accounting_year_closing_entries e WHERE e.entry_id=j.id)
+              GROUP BY j.entry_date""",[co,d['cutoff'],until]+ids):
+                actual[v['entry_date']]=v['net']
+        balance=d['opening'];comparison=[]
+        for v in d['daily']:
+            if v['date']>until:break
+            net=actual.get(v['date'],0);balance+=net
+            comparison.append({'date':v['date'],'forecast_balance':v['balance'],'actual_net':net,'observed_balance':balance,'difference':balance-v['balance']})
+        return {**x,'observed_until':until,'comparison':comparison,'comparison_warning':'Variación contable registrada después del corte en las cuentas capturadas; no saldo bancario confirmado. Los asientos retroactivos al corte y cuentas nuevas no se incluyen; no es una conciliación.'}
