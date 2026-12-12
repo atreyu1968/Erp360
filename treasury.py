@@ -205,5 +205,5 @@ def balances(co:int,r:Request,year_id:int,end:str|None=None,as_of:int|None=None)
             a=one(c,'SELECT code,name FROM accounting_accounts WHERE company_id=? AND id=?',(co,i))
             if x['debit'] or x['credit']:unmapped.append({'account_id':i,**dict(a),'debit':x['debit'],'credit':x['credit'],'balance':x['debit']-x['credit']})
         return {**meta,'accounts':result,'unmapped':unmapped,'total_mapped':sum(x['balance'] for x in result),'total_unmapped':sum(x['balance'] for x in unmapped),
-          'archived_preclose':archived,'currency':'EUR','source':'posted_journal','bank_connected':False,'payments_enabled':False,
-          'warnings':['Saldo contable por subcuenta exacta, no saldo bancario confirmado. Incluye cuentas inactivas.','El centro asignado es organizativo: el saldo incluye todos los movimientos de la subcuenta en la empresa.','Sin conexión bancaria, ejecución de pagos ni conciliación.']}
+          'archived_preclose':archived,'currency':'EUR','source':'posted_journal','bank_connected':False,'payments_enabled':False,'payment_recording_enabled':True,'receipt_recording_enabled':True,'bank_execution_enabled':False,
+          'warnings':['Saldo contable por subcuenta exacta, no saldo bancario confirmado. Incluye cuentas inactivas.','El centro asignado es organizativo: el saldo incluye todos los movimientos de la subcuenta en la empresa.','Registro contable de cobros y pagos disponible; sin conexión bancaria, ejecución de pagos ni conciliación.']}
