@@ -28,6 +28,8 @@ def parse_allocations(ls):
 
 def validate_unit(c,co,p,tid,q):
     t=one(c,'SELECT * FROM trace_units WHERE company_id=? AND product_id=? AND id=?',(co,p,tid))
+    from trace_policy import require_kind
+    require_kind(c,co,p,t['kind'])
     if t['kind']=='serie' and q!=1000:raise HTTPException(422,'Una serie debe representar una unidad')
     return t
 
@@ -95,11 +97,11 @@ def traced_return(co:int,r:Request,d:dict):
             if not supplier and t['kind']=='serie' and serial_present(c,co,tid):raise HTTPException(409,'Serie ya presente en existencias')
         i=c.execute('INSERT INTO stock_returns(company_id,original_movement_id,request_key,quantity,reason) VALUES(?,?,?,?,?)',(co,mid,key,q,reason)).lastrowid
         b=batch(c,co,u,'devolucion_proveedor' if supplier else 'devolucion_cliente',i,reason)
-        if not supplier:entry(c,co,b,w,p,q)
+        if not supplier:entry(c,co,b,w,p,q,identified=not untraced)
         for tid,n in amounts.items():
             log_event(c,co,u,tid,w,-n if supplier else n,'devolucion_proveedor' if supplier else 'devolucion_cliente',reason,b)
             c.execute('INSERT INTO traced_return_lines(return_id,trace_id,quantity) VALUES(?,?,?)',(i,tid,n))
-        if supplier:entry(c,co,b,w,p,-q)
+        if supplier:entry(c,co,b,w,p,-q,identified=not untraced)
         c.execute('UPDATE stock_returns SET batch_id=? WHERE id=?',(b,i))
         c.execute('INSERT INTO traced_return_requests(return_id,payload) VALUES(?,?)',(i,payload))
         audit(c,u,co,'stock.return.traced',f'{mid}:{i}')

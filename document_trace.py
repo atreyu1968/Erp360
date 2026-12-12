@@ -25,6 +25,7 @@ def register_document_trace(g):
 
 def make_plan(c,co,doc,w,reserving=False):
     from reservations import reserved_trace,allocation
+    from trace_policy import mode
     if doc['center_id'] is not None and w['center_id']!=doc['center_id']:raise HTTPException(422,'El almacén debe pertenecer al centro del albarán')
     if c.execute("SELECT 1 FROM stock_batches WHERE company_id=? AND kind='expedicion' AND source_id=?",(co,doc['id'])).fetchone():raise HTTPException(409,'Albarán ya expedido')
     own={};own_trace={}
@@ -44,18 +45,18 @@ def make_plan(c,co,doc,w,reserving=False):
     left={x['id']:max(0,min(own_trace.get(x['id'],0),x['quantity']-reserved_trace(c,co,w['id'],x['id'])+own_trace.get(x['id'],0))) if own_trace else max(0,x['quantity']-reserved_trace(c,co,w['id'],x['id'])) for x in units}
     free={};result=[]
     for l in rows(c,'SELECT * FROM lines WHERE document_id=? ORDER BY id',(doc['id'],)):
-        p=l['product_id'];q=l['quantity']
+        p=l['product_id'];q=l['quantity'];policy=mode(c,co,p)
         if p not in free:free[p]=balance(c,co,w['id'],p)-reserved(c,co,w['id'],p)-reserved_sales(c,co,w['id'],p)+own.get(p,0)
         allocations=[];remaining=q
         for t in units:
-            if t['product_id']!=p or not left[t['id']]:continue
+            if t['product_id']!=p or not left[t['id']] or (policy!='voluntaria' and t['kind']!=policy):continue
             n=min(remaining,left[t['id']])
             if t['kind']=='serie' and n!=1000:continue
             if n:
                 allocations.append({'trace_id':t['id'],'kind':t['kind'],'code':t['code'],'expires':t['expires'],'quantity':n})
                 left[t['id']]-=n;remaining-=n
             if not remaining:break
-        untraced=0 if own_trace or reserving else min(remaining,max(0,free[p]));free[p]-=untraced;remaining-=untraced
+        untraced=0 if own_trace or reserving or policy!='voluntaria' else min(remaining,max(0,free[p]));free[p]-=untraced;remaining-=untraced
         result.append({'line_id':l['id'],'product_id':p,'description':l['description'],'quantity':q,'allocations':allocations,'untraced':untraced,'shortage':remaining})
     plan={'document_id':doc['id'],'warehouse_id':w['id'],'lines':result,'ready':bool(result) and not any(x['shortage'] for x in result)}
     plan['fingerprint']=hashlib.sha256(json.dumps(plan,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
@@ -76,7 +77,7 @@ def preview(co:int,i:int,r:Request,warehouse_id:int):
 def apply_plan(c,co,u,b,w,line,entry):
     for t in line['allocations']:
         log_event(c,co,u,t['trace_id'],w,-t['quantity'],'expedicion','Expedición con albarán',b)
-    mid=entry(c,co,b,w,line['product_id'],-line['quantity'])
+    mid=entry(c,co,b,w,line['product_id'],-line['quantity'],identified=not line['untraced'])
     for t in line['allocations']:
         c.execute('INSERT INTO dispatch_trace_lines(company_id,document_line_id,movement_id,trace_id,quantity) VALUES(?,?,?,?,?)',(co,line['line_id'],mid,t['trace_id'],t['quantity']))
 

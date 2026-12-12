@@ -62,6 +62,8 @@ def create_trace(co:int,r:Request,d:dict):
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'almacen',True)
         p=get_product(c,co,d.get('product_id'),False)['id'];k=value(d,'kind')
         if k not in ('lote','serie'):raise HTTPException(422,'Tipo inválido')
+        from trace_policy import require_kind
+        require_kind(c,co,p,k)
         code=value(d,'code',100);m=iso(d,'manufactured');e=iso(d,'expires')
         if m and e and e<m:raise HTTPException(422,'Caducidad anterior a fabricación')
         try:i=c.execute('INSERT INTO trace_units(company_id,product_id,kind,code,manufactured,expires) VALUES(?,?,?,?,?,?)',(co,p,k,code,m,e)).lastrowid
@@ -85,6 +87,9 @@ def trace_move(co:int,i:int,r:Request,d:dict):
         if prev:
             if prev['payload']!=payload:raise HTTPException(409,'Clave reutilizada con datos distintos')
             return {'id':prev['id'],'batch_id':prev['batch_id'],'replayed':True}
+        from trace_policy import mode,require_kind
+        require_kind(c,co,p,t['kind'])
+        if k=='desasignar' and mode(c,co,p)!='voluntaria':raise HTTPException(409,'No se permite desidentificar mercancía de trazabilidad obligatoria')
         if k in ('desasignar','salida'):
             from quality import unavailable
             if unavailable(c,co,i):raise HTTPException(409,'Identificador bloqueado o caducado; utiliza devolución a proveedor o traspaso trazado')
@@ -105,9 +110,9 @@ def trace_move(co:int,i:int,r:Request,d:dict):
             # Release the reservation before physical movement; all writes atomic.
             log_event(c,co,u,i,w,-q,k,reason,b)
             if b is not None:
-                entry(c,co,b,w,p,-q)
+                entry(c,co,b,w,p,-q,identified=True)
                 if k=='traspaso':
-                    entry(c,co,b,target,p,q)
+                    entry(c,co,b,target,p,q,identified=True)
                     log_event(c,co,u,i,target,q,k,reason,b)
         c.execute('UPDATE trace_requests SET batch_id=? WHERE id=?',(b,req))
         audit(c,u,co,'trace.'+k,f'{i}:{req}');return {'id':req,'batch_id':b,'replayed':False}

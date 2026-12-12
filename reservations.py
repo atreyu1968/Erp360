@@ -65,7 +65,9 @@ def reserve_order(co:int,i:int,r:Request,d:dict):
             for line in plan['lines']:
                 for t in line['allocations']:alloc[t['trace_id']]=alloc.get(t['trace_id'],0)+t['quantity']
         else:
+            from trace_policy import require_complete
             for p,q in qs.items():
+                require_complete(c,co,p,q,0)
                 if balance(c,co,w['id'],p)-traced(c,co,w['id'],p)-reserved_sales(c,co,w['id'],p)<q:raise HTTPException(409,'Existencias libres insuficientes para reservar el pedido completo')
         j=c.execute("INSERT INTO sale_reservations(company_id,order_id,warehouse_id,status,created_by) VALUES(?,?,?,'activa',?)",(co,i,w['id'],u['id'])).lastrowid
         c.executemany('INSERT INTO sale_reservation_lines(reservation_id,product_id,quantity) VALUES(?,?,?)',[(j,p,q) for p,q in qs.items()])

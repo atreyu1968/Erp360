@@ -1,4 +1,4 @@
-# ERP360 Business Suite · v0.4.0-alpha.15
+# ERP360 Business Suite · v0.4.0-alpha.16
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 
@@ -126,3 +126,7 @@ Panel de calidad y alertas de caducidad (30 días por defecto, API de 0 a 365 d�
 ## Novedades 0.4 alfa 15
 
 Reservas completas por identificador mediante selección FEFO previa y confirmada. La expedición FEFO de un albarán derivado utiliza exactamente los identificadores de su reserva, sin sustituirlos si están bloqueados o caducados. El usuario debe liberar y revisar la reserva en ese caso. Los movimientos trazados y devoluciones a proveedor no consumen cantidades reservadas. Las reservas identificadas computan como compromiso de venta, sin descontarse dos veces de la mercancía libre sin identificar. Se admite reserva íntegra sin identificar o íntegra identificada, no reservas mixtas ni parciales. Se corrige el error SQL de liberación de cuarentena detectado en CI de alfa 14 (columna trace_id). Migración a esquema 18; copia previa. Pendiente trazabilidad obligatoria por artículo, selección manual y pruebas de concurrencia.
+
+## Novedades 0.4 alfa 16
+
+Política por artículo: voluntaria (valor inicial), lote obligatorio o serie obligatoria. Solo se puede cambiar de política con saldo físico cero en todos los almacenes. Requiere escritura de artículos y almacén. Las recepciones identificadas deben cubrir toda la cantidad y el tipo exigido; los movimientos genéricos, expediciones ordinarias, reservas ordinarias, desasignaciones, devoluciones sin identificar y ajustes físicos sin identificación quedan bloqueados. Se permiten expediciones FEFO, reservas FEFO, movimientos trazados y devoluciones identificadas compatibles con la política. Un inventario físico sin diferencia puede cerrarse; las diferencias necesitan un futuro procedimiento de regularización identificada. No se convierte retroactivamente la trazabilidad histórica; devoluciones antiguas incompatibles requieren intervención controlada, no desactivar la política con existencias. No hay reserva mixta, ajuste de inventario por identificador ni trazabilidad obligatoria en pedidos aún no recibidos/expedidos. Migración al esquema 19; copia previa.

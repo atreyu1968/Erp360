@@ -64,7 +64,9 @@ def batch(c,co,u,kind,source,reason):
     except sqlite3.IntegrityError:
         raise HTTPException(409,'Movimiento de origen ya registrado')
 
-def entry(c,co,b,w,p,q,unit_cost=None):
+def entry(c,co,b,w,p,q,unit_cost=None,identified=False):
+    from trace_policy import require_complete
+    require_complete(c,co,p,abs(q),abs(q) if identified else 0)
     get_warehouse(c,co,w);get_product(c,co,p,False)
     if balance(c,co,w,p)+q<0: raise HTTPException(409,'Existencias insuficientes')
     if q<0:
@@ -206,10 +208,12 @@ def record_receipt(c,co,u,o,amounts,key,ref,allocations=None):
         line=lines.get(line_id)
         if line is None:raise HTTPException(404,'Línea no encontrada en este pedido')
         if q<=0 or q>line['quantity']-line['received_qty']:raise HTTPException(409,'La recepción supera la cantidad pendiente')
+    from trace_policy import require_complete
+    for line_id,q in amounts.items():require_complete(c,co,lines[line_id]['product_id'],q,sum(allocations.get(line_id,{}).values()))
     receipt=c.execute('INSERT INTO purchase_receipts(company_id,order_id,request_key,payload,reference) VALUES(?,?,?,?,?)',(co,i,key,payload,ref)).lastrowid
     b=batch(c,co,u,'recepcion_parcial',receipt,'Recepción PC-'+str(i)+' '+ref)
     for line_id,q in amounts.items():
-        mid=entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q,lines[line_id]['price'])
+        mid=entry(c,co,b,o['warehouse_id'],lines[line_id]['product_id'],q,lines[line_id]['price'],identified=sum(allocations.get(line_id,{}).values())==q)
         if line_id in allocations:
             from trace_returns import receipt_allocations
             receipt_allocations(c,co,u,o['warehouse_id'],lines[line_id]['product_id'],receipt,line_id,mid,b,allocations[line_id])
