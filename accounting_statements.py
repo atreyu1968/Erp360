@@ -11,8 +11,8 @@ BALANCE={
  'investment_property':'220 221 282 292',
  'long_investments':'250 252 260',
  'deferred_tax_asset':'474',
- 'stock':'300 301 310 320 321 322 325 326 327 328 330 340 350 360 390 391 406 407',
- 'receivables':'430 431 433 436 440 441 446 460 470 471 472 473 490',
+ 'stock':'300 301 310 320 321 322 325 326 327 328 330 340 350 360 390 391 407',
+ 'receivables':'430 431 433 436 440 441 446 460 470 471 472 473 437 490',
  'short_investments':'540 542 543 565 566',
  'prepaid':'480',
  'cash':'570 571 572 573 574 576',
@@ -21,7 +21,7 @@ BALANCE={
  'long_debt':'170 171 173 174 180 185',
  'deferred_tax_liability':'479',
  'short_debt':'500 520 521 523 524 525 526 527 528',
- 'payables':'400 401 403 410 411 437 438 465 475 476 477',
+ 'payables':'400 401 403 410 411 406 438 465 475 476 477',
  'deferred_income':'485'}
 PL={
  'turnover':'700 701 702 703 704 705 706 708 709',
@@ -43,7 +43,7 @@ ASSET_CURRENT=('stock','receivables','short_investments','prepaid','cash')
 LIABILITY_NONCURRENT=('long_provisions','long_debt','deferred_tax_liability')
 LIABILITY_CURRENT=('short_debt','payables','deferred_income')
 ASSETS=ASSET_NONCURRENT+ASSET_CURRENT
-CONTRA_ASSET={'280','281','282','290','291','292','390','391','490'}
+CONTRA_ASSET={'280','281','282','290','291','292','390','391','490','437'}
 OPERATING=tuple(k for k in PL if k not in ('financial_income','financial_expense','income_tax'))
 BMAP={code:k for k,cs in BALANCE.items() for code in cs.split()}
 PMAP={code:k for k,cs in PL.items() for code in cs.split()}
@@ -72,7 +72,7 @@ def build(d):
                 k='short_debt';warnings.append({'code':a['code'],'reason':'Saldo bancario acreedor reclasificado provisionalmente'})
             elif k in ASSETS and net<0 and code not in CONTRA_ASSET:
                 warnings.append({'code':a['code'],'reason':'Saldo acreedor en activo: revisar naturaleza y reclasificación'})
-            elif k in LIABILITY_NONCURRENT+LIABILITY_CURRENT and net>0:
+            elif k in LIABILITY_NONCURRENT+LIABILITY_CURRENT and net>0 and code!='406':
                 warnings.append({'code':a['code'],'reason':'Saldo deudor en pasivo: revisar naturaleza y reclasificación'})
             amount=net if k in ASSETS else -net;b[k]+=amount;section='balance'
         elif code in PMAP:
