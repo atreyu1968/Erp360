@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.6.0-beta.1',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.7.0-alpha.1',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -33,7 +33,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>48:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>49:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -71,12 +71,12 @@ def role(c,u,co,allowed=None):
     m=c.execute('SELECT role FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co)).fetchone()
     if not m or (allowed and m['role'] not in allowed):raise HTTPException(403,'Acceso no autorizado a esta empresa u operación')
     return m['role']
-MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad')
+MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria')
 def permissions(m):
     rr=m['role']
     if rr=='admin':return {k:'write' for k in MODULES}
     if m['permissions'] is not None:return {k:json.loads(m['permissions']).get(k,'none') for k in MODULES}
-    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none'
+    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none';d['tesoreria']='none'
     for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos','compras','almacen'),'consulta':()}[rr]:d[k]='write'
     return d
 def permit(c,u,co,k,write=False):
@@ -306,4 +306,6 @@ from accounting_reports import register_reports
 register_reports(globals())
 from accounting_audit import register_accounting_audit
 register_accounting_audit(globals())
+from treasury import register_treasury
+register_treasury(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
