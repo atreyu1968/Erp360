@@ -98,7 +98,9 @@ def record(c,co,i,day,unknown):
     bucket=None
     if pending is not None:
         bucket='sin_fecha' if age is None else 'no_vencido' if age<=0 else '1_30' if age<=30 else '31_60' if age<=60 else '61_90' if age<=90 else 'mas_90'
+    from treasury_sepa import reserved
     for n,part in enumerate(parts,1):
+        part['reserved']=reserved(c,p['id'],n)
         a=(parse_date(day)-parse_date(part['due_date'])).days if part['due_date'] else None
         part['bucket']='sin_fecha' if a is None else 'no_vencido' if a<=0 else '1_30' if a<=30 else '31_60' if a<=60 else '61_90' if a<=90 else 'mas_90'
         part['ordinal']=n
