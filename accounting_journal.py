@@ -120,7 +120,8 @@ def detail(co:int,i:int,r:Request):
         assets=rows(c,'SELECT a.id,a.code FROM fixed_assets a JOIN journal_lines l ON l.id=a.acquisition_line_id WHERE a.company_id=? AND l.entry_id=? UNION SELECT a.id,a.code FROM fixed_asset_events e JOIN fixed_assets a ON a.id=e.asset_id AND a.company_id=e.company_id WHERE e.company_id=? AND e.entry_id=?',(co,i,co,i))
         adjustments=rows(c,'SELECT p.id,p.code FROM accounting_adjustment_plans p JOIN journal_lines l ON l.id=p.source_line_id WHERE p.company_id=? AND l.entry_id=? UNION SELECT p.id,p.code FROM accounting_adjustment_events e JOIN accounting_adjustment_plans p ON p.id=e.plan_id AND p.company_id=e.company_id WHERE e.company_id=? AND e.entry_id=?',(co,i,co,i))
         closing=c.execute('SELECT c.year_id,e.kind FROM accounting_year_closing_entries e JOIN accounting_year_closings c ON c.id=e.closing_id WHERE c.company_id=? AND e.entry_id=?',(co,i)).fetchone()
-        return {**dict(x),'closing':dict(closing) if closing else None,'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
+        receipt=c.execute('SELECT id,kind FROM treasury_receipts WHERE company_id=? AND entry_id=?',(co,i)).fetchone()
+        return {**dict(x),'receipt':dict(receipt) if receipt else None,'closing':dict(closing) if closing else None,'adjustments':adjustments,'assets':assets,'external_document_id':link[0] if link else None,'lines':lines,'debit_total':sum(l['debit'] for l in lines),'credit_total':sum(l['credit'] for l in lines),
                 'reversed':bool(c.execute('SELECT 1 FROM journal_entries WHERE company_id=? AND source_id=?',(co,i)).fetchone())}
 
 def replay(c,co,key,request):
@@ -203,6 +204,7 @@ def reverse(co:int,i:int,r:Request,d:dict):
         if c.execute('SELECT 1 FROM fixed_assets a JOIN journal_lines l ON l.id=a.acquisition_line_id WHERE a.company_id=? AND l.entry_id=? UNION SELECT 1 FROM fixed_asset_events WHERE company_id=? AND entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por inmovilizado; rectificación específica pendiente')
         if c.execute('SELECT 1 FROM accounting_adjustment_plans p JOIN journal_lines l ON l.id=p.source_line_id WHERE p.company_id=? AND l.entry_id=? UNION SELECT 1 FROM accounting_adjustment_events WHERE company_id=? AND entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por periodificaciones; rectificación específica pendiente')
         if c.execute('SELECT 1 FROM accounting_year_closing_entries WHERE entry_id=?',(i,)).fetchone():raise HTTPException(409,'Asiento de cierre o apertura protegido')
+        if c.execute('SELECT 1 FROM treasury_receipts WHERE company_id=? AND entry_id=? UNION SELECT 1 FROM treasury_portfolio p JOIN treasury_receipt_allocations a ON a.portfolio_id=p.id WHERE p.company_id=? AND p.entry_id=?',(co,i,co,i)).fetchone():raise HTTPException(409,'Asiento gestionado por cobros; usa rectificación específica')
         reason=value(d,'reason',200);day=parse_date(d.get('date')).isoformat()
         if day<x['entry_date']:raise HTTPException(422,'Fecha anterior al asiento original')
         p=open_period(c,co,day)
