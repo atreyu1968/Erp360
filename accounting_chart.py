@@ -290,5 +290,6 @@ def update(co:int,i:int,r:Request,d:dict):
         if 'code' in d and d['code']!=x['code']:raise HTTPException(422,'El código es inmutable')
         if active and x['parent_id'] is not None:parent(c,co,x['code'])
         if not active and c.execute('SELECT 1 FROM accounting_accounts WHERE company_id=? AND parent_id=? AND active=1',(co,i)).fetchone():raise HTTPException(409,'Desactiva primero las subcuentas activas')
+        if not active and c.execute('SELECT 1 FROM treasury_accounts WHERE company_id=? AND account_id=? AND active=1',(co,i)).fetchone():raise HTTPException(409,'Desactiva primero la ficha de tesorería asociada')
         c.execute('UPDATE accounting_accounts SET name=?,active=?,revision=revision+1 WHERE company_id=? AND id=?',(name,int(active),co,i))
         audit(c,u,co,'accounting.account.update',i);return {'id':i,'revision':rev+1}
