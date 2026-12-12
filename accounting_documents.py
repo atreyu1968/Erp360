@@ -26,9 +26,10 @@ def register_document_accounting(g):
           direction TEXT NOT NULL CHECK(direction IN ('venta','compra')),
           contact_id INTEGER NOT NULL REFERENCES contacts(id),issuer_nif TEXT NOT NULL,recipient_nif TEXT NOT NULL,
           series TEXT NOT NULL,number TEXT NOT NULL,issued TEXT NOT NULL,
+          preparation_id INTEGER REFERENCES invoice_preparations(id),purchase_order_id INTEGER REFERENCES purchase_orders(id),
           data TEXT NOT NULL,data_hash TEXT NOT NULL,request_key TEXT NOT NULL,request_data TEXT NOT NULL,
           created_by INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          UNIQUE(company_id,direction,issuer_nif,series,number),UNIQUE(company_id,request_key))""")
+          UNIQUE(company_id,direction,issuer_nif,series,number),UNIQUE(company_id,request_key),UNIQUE(company_id,preparation_id),UNIQUE(company_id,purchase_order_id))""")
         c.execute("""CREATE TABLE IF NOT EXISTS accounting_document_postings(
           company_id INTEGER NOT NULL REFERENCES companies(id),document_id INTEGER NOT NULL REFERENCES accounting_external_documents(id),
           entry_id INTEGER NOT NULL REFERENCES journal_entries(id),request_key TEXT NOT NULL,
@@ -48,7 +49,7 @@ def register_document_accounting(g):
                     BEGIN SELECT RAISE(ABORT,'Registro documental inmutable'); END""")
         c.execute('PRAGMA user_version=40')
     g['migrate']=migrate
-    for method,path,fn in [('GET','accounting/document-options',options),('PUT','accounting/contact-account/{i}',contact_link),
+    for method,path,fn in [('GET','accounting/document-options',options),('PUT','accounting/contact-account/{i}',contact_link),('POST','accounting/contact-account/{i}/generate',generate_contact),
       ('PUT','accounting/product-accounts/{i}',product_link),('GET','accounting/external-documents',listing),
       ('POST','accounting/external-documents',create),('POST','accounting/external-documents/preview',preview),
       ('GET','accounting/external-documents/{i}',detail),('POST','accounting/external-documents/{i}/post',post)]:
@@ -72,6 +73,22 @@ def contact_link(co:int,i:int,r:Request,d:dict):
         if c.execute('SELECT 1 FROM accounting_contact_links WHERE company_id=? AND account_id=? AND contact_id<>?',(co,a['id'],i)).fetchone():raise HTTPException(409,'Subcuenta asignada a otro contacto')
         c.execute('INSERT INTO accounting_contact_links VALUES(?,?,?) ON CONFLICT(company_id,contact_id) DO UPDATE SET account_id=excluded.account_id',(co,i,a['id']))
         audit(c,u,co,'accounting.contact.link',i);return {'ok':True}
+
+def generate_contact(co:int,i:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
+        t=one(c,'SELECT * FROM contacts WHERE company_id=? AND id=? AND active=1',(co,i))
+        old=c.execute('SELECT account_id FROM accounting_contact_links WHERE company_id=? AND contact_id=?',(co,i)).fetchone()
+        if old:return {'account_id':old[0],'replayed':True}
+        prefix='430' if t['kind']=='cliente' else '400'
+        p=one(c,'SELECT id FROM accounting_accounts WHERE company_id=? AND code=? AND active=1',(co,prefix))
+        used={x[0] for x in c.execute('SELECT code FROM accounting_accounts WHERE company_id=? AND code LIKE ?',(co,prefix+'%'))}
+        number=1
+        while prefix+str(number).zfill(5) in used:number+=1
+        if number>99999:raise HTTPException(409,'Numeración de subcuentas agotada')
+        a=c.execute("INSERT INTO accounting_accounts(company_id,code,name,parent_id,origin) VALUES(?,?,?,?,'custom')",(co,prefix+str(number).zfill(5),t['name'][:180],p['id'])).lastrowid
+        c.execute('INSERT INTO accounting_contact_links VALUES(?,?,?)',(co,i,a))
+        audit(c,u,co,'accounting.contact.generate',i);return {'account_id':a,'replayed':False}
 
 def product_link(co:int,i:int,r:Request,d:dict):
     with db() as c:
@@ -117,7 +134,7 @@ def prepare(c,co,d):
         contact_id=link[0] if link else None
     counter=account(c,co,contact_id,('430',) if direction=='venta' else ('400','410'))
     mapped=c.execute('SELECT contact_id FROM accounting_contact_links WHERE company_id=? AND account_id=?',(co,counter['id'])).fetchone()
-    if mapped and mapped[0]!=t['id']:raise HTTPException(409,'Subcuenta asignada a otro contacto')
+    if len(counter['code'])<=3 or not mapped or mapped[0]!=t['id']:raise HTTPException(409,'Asigna primero una subcuenta individual al contacto')
     tax=d.get('tax');retained=cents(d.get('withholding',0));surcharge=cents(d.get('surcharge',0))
     if tax!=company['region'] or (surcharge and (direction!='venta' or tax!='IVA')):raise HTTPException(422,'Régimen fiscal o recargo no admitido')
     raw=d.get('lines')
@@ -154,9 +171,31 @@ def prepare(c,co,d):
         'surcharge':surcharge,'total':payable,'journal':normalized,'external_confirmed':True,'fiscal_issuance':False,
         'warnings':['Cuotas transcritas de documento externo; revisar deducibilidad, devengo, tipo y autenticidad. No es validación fiscal.']}
 
+def origin(c,co,u,s,d):
+    prep=d.get('preparation_id');order=d.get('purchase_order_id')
+    if prep is None and order is None:return s
+    if prep is not None and order is not None:raise HTTPException(422,'Solo un origen comercial')
+    if prep is not None:
+        if s['direction']!='venta' or type(prep) is not int:raise HTTPException(422,'Origen de venta inválido')
+        permit(c,u,co,'facturacion')
+        x=one(c,"""SELECT p.*,d.contact_id,d.center_id FROM invoice_preparations p JOIN documents d ON d.id=p.source_id AND d.company_id=p.company_id
+              WHERE p.company_id=? AND p.id=?""",(co,prep))
+        snap=json.loads(x['snapshot']);t=snap['totals']
+        if x['contact_id']!=s['contact_id'] or x['center_id']!=s['journal']['center_id'] or snap.get('correction') or snap.get('status')!='borrador_no_fiscal' or snap.get('number') is not None or nif(snap['customer']['tax_id'])!=s['recipient_nif'] or nif(snap['issuer']['tax_id'])!=s['issuer_nif'] or snap['issuer']['region']!=s['tax'] or (t['base'],t['tax'],t.get('surcharge',0),t.get('withholding',0),t.get('payable',t['total']))!=(s['base'],s['tax_amount'],s['surcharge'],s['withholding'],s['total']):raise HTTPException(409,'La preparación no coincide con la factura externa')
+        s['commercial_origin']={'kind':'preparation','id':prep,'revision':x['revision'],'hash':digest(x['snapshot'])}
+    else:
+        if s['direction']!='compra' or type(order) is not int:raise HTTPException(422,'Origen de compra inválido')
+        permit(c,u,co,'compras')
+        x=one(c,"""SELECT o.*,w.center_id FROM purchase_orders o JOIN warehouses w ON w.id=o.warehouse_id AND w.company_id=o.company_id
+            WHERE o.company_id=? AND o.id=?""",(co,order))
+        ls=rows(c,'SELECT * FROM purchase_lines WHERE order_id=? ORDER BY id',(order,))
+        if x['status']!='recibido' or x['supplier_id']!=s['contact_id'] or x['center_id']!=s['journal']['center_id'] or not ls or any(l['received_qty']!=l['quantity'] for l in ls) or (sum(l['base'] for l in ls),sum(l['tax_amount'] for l in ls))!=(s['base'],s['tax_amount']) or s['withholding'] or s['surcharge']:raise HTTPException(409,'Solo pedido íntegramente recibido y coincidente')
+        s['commercial_origin']={'kind':'purchase_order','id':order,'hash':digest(canonical({'order':dict(x),'lines':ls}))}
+    return s
+
 def preview(co:int,r:Request,d:dict):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co,True);s=prepare(c,co,d)
+        c.execute('BEGIN');u=access(c,r,co,True);s=origin(c,co,u,prepare(c,co,d),d)
         return {'document':s,'preview_hash':digest(canonical(s))}
 
 def listing(co:int,r:Request):
@@ -173,11 +212,13 @@ def create(co:int,r:Request,d:dict):
         if old:
             if old['request_data']!=request:raise HTTPException(409,'Identificador reutilizado')
             return {'id':old['id'],'replayed':True}
-        s=prepare(c,co,d);raw=canonical(s);h=digest(raw)
+        s=origin(c,co,u,prepare(c,co,d),d);raw=canonical(s);h=digest(raw)
         if d.get('preview_hash')!=h:raise HTTPException(409,'Revisa de nuevo la propuesta')
         if c.execute('SELECT 1 FROM accounting_external_documents WHERE company_id=? AND direction=? AND issuer_nif=? AND series=? AND number=?',(co,s['direction'],s['issuer_nif'],s['series'],s['number'])).fetchone():raise HTTPException(409,'Documento ya registrado')
-        i=c.execute("""INSERT INTO accounting_external_documents(company_id,direction,contact_id,issuer_nif,recipient_nif,series,number,issued,data,data_hash,request_key,request_data,created_by)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",(co,*[s[k] for k in ('direction','contact_id','issuer_nif','recipient_nif','series','number','issued')],raw,h,key,request,u['id'])).lastrowid
+        prep=d.get('preparation_id');order=d.get('purchase_order_id')
+        if c.execute('SELECT 1 FROM accounting_external_documents WHERE company_id=? AND (preparation_id=? OR purchase_order_id=?)',(co,prep,order)).fetchone():raise HTTPException(409,'Origen comercial ya vinculado')
+        i=c.execute("""INSERT INTO accounting_external_documents(company_id,direction,contact_id,issuer_nif,recipient_nif,series,number,issued,preparation_id,purchase_order_id,data,data_hash,request_key,request_data,created_by)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(co,*[s[k] for k in ('direction','contact_id','issuer_nif','recipient_nif','series','number','issued')],prep,order,raw,h,key,request,u['id'])).lastrowid
         audit(c,u,co,'accounting.external.register',i);return {'id':i,'replayed':False}
 
 def read_doc(c,co,i):
@@ -200,6 +241,10 @@ def post(co:int,i:int,r:Request,d:dict):
             if old['request_key']!=key:raise HTTPException(409,'Documento ya contabilizado')
             return {'entry_id':old['entry_id'],'replayed':True}
         if c.execute('SELECT 1 FROM accounting_document_postings WHERE company_id=? AND request_key=?',(co,key)).fetchone():raise HTTPException(409,'Identificador reutilizado')
+        if s.get('commercial_origin'):
+            o=s['commercial_origin']
+            current=origin(c,co,u,dict(s),{'preparation_id':x['preparation_id'],'purchase_order_id':x['purchase_order_id']})
+            if current['commercial_origin']!=o:raise HTTPException(409,'Origen comercial modificado desde la revisión')
         j=normalize(c,co,s['journal'],s['journal']['year_id'])
         if j!=s['journal']:raise HTTPException(409,'Propuesta modificada')
         journal_key='external-document-'+str(i)
