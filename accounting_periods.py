@@ -162,6 +162,7 @@ def close_year(co:int,i:int,r:Request,d:dict):
         if y['status']!='abierto' or y['revision']!=rev:raise HTTPException(409,'Ejercicio cerrado o revisión desactualizada')
         ps=rows(c,'SELECT * FROM accounting_periods WHERE company_id=? AND year_id=? ORDER BY ordinal',(co,i))
         if [(p['ordinal'],p['start_date'],p['end_date']) for p in ps]!=calendar_periods(parse_date(y['start_date']),parse_date(y['end_date'])) or any(p['status']!='bloqueado' for p in ps):raise HTTPException(409,'Bloquea todos los periodos y verifica el calendario')
+        if c.execute("SELECT 1 FROM journal_entries WHERE company_id=? AND year_id=? AND status='contabilizado'",(co,i)).fetchone():raise HTTPException(409,'Usa cierre y apertura para ejercicios con asientos definitivos; desbloquea el último periodo')
         c.execute("UPDATE accounting_years SET status='cerrado',revision=revision+1 WHERE company_id=? AND id=?",(co,i))
         event(c,u,co,i,None,'cerrar',reason)
         return {'revision':rev+1,'status':'cerrado','statutory_close':False}
