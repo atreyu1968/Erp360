@@ -36,7 +36,7 @@ def calculate(c,co,year_id,start,end,center_id,as_of,level,include_zero):
     checks=rows(c,f"""SELECT j.id,COUNT(l.id) n,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit,
         SUM(CASE WHEN l.id IS NOT NULL AND (a.id IS NULL OR a.company_id<>j.company_id OR a.code<>l.account_code) THEN 1 ELSE 0 END) invalid_accounts
         FROM journal_entries j LEFT JOIN journal_lines l ON l.entry_id=j.id LEFT JOIN accounting_accounts a ON a.id=l.account_id
-        WHERE {where} GROUP BY j.id HAVING n<2 OR debit<>credit OR invalid_accounts>0""",args)
+        WHERE {where} GROUP BY j.id HAVING COUNT(l.id)<2 OR COALESCE(SUM(l.debit),0)<>COALESCE(SUM(l.credit),0) OR SUM(CASE WHEN l.id IS NOT NULL AND (a.id IS NULL OR a.company_id<>j.company_id OR a.code<>l.account_code) THEN 1 ELSE 0 END)>0""",args)
     accounts=rows(c,f"""SELECT a.id,a.code,a.name,a.parent_id,a.active,{AMOUNTS}
         FROM journal_entries j JOIN journal_lines l ON l.entry_id=j.id
         JOIN accounting_accounts a ON a.id=l.account_id AND a.company_id=j.company_id
