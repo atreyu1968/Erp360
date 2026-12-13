@@ -1,0 +1,41 @@
+"""Executive CRM dashboard: distinct periods, exact KPI math and authorization."""
+from datetime import date,timedelta
+import test_v03 as base
+
+class CommercialDashboard(base.V03):
+ def test_dashboard_scope_and_indicators(self):
+  q=self.req;a=self.a;pa=self.pa;today=date.today();day=today.isoformat()
+  owner=q(a,'GET',pa+'/users')[0]['id']
+  center=q(a,'POST',pa+'/centers',dict(code='CRM',name='Centro comercial'))['id']
+  tid=q(a,'POST',pa+'/crm/teams',dict(code='DASH',name='Equipo',center_id=center,leader_id=owner,members=[owner],active=True,reason='Alta'))['id']
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente dirección'))['id']
+  ep=pa+'/crm/opportunities'
+  d=dict(title='Vencida',amount_cents=10000,probability_bp=5000,expected_close=(today-timedelta(days=1)).isoformat(),stage='deteccion',reason='Alta',prospect_id=None,contact_id=cid)
+  o=q(a,'POST',ep,d)['id']
+  q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=tid,owner_id=owner,revision=0,reason='Asignación'))
+  for stage,bp in [('ganada',10000),('perdida',0)]:
+   oid=q(a,'POST',ep,{**d,'title':stage})['id']
+   edit={k:v for k,v in d.items() if k not in ('prospect_id','contact_id')}
+   q(a,'PUT',ep+'/'+str(oid),{**edit,'title':stage,'revision':1,'stage':stage,'probability_bp':bp,'reason':'Cierre'})
+  root=pa+'/crm/dashboard'
+  r=q(a,'GET',root+'?group_by=center')
+  self.assertEqual(r['totals']['open_count'],1)
+  self.assertEqual(r['totals']['weighted_cents'],5000)
+  self.assertEqual(r['totals']['overdue_count'],1)
+  self.assertEqual(r['totals']['win_rate_bp'],5000)
+  self.assertEqual(r['priorities'][0]['id'],o)
+  self.assertEqual(next(x for x in r['groups'] if x['id']==center)['open_cents'],10000)
+  self.assertEqual(next(x for x in r['groups'] if x['id'] is None)['closed_count'],2)
+  past=(today-timedelta(days=1)).isoformat()
+  r=q(a,'GET',root+'?start='+past+'&end='+past)
+  self.assertEqual(r['totals']['closed_count'],0)
+  self.assertIsNone(r['totals']['win_rate_bp'])
+  self.assertEqual(r['totals']['open_count'],1)
+  q(a,'GET',root+'?group_by=invalid',status=422)
+  q(self.b,'GET',root,status=403)
+  uid=q(a,'POST',pa+'/users',dict(email='dash-seller@example.org',password=base.PW,role='ventas'))['id']
+  per={k:'none' for k in base.erp.MODULES};per['crm']='write';per['clientes']='read'
+  q(a,'PUT',pa+'/users/'+str(uid),dict(role='ventas',permissions=per))
+  q(self.v,'POST','/api/login',dict(email='dash-seller@example.org',password=base.PW))
+  q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
+  q(self.v,'GET',root,status=403)
