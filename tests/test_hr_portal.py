@@ -47,15 +47,26 @@ class Portal(base.V03):
   q(v,'POST',root+'/login',{'username':'worker-one','password':base.PW},401)
   q(v2,'POST',root+'/logout',{});q(v2,'GET',root+'/me',status=401)
  def test_migration_preserves_supervisor_records(self):
-  # Recreate an original schema-65 attendance table, then verify migration.
+  # Recreate an original schema-65 attendance table with a real synthetic event.
+  q=self.req;a=self.a;pa=self.pa;ep=pa+'/hr'
+  z=q(a,'POST',pa+'/centers',{'code':'HR','name':'Central'})['id']
+  dep=q(a,'POST',ep+'/departments',{'code':'ADM','name':'Administración'})['id']
+  pos=q(a,'POST',ep+'/positions',{'code':'AUX','name':'Auxiliar','department_id':dep})['id']
+  w=q(a,'POST',ep+'/workers',{'code':'T1','given_name':'Persona','surnames':'Ficticia','center_id':z,'position_id':pos,'reason':'Inicial'})['id']
+  p=ep+'/workers/'+str(w)+'/attendance'
+  original=q(a,'POST',p,{'kind':'in','ordinal':0,'request_key':'migration-test-0001'})['event']
   with base.erp.db() as c:
+   saved=[tuple(x) for x in c.execute('SELECT * FROM hr_attendance_events')]
    sql=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='hr_attendance_events'").fetchone()[0]
    triggers=[x[0] for x in c.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='hr_attendance_events'")]
    c.execute('DROP TABLE hr_attendance_events')
    c.execute(sql.replace("CHECK(source IN ('supervisor','worker'))","CHECK(source='supervisor')"))
+   c.executemany('INSERT INTO hr_attendance_events VALUES(?,?,?,?,?,?,?,?,?,?)',saved)
    for t in triggers:c.execute(t)
    c.execute('PRAGMA user_version=65')
   base.erp.init();base.erp.init()
   with base.erp.db() as c:
    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],66)
    self.assertIn("CHECK(source IN ('supervisor','worker'))",c.execute("SELECT sql FROM sqlite_master WHERE name='hr_attendance_events'").fetchone()[0])
+
+  self.assertEqual(q(a,'GET',p)['items'][0],original)
