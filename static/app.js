@@ -113,8 +113,8 @@ else if(active==='Recursos humanos'){
 else if(active==='Nóminas'){
  const base=p(),allow=access('nominas',true);
  html=hero('Nóminas',c.name+' · Preparación mensual de nóminas','')+
- '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button></div><div id="payrolllist"></div>';
- post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow)};
+ '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button><button class="mini" id="payrollcatalog">Conceptos retributivos</button></div><div id="payrolllist"></div>';
+ post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow);$('payrollcatalog').onclick=()=>payrollCatalog(base,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1713,7 +1713,61 @@ async function payrollDetail(base,allow,i){
  try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;const x=d.inputs,w=x.worker,h=x.contract;
  modal('Borrador '+i,'<p class="notice">Sin cálculo salarial · '+(d.stale?'Cierre de origen desactualizado':'Cierre de origen vigente')+'</p>'+
  table(['Dato','Valor'],[['Mes',esc(x.month)],['Trabajador',esc(w.code+' · '+w.given_name+' '+w.surnames)],['Contrato',esc(h.code)],['Revisión de cierre',x.period_revision],['Minutos previstos',w.planned_minutes],['Segundos efectivos',w.worked_seconds_closed],['Vacaciones (días naturales)',w.vacation_days],['Permisos (días naturales)',w.permission_days],['Ausencias (días naturales)',w.absence_days],['Huella',esc(d.digest)]])+
- (allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
- $('save').classList.add('hidden');if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
+ $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const payrollKinds={salary:'Salarial',non_salary:'Extrasalarial',deduction:'Deducción'};
+const payrollEuro=n=>(n/100).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+function payrollCents(raw){
+ const m=/^(0|[1-9][0-9]{0,6})(?:[,.]([0-9]{1,2}))?$/.exec(raw.trim());
+ if(!m)throw Error('Importe inválido. Introduce euros sin separador de miles y hasta dos decimales.');
+ const n=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(n<1||n>100000000)throw Error('Importe fuera de rango');return n;
+}
+async function payrollCatalog(base,allow,month=''){
+ if(!month)month=hrMonth()[0].slice(0,7);
+ const g=++modalGeneration,path=base+'/payroll/concepts/catalog';
+ try{const d=await api(path+'?month='+encodeURIComponent(month));if(base!==p()||g!==modalGeneration)return;
+ modal('Conceptos retributivos','<p class="notice">Catálogo interno. La clasificación no determina cotización ni tributación. Cada cambio crea una nueva versión desde el primer día de un mes.</p>'+field('month','Mes de consulta','month')+'<button type="button" class="mini" id="pcfilter">Consultar</button>'+
+ (allow?'<button type="button" class="primary" id="pcnew">Nueva definición</button>':'')+
+ table(['Código','Denominación','Clase','Vigencia','Estado'],d.items.map(x=>[esc(x.code),esc(x.label),esc(payrollKinds[x.kind]),esc(x.effective),x.active?'Activo':'Inactivo'])),null);
+ $('save').classList.add('hidden');prefill({month});
+ $('pcfilter').onclick=()=>{if($('form').reportValidity())payrollCatalog(base,allow,$('f_month').value)};
+ if($('pcnew'))$('pcnew').onclick=()=>{modal('Nueva versión de concepto',field('code','Código','text',true,'maxlength="32" pattern="[A-Z0-9_-]+"')+field('label','Denominación','text',true,'maxlength="100"')+select('kind','Clase',Object.entries(payrollKinds))+field('effective','Vigencia (primer día del mes)','date')+select('active','Estado',[['1','Activo'],['0','Inactivo']]),v=>api(path,'POST',{code:v.code,label:v.label,kind:v.kind,effective:v.effective,active:v.active==='1'}));prefill({effective:month+'-01',active:'1'})};
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollInputs(base,allow,i,revision=null){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/inputs';
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const list=d.items.map(x=>({...x})),editable=allow&&d.editable;
+ const available=d.catalog.filter(x=>x.active),activeIds=new Set(available.map(x=>x.id));
+ const total=k=>list.filter(x=>x.kind===k).reduce((a,x)=>a+x.amount_cents,0);
+ modal('Conceptos e importes · '+d.month,'<p class="notice">Entradas manuales en euros. Totales por clase, no nómina calculada. Los importes no se derivan de las horas. '+(d.editable?'':'Borrador no editable.')+'</p>'+
+ table(['Código','Concepto','Importe','Vigencia','Acción'],list.map(x=>[esc(x.code),esc(x.label),payrollEuro(x.amount_cents),activeIds.has(x.id)?'Vigente':'Requiere revisión',editable?'<button type="button" class="mini" data-pcremove="'+x.id+'">Quitar</button>':'—']))+
+ table(['Clase','Subtotal orientativo'],Object.keys(payrollKinds).map(k=>[esc(payrollKinds[k]),payrollEuro(total(k))]))+
+ (editable?select('concept','Concepto vigente',available.map(x=>[x.id,x.code+' · '+x.label]))+field('amount','Importe en euros','text',false,'inputmode="decimal" maxlength="10"')+'<button type="button" class="mini" id="pcadd">Añadir / sustituir importe</button><button type="button" class="primary" id="pcsave">Guardar revisión</button>':'')+
+ (revision===null?'':'<button type="button" class="mini" id="pcLatest">Volver a la última revisión</button>')+'<h3>Historial de revisiones</h3>'+table(['Revisión','Fecha','Responsable','Huella','Acción'],d.history.map(x=>[x.revision,esc(x.created),x.actor,esc(x.digest),'<button type="button" class="mini" data-pcrev="'+x.revision+'">Consultar</button>'])),null);
+ $('save').classList.add('hidden');
+ if($('pcLatest'))$('pcLatest').onclick=()=>payrollInputs(base,allow,i);
+ $('fields').querySelectorAll('[data-pcrev]').forEach(b=>b.onclick=()=>payrollInputs(base,allow,i,Number(b.dataset.pcrev)));
+ if(!editable)return;
+ $('pcadd').disabled=!available.length;$('pcadd').onclick=()=>{try{const x=available.find(v=>v.id===Number($('f_concept').value)),amount_cents=payrollCents($('f_amount').value);if(!x)return;const next=list.filter(v=>v.code!==x.code);next.push({...x,amount_cents});render(next)}catch(e){toast(e.message)}};
+ $('fields').querySelectorAll('[data-pcremove]').forEach(b=>b.onclick=()=>render(list.filter(x=>x.id!==Number(b.dataset.pcremove))));
+ $('pcsave').onclick=async()=>{const b=$('pcsave');b.disabled=true;try{await api(path,'PUT',{revision:d.revision,items:list.map(x=>({concept_id:x.id,amount_cents:x.amount_cents}))});if(base===p()&&g===modalGeneration)payrollInputs(base,allow,i)}catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}};
+ function render(next){
+  // Keep the original revision for all local edits; no silent refresh of optimistic revision.
+  const body=$('fields');const tables=body.querySelectorAll('table');
+  list.splice(0,list.length,...next);
+  // Reopen from server only on explicit save; local edits are represented by rebuilding the same dialog.
+  drawLocal();
+ }
+ function drawLocal(){
+  const rows=list.map(x=>[esc(x.code),esc(x.label),payrollEuro(x.amount_cents),activeIds.has(x.id)?'Vigente':'Requiere revisión','<button type="button" class="mini" data-pcremove="'+x.id+'">Quitar</button>']);
+  const tables=$('fields').querySelectorAll('table');
+  tables[0].outerHTML=table(['Código','Concepto','Importe','Vigencia','Acción'],rows);
+  $('fields').querySelectorAll('table')[1].outerHTML=table(['Clase','Subtotal orientativo'],Object.keys(payrollKinds).map(k=>[esc(payrollKinds[k]),payrollEuro(total(k))]));
+  $('fields').querySelectorAll('[data-pcremove]').forEach(b=>b.onclick=()=>render(list.filter(x=>x.id!==Number(b.dataset.pcremove))));
+ }
  }catch(e){if(base===p())toast(e.message)}
 }

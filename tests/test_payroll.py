@@ -24,7 +24,30 @@ class Payroll(base.V03):
   i=next(r.json()['id'] for r in rs if r.status_code==200)
   detail=q(a,'GET',path+'/'+str(i));self.assertIsNone(detail['inputs']['calculation']);self.assertFalse(detail['stale'])
   q(b,'GET',pb+'/payroll/'+str(i),status=404)
+  cat=path+'/concepts/catalog';inputs=path+'/'+str(i)+'/inputs'
+  concept={'code':'BASE','label':'Salario base ficticio','kind':'salary','effective':'2025-01-01','active':True}
+  cid=q(a,'POST',cat,concept)['id']
+  q(a,'POST',cat,{**concept,'effective':'2025-01-15'},422)
+  q(a,'POST',cat,concept,409)
+  future=q(a,'POST',cat,{**concept,'effective':'2025-04-01','label':'Nueva versión'})['id']
+  ded=q(a,'POST',cat,{**concept,'code':'ANT','label':'Anticipo ficticio','kind':'deduction'})['id']
+  foreign=q(b,'POST',pb+'/payroll/concepts/catalog',concept)['id']
+  self.assertEqual(q(a,'GET',cat+'?month=2025-03')['items'][1]['id'],cid)
+  q(a,'PUT',inputs,{'revision':0,'items':[{'concept_id':future,'amount_cents':100}]},409)
+  q(a,'PUT',inputs,{'revision':0,'items':[{'concept_id':foreign,'amount_cents':100}]},409)
+  q(a,'PUT',inputs,{'revision':0,'items':[{'concept_id':cid,'amount_cents':True}]},422)
+  q(a,'PUT',inputs,{'revision':0,'items':[{'concept_id':cid,'amount_cents':100.5}]},422)
+  lines=[{'concept_id':cid,'amount_cents':150025},{'concept_id':ded,'amount_cents':10000}]
+  result=q(a,'PUT',inputs,{'revision':0,'items':lines})
+  self.assertEqual(result['totals_cents'],{'salary':150025,'non_salary':0,'deduction':10000})
+  q(a,'PUT',inputs,{'revision':0,'items':lines},409)
+  q(a,'PUT',inputs,{'revision':1,'items':[lines[0],lines[0]]},422)
+  q(a,'PUT',inputs,{'revision':1,'items':[lines[0]]})
+  self.assertEqual(len(q(a,'GET',inputs)['history']),2)
+  q(b,'GET',inputs,status=403)
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
+  q(a,'PUT',inputs,{'revision':2,'items':[]},409)
+  self.assertFalse(q(a,'GET',inputs)['editable'])
   self.assertTrue(q(a,'GET',path+'/'+str(i))['stale'])
   self.assertEqual(q(a,'GET',path+'/'+str(i))['digest'],detail['digest'])
   uid=q(a,'POST',pa+'/users',{'email':'payroll-reader@example.org','password':base.PW,'role':'consulta'})['id']
