@@ -1244,11 +1244,11 @@ function hrWorkerEdit(base,o,x,h,allow){
  select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
  select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
- (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
+ (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button><button type="button" class="mini" id="hrattendance">Registro de jornada</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
  allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
- if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow);$('hrscheduleworker').onclick=()=>hrSchedules(base,x,o.centers,allow)}
+ if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow);$('hrscheduleworker').onclick=()=>hrSchedules(base,x,o.centers,allow);$('hrattendance').onclick=()=>hrAttendance(base,x,allow)}
  if(x&&$('hrprivate'))$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));
 }
 
@@ -1464,4 +1464,43 @@ function hrCalendarEdit(base,z,x){
  modal(x?'Editar fecha especial':'Nueva fecha especial',field('day','Fecha','date')+field('label','Descripción','text',true,'maxlength="100"')+select('closed','Estado',[['yes','Centro cerrado'],['no','Centro abierto']]),
  f=>api(base+'/hr/calendar-days','PUT',{center_id:z,day:x?x.day:f.day,label:f.label,closed:f.closed==='yes',revision:x?x.revision:-1}));
  if(x){prefill({day:x.day,label:x.label,closed:x.closed?'yes':'no'});$('f_day').disabled=true}
+}
+
+const hrAttendanceLabels={in:'Entrada',out:'Salida',pause:'Inicio de pausa',resume:'Fin de pausa'};
+async function hrAttendance(base,w,allow,offset=0){
+ const token=++modalGeneration,path=base+'/hr/workers/'+w.id+'/attendance';
+ try{
+ const d=await api(path+'?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
+ const labels={out:'Fuera de jornada',in:'En jornada',resume:'En jornada',pause:'En pausa'};
+ modal('Registro de jornada · '+w.code,'<p class="notice">Laboratorio: fichajes por responsable de RRHH, con hora del servidor. No acredita cumplimiento laboral.</p>'+
+ '<h3>'+labels[d.state.kind]+'</h3>'+
+ '<div class="actionbar">'+(allow?d.state.next.filter(k=>k!=='in'||w.active).map(k=>'<button type="button" class="primary" data-punch="'+k+'">'+hrAttendanceLabels[k]+'</button>').join(''):'')+
+ '<button type="button" class="mini" id="hrattreport">Resumen de jornada</button></div>'+
+ table(['N.º','Evento','Fecha y hora UTC','Origen','Usuario'],d.items.map(e=>[e.ordinal,esc(hrAttendanceLabels[e.kind]),esc(e.occurred),'Responsable',e.actor]))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrattprev">Anterior</button><button type="button" class="mini" id="hrattnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');
+ $('hrattprev').disabled=offset===0;$('hrattnext').disabled=offset+50>=d.total;
+ $('hrattprev').onclick=()=>hrAttendance(base,w,allow,Math.max(0,offset-50));$('hrattnext').onclick=()=>hrAttendance(base,w,allow,offset+50);
+ $('hrattreport').onclick=()=>hrAttendanceReport(base,w);
+ $('fields').querySelectorAll('[data-punch]').forEach(b=>b.onclick=()=>{
+ const k=b.dataset.punch,key=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+ modal('Confirmar fichaje','<p>Registrar '+esc(hrAttendanceLabels[k])+' de '+esc(w.code)+' con la hora actual del servidor. El evento no se podrá editar.</p>',
+ ()=>api(path,'POST',{kind:k,ordinal:d.state.ordinal,request_key:key}));
+ });
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrAttendanceReport(base,w,start='',end='',zone='Atlantic/Canary'){
+ if(!start||!end)[start,end]=hrMonth();
+ const token=++modalGeneration;
+ try{
+ const d=await api(base+'/hr/workers/'+w.id+'/attendance-summary?'+new URLSearchParams({start,end,zone}));
+ if(base!==p()||token!==modalGeneration)return;
+ const hours=n=>(n/3600).toLocaleString('es-ES',{maximumFractionDigits:2});
+ modal('Resumen de jornada · '+w.code,'<p class="notice">Comparación orientativa: solo intervalos de trabajo cerrados. No calcula horas extraordinarias ni retribuciones.</p>'+
+ field('start','Desde','date')+field('end','Hasta','date')+select('zone','Zona horaria',[['Atlantic/Canary','Canarias'],['Europe/Madrid','Península'],['UTC','UTC']])+
+ '<button type="button" class="mini" id="hrattrefresh">Actualizar</button>'+
+ table(['Previstas','Registradas (intervalos cerrados)','Diferencia'],[[hours(d.planned_minutes*60)+' h',hours(d.worked_seconds_closed)+' h',hours(d.difference_seconds)+' h']])+
+ (d.incomplete_at_cutoff?'<p class="notice">Existe una sesión no finalizada al cierre del período. No interpretar la diferencia como saldo definitivo.</p>':''),null);
+ $('save').classList.add('hidden');prefill({start,end,zone});$('hrattrefresh').onclick=()=>{if($('form').reportValidity())hrAttendanceReport(base,w,$('f_start').value,$('f_end').value,$('f_zone').value)};
+ }catch(e){if(base===p())toast(e.message)}
 }
