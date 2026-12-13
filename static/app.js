@@ -3273,10 +3273,10 @@ async function crmCampaignDetail(base,i,filters={},offset=0){
  modal(v.code+' · '+v.name,'<p class="notice">'+esc(crmCampaignStates[v.state])+' · Revisión '+v.revision+' · No se realizan envíos automáticos.</p>'+
  table(['Campo','Valor'],[['Objetivo',esc(v.objective)],['Canal',esc(crmCampaignChannels[v.channel])],['Inicio',esc(v.start_date)],['Fin',esc(v.end_date)],['Presupuesto previsto',eur(v.budget_cents)],['Centro',v.center_id??'General'],['Responsable',v.owner_id??'Sin asignar']])+
  (crmTeamAdmin()&&crmCampaignTransitions[v.state]?'<button type="button" class="mini" id="campaignedit">Editar campaña</button>':'')+
- '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button> <button type="button" class="mini" id="campaignactions">Acciones y respuestas</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
+ '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button> <button type="button" class="mini" id="campaignactions">Acciones y respuestas</button> <button type="button" class="mini" id="campaigncosts">Control económico</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
  '<button type="button" class="mini" id="campaignback">Volver a campañas</button>',null);
  $('save').classList.add('hidden');if($('campaignedit'))$('campaignedit').onclick=()=>crmCampaignForm(base,v);
- $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);$('campaignactions').onclick=()=>crmCampaignActions(base,v);
+ $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);$('campaignactions').onclick=()=>crmCampaignActions(base,v);$('campaigncosts').onclick=()=>crmCampaignCosts(base,v);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 async function crmCampaignForm(base,v=null){
@@ -3452,4 +3452,41 @@ function crmCampaignActionForm(base,camp,v){
  });
  prefill({date:crmLocalDay()});
  const sync=()=>{const k=$('f_direction').value;$('f_outcome').replaceChildren(...outcomes[k].map(o=>new Option(crmActionOutcomes[o],o)));$('actionreview').hidden=k!=='saliente';$('actionattest').checked=false};$('f_direction').onchange=sync;sync();
+}
+
+const crmCostCategories={publicidad:'Publicidad',personal:'Personal',material:'Material promocional',desplazamientos:'Desplazamientos',servicios:'Servicios externos',otros:'Otros'};
+function crmCostKey(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
+async function crmCampaignCosts(base,camp,offset=0,category='all'){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/'+camp.id+'/costs?'+new URLSearchParams({offset,...(category==='all'?{}:{category})}));if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals,ratio=t.consumed_bp===null?'Sin presupuesto':(t.consumed_bp/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %';
+ modal('Control económico · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+[['Presupuesto previsto',eur(t.budget_cents)],['Coste neto declarado',eur(t.net_cents)],[t.over_budget?'Exceso presupuestario':'Saldo disponible',eur(Math.abs(t.remaining_cents))],['Presupuesto consumido',ratio],['Costes brutos',eur(t.gross_cents)],['Rectificaciones',eur(t.reversed_cents)]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ (t.over_budget?'<p class="notice">El coste neto supera el presupuesto previsto.</p>':'')+
+ '<h3>Distribución por categoría</h3>'+table(['Categoría','Coste neto'],Object.entries(t.categories).map(([k,v])=>[esc(crmCostCategories[k]),eur(v)]))+
+ '<div class="actionbar">'+select('costcategory','Categoría',[['all','Todas'],...Object.entries(crmCostCategories)])+'<button type="button" class="mini" id="costfilter">Filtrar</button>'+(crmTeamAdmin()?'<button type="button" class="mini" id="costnew">Registrar coste</button>':'')+'</div>'+
+ table(['Fecha','Categoría','Concepto','Referencia','Importe','Estado','Acción'],d.items.map(v=>[esc(v.cost_date),esc(crmCostCategories[v.category]),esc(v.description),esc(v.reference||'—'),eur(v.amount_cents),v.reversal_of?'Rectificación de #'+v.reversal_of:v.reversed?'Rectificado':'Vigente',crmTeamAdmin()&&!v.reversal_of&&!v.reversed?'<button type="button" class="mini" data-cost-reverse="'+v.id+'">Rectificar</button>':'—']))+
+ '<div class="actionbar"><button type="button" class="mini" id="costprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="costnext">Siguiente</button><button type="button" class="mini" id="costback">Campaña</button></div>',null);
+ $('save').classList.add('hidden');prefill({costcategory:category});$('costfilter').onclick=()=>crmCampaignCosts(base,camp,0,$('f_costcategory').value);
+ if($('costnew'))$('costnew').onclick=()=>crmCampaignCostForm(base,camp);
+ $('costback').onclick=()=>crmCampaignDetail(base,camp.id);$('costprev').disabled=offset===0;$('costnext').disabled=offset+d.page_size>=d.count;
+ $('costprev').onclick=()=>crmCampaignCosts(base,camp,Math.max(0,offset-d.page_size),category);$('costnext').onclick=()=>crmCampaignCosts(base,camp,offset+d.page_size,category);
+ $('fields').querySelectorAll('[data-cost-reverse]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.costReverse));if(v)crmCampaignCostReverse(base,camp,v)});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmCampaignCostForm(base,camp){
+ if(!crmTeamAdmin()||base!==p())return;
+ const key=crmCostKey();
+ modal('Registrar coste de campaña','<p class="notice">Importe interno declarado en euros. No genera asiento contable ni registra un pago.</p>'+
+ field('date','Fecha del coste','date',true)+select('category','Categoría',Object.entries(crmCostCategories))+field('description','Concepto','text',true,'maxlength="500"')+field('reference','Referencia justificativa (opcional)','text',false,'maxlength="150"')+field('amount','Importe (€)','number',true,'min="0.01" max="10000000000" step="0.01"'),f=>{
+ const raw=String(f.amount);if(!/^\d+(?:\.\d{1,2})?$/.test(raw))throw Error('Indica un importe con hasta dos decimales');
+ const [whole,dec='']=raw.split('.');const amount_cents=Number(whole)*100+Number(dec.padEnd(2,'0'));
+ return api(base+'/crm/campaigns/'+camp.id+'/costs','POST',{campaign_revision:camp.revision,request_key:key,date:f.date,category:f.category,description:f.description,reference:f.reference||'',amount_cents});
+ });
+ prefill({date:crmLocalDay()});
+}
+function crmCampaignCostReverse(base,camp,v){
+ if(!crmTeamAdmin()||base!==p())return;const key=crmCostKey();
+ modal('Rectificar coste','<p class="notice">Se conserva el registro original y se crea una contrapartida por '+esc(eur(v.amount_cents))+'. No se modifica la contabilidad. Para corregir un importe, registra después el coste correcto.</p>'+
+ field('date','Fecha de rectificación','date',true)+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/costs/'+v.id+'/reverse','POST',{campaign_revision:camp.revision,request_key:key,date:f.date,reason:f.reason}));
+ prefill({date:crmLocalDay()});
 }
