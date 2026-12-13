@@ -281,6 +281,12 @@ def inspect(path):
           WHERE u.platform<>0 OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a.actor_id) OR EXISTS(SELECT 1 FROM sessions s WHERE s.user_id=a.actor_id)""")]
         results['hr_portal_punch_scope']=[dict(x) for x in c.execute("""SELECT e.id FROM hr_attendance_events e
           WHERE e.source='worker' AND NOT EXISTS(SELECT 1 FROM hr_portal_accounts a WHERE a.company_id=e.company_id AND a.worker_id=e.worker_id AND a.actor_id=e.actor)""")]
+        results['hr_correction_scope']=[dict(x) for x in c.execute("""SELECT r.id FROM hr_correction_requests r
+          LEFT JOIN hr_attendance_events e ON e.id=r.event_id AND e.company_id=r.company_id AND e.worker_id=r.worker_id
+          LEFT JOIN hr_portal_accounts a ON a.company_id=r.company_id AND a.worker_id=r.worker_id AND a.actor_id=r.created_by
+          WHERE e.id IS NULL OR a.actor_id IS NULL
+          OR (r.state='pending' AND (r.revision<>0 OR r.reviewed_by IS NOT NULL OR r.reviewed_at IS NOT NULL))
+          OR (r.state<>'pending' AND (r.revision<>1 OR r.reviewed_by IS NULL OR r.reviewed_at IS NULL))""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
