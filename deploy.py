@@ -208,6 +208,12 @@ def verify(release,db):
     subprocess.run([str(py(release)),'-c','import app; app.init()'],cwd=release,env=env_for(db),check=True)
     subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(db)],cwd=release,check=True)
 
+def runtime_audit(release):
+    # No database access. Use the actual versioned interpreter, not host Python.
+    return subprocess.run([str(py(release)),'-I',str(release/'runtime_inventory.py'),
+        '--requirements',str(release/'requirements.txt')],cwd=release,
+        capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=180)
+
 def install(root):
     if sys.version_info<(3,11):raise RuntimeError('Se requiere Python 3.11 o posterior')
     source=SOURCE
@@ -228,6 +234,9 @@ def install(root):
         pip_args=['--no-index','--find-links',str(Path(wheelhouse).resolve()),'--only-binary=:all:'] if wheelhouse else []
         if wheelhouse and not Path(wheelhouse).is_dir():raise RuntimeError('No se encuentra el repositorio local de dependencias')
         subprocess.run([str(py(release)),'-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(release/'requirements.txt')],check=True)
+        audit=runtime_audit(release)
+        if audit.returncode!=0:raise RuntimeError('Entorno de dependencias inválido: '+audit.stdout[-4000:]+audit.stderr[-1000:])
+        write_json(release/'INSTALLED-COMPONENTS.json',json.loads(audit.stdout))
         copy=backup(root)
         with tempfile.TemporaryDirectory(prefix='erp360-check-') as tmp:
             check=Path(tmp)/'test.sqlite3'
@@ -311,7 +320,7 @@ def start(root,host,port,secure,managed=False,unattended=False,cert=None,key=Non
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due','stop-unattended'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due','stop-unattended','runtime-audit'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
@@ -357,6 +366,12 @@ def main():
             elif args.action=='restore':restore(root,args.source,args.confirm_restore)
             elif args.action=='backup-policy':
                 active(root);configure_policy(root,args.interval_hours,args.keep)
+            elif args.action=='runtime-audit':
+                release,_=active(root)
+                result=runtime_audit(release)
+                print(result.stdout,flush=True)
+                if result.stderr:print(result.stderr,file=sys.stderr)
+                return 0 if result.returncode==0 else 1
             elif args.action=='backup-due':
                 release,m=active(root)
                 if backup_due(root,release,m,policy(root)) is None:print('No corresponde realizar una copia automática.',flush=True)
