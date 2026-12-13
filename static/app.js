@@ -3273,10 +3273,10 @@ async function crmCampaignDetail(base,i,filters={},offset=0){
  modal(v.code+' · '+v.name,'<p class="notice">'+esc(crmCampaignStates[v.state])+' · Revisión '+v.revision+' · No se realizan envíos automáticos.</p>'+
  table(['Campo','Valor'],[['Objetivo',esc(v.objective)],['Canal',esc(crmCampaignChannels[v.channel])],['Inicio',esc(v.start_date)],['Fin',esc(v.end_date)],['Presupuesto previsto',eur(v.budget_cents)],['Centro',v.center_id??'General'],['Responsable',v.owner_id??'Sin asignar']])+
  (crmTeamAdmin()&&crmCampaignTransitions[v.state]?'<button type="button" class="mini" id="campaignedit">Editar campaña</button>':'')+
- '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
+ '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button> <button type="button" class="mini" id="campaignactions">Acciones y respuestas</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
  '<button type="button" class="mini" id="campaignback">Volver a campañas</button>',null);
  $('save').classList.add('hidden');if($('campaignedit'))$('campaignedit').onclick=()=>crmCampaignForm(base,v);
- $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);
+ $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);$('campaignactions').onclick=()=>crmCampaignActions(base,v);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 async function crmCampaignForm(base,v=null){
@@ -3390,12 +3390,13 @@ async function crmRecipientList(base,camp,offset=0){
  const d=await api(base+'/crm/campaigns/'+camp.id+'/recipients?offset='+offset);if(base!==p()||g!==modalGeneration)return;
  modal('Destinatarios · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(crmRecipientLabels[k])+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  (crmTeamAdmin()&&['borrador','planificada'].includes(camp.state)&&['email','telefono','mixta'].includes(camp.channel)?'<button type="button" class="mini" id="recipientimport">Preparar desde segmento</button>':'')+
- table(['Nombre','Canal','Destino registrado','Estado actual','Acción'],d.items.map(v=>[esc(v.name),v.channel==='email'?'Correo':'Teléfono',esc(v.destination),esc(crmRecipientLabels[v.effective_state]),crmTeamAdmin()&&v.effective_state!=='excluded'?'<button type="button" class="mini" data-recipient-exclude="'+v.id+'">Excluir</button>':'—']))+
+ table(['Nombre','Canal','Destino registrado','Estado actual','Acción'],d.items.map(v=>[esc(v.name),v.channel==='email'?'Correo':'Teléfono',esc(v.destination),esc(crmRecipientLabels[v.effective_state]),(crmTeamAdmin()&&v.effective_state!=='excluded'?'<button type="button" class="mini" data-recipient-exclude="'+v.id+'">Excluir</button> ':'')+(crmTeamAdmin()&&['activa','pausada','finalizada','cancelada'].includes(camp.state)?'<button type="button" class="mini" data-recipient-action="'+v.id+'">Registrar acción</button>':'')]))+
  '<div class="actionbar"><button type="button" class="mini" id="recipientprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="recipientnext">Siguiente</button><button type="button" class="mini" id="recipientback">Campaña</button></div>',null);
  $('save').classList.add('hidden');$('recipientback').onclick=()=>crmCampaignDetail(base,camp.id);
  $('recipientprev').disabled=offset===0;$('recipientnext').disabled=offset+d.page_size>=d.count;
  $('recipientprev').onclick=()=>crmRecipientList(base,camp,Math.max(0,offset-d.page_size));$('recipientnext').onclick=()=>crmRecipientList(base,camp,offset+d.page_size);
  if($('recipientimport'))$('recipientimport').onclick=()=>crmRecipientSelect(base,camp);
+ $('fields').querySelectorAll('[data-recipient-action]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.recipientAction));if(v)crmCampaignActionForm(base,camp,v)});
  $('fields').querySelectorAll('[data-recipient-exclude]').forEach(b=>b.onclick=()=>modal('Excluir destinatario','<p class="notice">La exclusión conserva el historial y no se deshace mediante otra importación.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/recipients/'+b.dataset.recipientExclude+'/exclude','POST',{reason:f.reason})));
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
@@ -3415,4 +3416,40 @@ async function crmRecipientPreview(base,camp,selection){
  '<p>Se muestran hasta '+d.page_size+' candidatos de '+d.count+'. Al guardar se vuelve a comprobar la selección completa.</p>'+table(['Nombre','Destino'],d.items.map(v=>[esc(v.name),esc(v.destination)]))+field('reason','Motivo de importación','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/recipients/import','POST',{...selection,reason:f.reason}));
  if(!d.count)$('save').classList.add('hidden');
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+const crmActionOutcomes={contactado:'Contacto realizado',sin_respuesta:'Sin respuesta',error:'Error',reunion:'Reunión acordada',interesado:'Interesado',no_interesado:'No interesado',oposicion:'Oposición',otra:'Otra respuesta'};
+const crmActionDirections={saliente:'Acción saliente realizada',entrante:'Respuesta recibida'};
+async function crmCampaignActions(base,camp,offset=0,direction='all'){
+ const g=++modalGeneration;try{
+ const query=new URLSearchParams({offset,...(direction==='all'?{}:{direction})});
+ const d=await api(base+'/crm/campaigns/'+camp.id+'/actions?'+query);if(base!==p()||g!==modalGeneration)return;
+ modal('Acciones y respuestas · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+[['Acciones registradas',d.totals.actions],['Filas con acción saliente',d.totals.contacted_rows],['Filas con respuesta',d.totals.responding_rows]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ '<div class="cards">'+Object.entries(d.counts).sort().map(([k,v])=>'<div class="card kpi"><span>'+esc(crmActionOutcomes[k])+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ '<div class="actionbar">'+select('actiondirection','Tipo',[['all','Todos'],...Object.entries(crmActionDirections)])+'<button type="button" class="mini" id="actionfilter">Filtrar</button><button type="button" class="mini" id="actionrecipients">Destinatarios</button></div>'+
+ table(['Fecha','Destinatario','Canal','Tipo','Resultado','Nota'],d.items.map(v=>[esc(v.action_date),esc(v.kind)+' #'+v.recipient_id,v.channel==='email'?'Correo':'Teléfono',esc(crmActionDirections[v.direction]),esc(crmActionOutcomes[v.outcome]),esc(v.note)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="actionprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="actionnext">Siguiente</button><button type="button" class="mini" id="actionback">Campaña</button></div>',null);
+ $('save').classList.add('hidden');prefill({actiondirection:direction});$('actionfilter').onclick=()=>crmCampaignActions(base,camp,0,$('f_actiondirection').value);
+ $('actionrecipients').onclick=()=>crmRecipientList(base,camp);$('actionback').onclick=()=>crmCampaignDetail(base,camp.id);
+ $('actionprev').disabled=offset===0;$('actionnext').disabled=offset+d.page_size>=d.count;
+ $('actionprev').onclick=()=>crmCampaignActions(base,camp,Math.max(0,offset-d.page_size),direction);$('actionnext').onclick=()=>crmCampaignActions(base,camp,offset+d.page_size,direction);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmCampaignActionForm(base,camp,v){
+ if(base!==p()||!crmTeamAdmin())return;
+ const allowOutbound=camp.state==='activa'&&v.effective_state==='reviewable';
+ const directions=allowOutbound?Object.entries(crmActionDirections):[['entrante',crmActionDirections.entrante]];
+ const outcomes={saliente:['contactado','sin_respuesta','error','reunion'],entrante:['interesado','no_interesado','reunion','oposicion','otra']};
+ const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ modal('Registrar acción · '+v.name,'<p class="notice">Registro de un hecho ya realizado, no inicia una comunicación. La oposición excluye la fila y registra un bloqueo por canal. No copiar información personal innecesaria.</p>'+
+ select('direction','Tipo',directions)+field('date','Fecha de la acción','date',true)+select('outcome','Resultado',outcomes[directions[0][0]].map(k=>[k,crmActionOutcomes[k]]))+
+ '<div id="actionreview"><label class="crm-check"><input type="checkbox" id="actionattest"> He revisado la procedencia de la comunicación realizada y su evidencia.</label></div>'+
+ '<div class="field"><label for="f_note">Nota del resultado</label><textarea id="f_note" name="note" required maxlength="1000"></textarea></div>',
+ f=>{
+ const reviewed=f.direction==='saliente'&&$('actionattest').checked;
+ if(f.direction==='saliente'&&!reviewed)throw Error('Confirma la revisión expresa de la comunicación');
+ return api(base+'/crm/campaigns/'+camp.id+'/actions','POST',{recipient_row_id:v.id,campaign_revision:camp.revision,request_key:key,date:f.date,direction:f.direction,outcome:f.outcome,note:f.note,reviewed});
+ });
+ prefill({date:crmLocalDay()});
+ const sync=()=>{const k=$('f_direction').value;$('f_outcome').replaceChildren(...outcomes[k].map(o=>new Option(crmActionOutcomes[o],o)));$('actionreview').hidden=k!=='saliente';$('actionattest').checked=false};$('f_direction').onchange=sync;sync();
 }
