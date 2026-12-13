@@ -1569,7 +1569,7 @@ async function hrCorrections(base,allow,state='all',offset=0){
 async function hrEffective(base,w,offset=0){
  const token=++modalGeneration;
  try{const d=await api(base+'/hr/workers/'+w.id+'/effective-attendance?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
- modal('Horas efectivas · '+w.code,table(['N.º','Evento','Original UTC','Efectiva UTC','Rectificado'],d.items.map(e=>[e.ordinal,esc(hrAttendanceLabels[e.kind]),esc(e.occurred),esc(e.effective_at),e.correction_id?'Sí':'No']))+
+ modal('Horas efectivas · '+w.code,table(['N.º','Evento','Original UTC','Efectiva UTC','Rectificado','QR'],d.items.map(e=>[e.ordinal,esc(hrAttendanceLabels[e.kind]),esc(e.occurred),esc(e.effective_at),e.correction_id?'Sí':'No',e.qr?'Sí':'No']))+
  '<div class="actionbar"><button type="button" class="mini" id="hreffprev">Anterior</button><button type="button" class="mini" id="hreffnext">Siguiente</button></div>',null);$('save').classList.add('hidden');
  $('hreffprev').disabled=offset===0;$('hreffnext').disabled=offset+50>=d.total;
  $('hreffprev').onclick=()=>hrEffective(base,w,Math.max(0,offset-50));$('hreffnext').onclick=()=>hrEffective(base,w,offset+50);
