@@ -19,7 +19,7 @@ ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unat
 
 def command(root,action,*args):
     root=Path(root).resolve()
-    if action in ('license-status','license-trust','license-import'):
+    if action in ('license-status','license-trust','license-import','license-diagnostic'):
         release,_=deploy.active(root)
         script=root/'license_store.py'
         if not script.is_file():raise ValueError('No se encuentra license_store.py')
@@ -239,7 +239,7 @@ def main():
             source=filedialog.askopenfilename(parent=dialog,title='Licencia firmada',filetypes=[('JSON','*.json'),('Todos','*')])
             if source and messagebox.askyesno('Importar licencia','¿Importar una licencia vigente y correctamente firmada? No se eliminarán datos empresariales.',parent=dialog,default='no'):
                 run('license-import','--source',source,'--confirm')
-        for label,fn in [('Consultar licencia',lambda:run('license-status')),('Fijar clave pública de ensayo',trust),('Importar licencia firmada',activate),('Cerrar',dialog.destroy)]:
+        for label,fn in [('Consultar licencia',lambda:run('license-status')),('Diagnóstico comercial',lambda:run('license-diagnostic')),('Fijar clave pública de ensayo',trust),('Importar licencia firmada',activate),('Cerrar',dialog.destroy)]:
             ttk.Button(body,text=label,command=fn).pack(fill='x',pady=4)
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')

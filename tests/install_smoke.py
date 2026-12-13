@@ -268,4 +268,7 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
     assert (target/'license_store.py').is_file() and (target/'license_verify.py').is_file()
     license_status=subprocess.run(admin.command(target,'license-status'),cwd=target,check=True,capture_output=True,text=True)
     assert json.loads(license_status.stdout)=={'state':'no_trust','enforced':False}
-    print('Installation, HTTPS, service worker and advisory license status verified')
+    report=subprocess.run(admin.command(target,'license-diagnostic'),cwd=target,check=True,capture_output=True,text=True)
+    data=json.loads(report.stdout)
+    assert data['usage']['companies']>=1 and data['limits_defined'] is False and data['enforced'] is False
+    print('Installation, HTTPS, service worker and advisory license diagnostics verified')

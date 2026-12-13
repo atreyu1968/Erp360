@@ -5,6 +5,8 @@ import json
 import os
 import re
 import sys
+import sqlite3
+import contextlib
 import tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
@@ -76,9 +78,44 @@ def install_license(root,source,confirm=False,today=None):
         finally:tmp.unlink(missing_ok=True)
     return {**result,'key_sha256':fingerprint(key),'enforced':False}
 
+def usage(root):
+    """Read-only aggregate inventory; not a billing or concurrent-seat counter."""
+    root=Path(root).resolve()
+    db=deploy.database(root)
+    if not db.exists():return {'database':'not_initialized','companies':0,'centers':0,'company_users':0,'memberships':0}
+    with contextlib.closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=5)) as c:
+        c.execute('PRAGMA query_only=ON')
+        c.execute('BEGIN')
+        if c.execute('PRAGMA user_version').fetchone()[0]!=deploy.SCHEMA:
+            raise LicenseError('El diagnóstico requiere el esquema activo')
+        return {'database':'available',
+                'companies':c.execute('SELECT COUNT(*) FROM companies').fetchone()[0],
+                'centers':c.execute('SELECT COUNT(*) FROM centers WHERE active=1').fetchone()[0],
+                'company_users':c.execute('SELECT COUNT(DISTINCT user_id) FROM memberships').fetchone()[0],
+                'memberships':c.execute('SELECT COUNT(*) FROM memberships').fetchone()[0]}
+
+def diagnostic(root,today=None):
+    """Provisional commercial policy, never used to authorize ERP operations."""
+    from admin import network
+    root=Path(root).resolve()
+    license=status(root,today)
+    counts=usage(root)
+    host=network(root)['host']
+    edition=license.get('edition') if license['state']=='valid' else None
+    notices=[]
+    if license['state']!='valid':
+        notices.append('No consta una licencia vigente. No se restringe ninguna operación en esta versión.')
+    if edition=='desktop' and host!='127.0.0.1':
+        notices.append('La modalidad Desktop se propone para un solo equipo; se ha guardado configuración LAN.')
+    if edition=='trial':
+        notices.append('La evaluación está destinada a pruebas, no a explotación comercial.')
+    return {'license':license,'usage':counts,'configured_network':'local' if host=='127.0.0.1' else 'lan',
+            'policy':'draft-advisory','limits':{'companies':None,'company_users':None,'centers':None},
+            'limits_defined':False,'enforced':False,'notices':notices}
+
 def main():
     parser=argparse.ArgumentParser(description='ERP360 licencia offline experimental')
-    parser.add_argument('action',choices=['status','trust','import'])
+    parser.add_argument('action',choices=['status','trust','import','diagnostic'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--source',type=Path)
     parser.add_argument('--fingerprint')
@@ -86,6 +123,7 @@ def main():
     a=parser.parse_args()
     try:
         if a.action=='status':result=status(a.target)
+        elif a.action=='diagnostic':result=diagnostic(a.target)
         elif a.action=='trust':
             if not a.source:raise LicenseError('Falta la clave pública')
             result={'key_sha256':trust(a.target,a.source,a.fingerprint,a.confirm),'enforced':False}
@@ -93,7 +131,7 @@ def main():
             if not a.source:raise LicenseError('Falta la licencia')
             result=install_license(a.target,a.source,a.confirm)
         print(json.dumps(result,ensure_ascii=False,indent=2))
-    except (OSError,ValueError,TypeError,RuntimeError) as exc:
+    except (OSError,ValueError,TypeError,RuntimeError,sqlite3.Error) as exc:
         print('Licencia:',exc,file=sys.stderr);return 1
     return 0
 
