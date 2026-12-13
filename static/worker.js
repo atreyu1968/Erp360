@@ -1,9 +1,14 @@
 'use strict';
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');
 let generation=0,tab='attendance',busy=false;
-let qrToken=new URLSearchParams(location.hash.slice(1)).get('qr')||'';
-if(location.hash)history.replaceState(null,'',location.pathname+location.search);
-if(!/^[A-Za-z0-9_-]{43}$/.test(qrToken))qrToken='';
+let qrToken='';
+function readQr(){
+ const raw=new URLSearchParams(location.hash.slice(1)).get('qr')||'';
+ if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+ qrToken=/^[A-Za-z0-9_-]{43}$/.test(raw)?raw:'';
+}
+readQr();
+window.addEventListener('hashchange',()=>{readQr();if(qrToken&&!$('portal').hidden)openTab('attendance').catch(fail)});
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/worker-sw.js',{scope:'/worker'}).catch(()=>{});
 const labels={in:'Entrada',out:'Salida',pause:'Inicio de pausa',resume:'Fin de pausa'};
 const states={out:'Fuera de jornada',in:'En jornada',resume:'En jornada',pause:'En pausa'};
@@ -45,7 +50,7 @@ async function corrections(offset=0){
 async function effectiveHistory(offset=0){
  const token=++generation,d=await api('effective-attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;
  view.replaceChildren(node('h2','Horas efectivas y originales'),button('Volver a mi jornada',()=>attendance().catch(fail),'secondary'));
- for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind]+(x.correction_id?' · Rectificado':''),new Date(x.occurred).toLocaleString('es-ES')+' → '+new Date(x.effective_at).toLocaleString('es-ES')));
+ for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind]+(x.correction_id?' · Rectificado':'')+(x.qr?' · QR':''),new Date(x.occurred).toLocaleString('es-ES')+' → '+new Date(x.effective_at).toLocaleString('es-ES')));
  view.append(pager(offset,d.total,50,effectiveHistory));
 }
 boot();
