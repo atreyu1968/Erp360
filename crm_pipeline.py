@@ -4,6 +4,8 @@ from fastapi import Request,HTTPException
 from accounting_periods import parse_date
 from crm_opportunities import access,origin,weighted,STAGES,OPEN
 
+from crm_acl import filter_sql
+
 PAGE=25
 
 def register_pipeline(g):
@@ -20,11 +22,11 @@ def board(co:int,r:Request,q:str='',start:str|None=None,end:str|None=None,overdu
     if any(v<0 or v>10000 or v%PAGE for v in offsets.values()):raise HTTPException(422,'Página inválida')
     today=date.today().isoformat()
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co)
         sql=""" FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
           AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=o.company_id AND x.opportunity_id=o.id)
           WHERE o.company_id=?"""
-        args=[co]
+        args=[co];extra,params=filter_sql(c,u,co,'o.id');sql+=extra;args+=params
         if q.strip():sql+=' AND instr(lower(e.title),lower(?))>0';args.append(q.strip())
         if a:sql+=' AND e.expected_close>=?';args.append(a)
         if b:sql+=' AND e.expected_close<=?';args.append(b)
