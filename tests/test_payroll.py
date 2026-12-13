@@ -97,7 +97,31 @@ class Payroll(base.V03):
   self.assertFalse(saved['legal_validated'])
   self.assertFalse(q(a,'GET',sim)['outdated'])
   q(b,'GET',sim,status=403)
+  wh=path+'/'+str(i)+'/withholding'
+  wd={'revision':0,'input_revision':2,'payment_date':'2025-03-31','base_cents':150010,'rate_bp':500,'reference':'Prueba ficticia'}
+  q(a,'POST',wh,{**wd,'rate_bp':True},422)
+  q(a,'POST',wh,{**wd,'rate_bp':10001},422)
+  q(a,'POST',wh,{**wd,'base_cents':-1},422)
+  q(a,'POST',wh,{**wd,'payment_date':'2025-02-28'},422)
+  q(a,'POST',wh,{**wd,'input_revision':1},409)
+  q(b,'POST',wh,wd,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   wr=list(pool.map(lambda _:a.post(wh,json=wd),range(2)))
+  self.assertEqual(sorted(r.status_code for r in wr),[200,409])
+  saved_wh=q(a,'GET',wh)['simulation']
+  self.assertEqual(saved_wh['withheld_cents'],7501)
+  self.assertEqual(saved_wh['tax_year'],2025)
+  self.assertFalse(saved_wh['legal_validated'])
+  q(a,'POST',wh,{**wd,'revision':1,'payment_date':'2026-01-01','rate_bp':0})
+  self.assertEqual(q(a,'GET',wh)['simulation']['tax_year'],2026)
+  self.assertEqual(q(a,'GET',wh)['simulation']['withheld_cents'],0)
+  self.assertEqual(q(a,'GET',wh+'?revision=1')['simulation'],saved_wh)
+  q(b,'GET',pb+'/payroll/'+str(i)+'/withholding',status=404)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_withholding_simulations')
   q(a,'PUT',inputs,{'revision':2,'items':[{'concept_id':cid,'amount_cents':160000}]})
+  self.assertTrue(q(a,'GET',wh)['outdated'])
+  q(a,'POST',wh,{**wd,'revision':2},409)
   self.assertTrue(q(a,'GET',sim)['outdated'])
   self.assertEqual(q(a,'GET',sim+'?revision=1')['simulation'],saved)
   with base.erp.db() as c:
@@ -107,6 +131,7 @@ class Payroll(base.V03):
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
   q(a,'PUT',inputs,{'revision':3,'items':[]},409)
   q(a,'POST',sim,{**sd,'revision':1,'input_revision':3},409)
+  q(a,'POST',wh,{**wd,'revision':2,'input_revision':3},409)
   self.assertFalse(q(a,'GET',inputs)['editable'])
   self.assertTrue(q(a,'GET',path+'/'+str(i))['stale'])
   self.assertEqual(q(a,'GET',path+'/'+str(i))['digest'],detail['digest'])
@@ -116,6 +141,7 @@ class Payroll(base.V03):
   per={x:'none' for x in base.erp.MODULES};per['nominas']='read'
   q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
   q(self.v,'GET',path+'/'+str(i));q(self.v,'POST',path+'/'+str(i)+'/cancel',{'revision':0},403)
+  q(self.v,'GET',wh);q(self.v,'POST',wh,wd,403)
   q(a,'POST',path+'/'+str(i)+'/cancel',{'revision':0})
   q(a,'POST',period+'/close',{'revision':2,'zone':'UTC','reason':'Prueba'})
   j=q(a,'POST',path,{**d,'period_revision':3})['id']

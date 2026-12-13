@@ -1713,8 +1713,8 @@ async function payrollDetail(base,allow,i){
  try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;const x=d.inputs,w=x.worker,h=x.contract;
  modal('Borrador '+i,'<p class="notice">Sin cálculo salarial · '+(d.stale?'Cierre de origen desactualizado':'Cierre de origen vigente')+'</p>'+
  table(['Dato','Valor'],[['Mes',esc(x.month)],['Trabajador',esc(w.code+' · '+w.given_name+' '+w.surnames)],['Contrato',esc(h.code)],['Revisión de cierre',x.period_revision],['Minutos previstos',w.planned_minutes],['Segundos efectivos',w.worked_seconds_closed],['Vacaciones (días naturales)',w.vacation_days],['Permisos (días naturales)',w.permission_days],['Ausencias (días naturales)',w.absence_days],['Huella',esc(d.digest)]])+
- '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button><button type="button" class="mini" id="payrollsimulation">Simular cotizaciones</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
- $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);$('payrollsimulation').onclick=()=>payrollContributionSimulation(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button><button type="button" class="mini" id="payrollsimulation">Simular cotizaciones</button><button type="button" class="mini" id="payrollwithholding">Simular IRPF</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
+ $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);$('payrollsimulation').onclick=()=>payrollContributionSimulation(base,allow,i);$('payrollwithholding').onclick=()=>payrollWithholding(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
  }catch(e){if(base===p())toast(e.message)}
 }
 
@@ -1754,7 +1754,7 @@ async function payrollInputs(base,allow,i,revision=null){
  if(!editable)return;
  $('pcadd').disabled=!available.length;$('pcadd').onclick=()=>{try{const x=available.find(v=>v.id===Number($('f_concept').value)),amount_cents=payrollCents($('f_amount').value);if(!x)return;const next=list.filter(v=>v.code!==x.code);next.push({...x,amount_cents});render(next)}catch(e){toast(e.message)}};
  $('fields').querySelectorAll('[data-pcremove]').forEach(b=>b.onclick=()=>render(list.filter(x=>x.id!==Number(b.dataset.pcremove))));
- $('pcsave').onclick=async()=>{const b=$('pcsave');b.disabled=true;try{await api(path,'PUT',{revision:d.revision,items:list.map(x=>({concept_id:x.id,amount_cents:x.amount_cents}))});if(base===p()&&g===modalGeneration)payrollInputs(base,allow,i)}catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}};
+ $('pcsave').onclick=async()=>{const b=$('pcsave'),screen=modalGeneration;b.disabled=true;try{await api(path,'PUT',{revision:d.revision,items:list.map(x=>({concept_id:x.id,amount_cents:x.amount_cents}))});if(base===p()&&screen===modalGeneration)payrollInputs(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}};
  function render(next){
   // Keep the original revision for all local edits; no silent refresh of optimistic revision.
   const body=$('fields');const tables=body.querySelectorAll('table');
@@ -1850,5 +1850,22 @@ async function payrollContributionSimulation(base,allow,i,revision=null){
  table(['Aportación','Base','Mínima','Máxima'],rules.map(v=>[esc(v.code),esc(v.base_code),payrollEuro(v.min_cents),payrollEuro(v.max_cents)])),
  v=>api(path,'POST',{revision:d.revision,input_revision:d.input_revision,profile,rule_ids:rules.map(v=>v.id),bases:Object.fromEntries(bases.map((k,n)=>[k,payrollScaled(v['base'+n],2,100000000)]))}));
  }};
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function payrollWithholding(base,allow,i,revision=null){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/withholding';
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const x=d.simulation;
+ modal('Simulación de IRPF · '+d.month,'<p class="notice">Base y porcentaje ficticios introducidos manualmente. No es el algoritmo oficial de la AEAT. '+(d.outdated?'Origen desactualizado.':'')+'</p>'+
+ (x?table(['Dato','Valor'],[['Revisión',d.selected_revision],['Fecha de pago prevista',esc(x.payment_date)],['Ejercicio',x.tax_year],['Base manual',payrollEuro(x.base_cents)],['Tipo manual',payrollRate(x.rate_bp*100)],['Retención simulada',payrollEuro(x.withheld_cents)],['Referencia ficticia',esc(x.reference)],['Revisión de entradas',x.input_revision]]):'<p>Sin simulación guardada.</p>')+
+ (allow&&d.editable?'<button type="button" class="primary" id="pwnew">Nueva simulación</button>':'')+
+ '<h3>Historial</h3>'+table(['Revisión','Entradas','Fecha','Acción'],d.history.map(v=>[v.revision,v.input_revision,esc(v.created),'<button type="button" class="mini" data-pw-rev="'+v.revision+'">Consultar</button>']))+
+ (revision!==null?'<button type="button" class="mini" id="pwlatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pwback">Volver al borrador</button>',null);
+ $('save').classList.add('hidden');$('pwback').onclick=()=>payrollDetail(base,allow,i);
+ if($('pwlatest'))$('pwlatest').onclick=()=>payrollWithholding(base,allow,i);
+ $('fields').querySelectorAll('[data-pw-rev]').forEach(b=>b.onclick=()=>payrollWithholding(base,allow,i,Number(b.dataset.pwRev)));
+ if($('pwnew'))$('pwnew').onclick=()=>{modal('Nueva simulación de IRPF','<p class="notice">No introducir datos personales o familiares en la referencia. La fecha es una previsión, no acredita pago real.</p>'+field('payment_date','Fecha prevista de pago','date',true)+field('base','Base manual (€)','text',true,'inputmode="decimal"')+field('rate','Tipo manual (%)','text',true,'inputmode="decimal"')+field('reference','Referencia ficticia','text',true,'maxlength="300"'),
+ v=>api(path,'POST',{revision:d.revision,input_revision:d.input_revision,payment_date:v.payment_date,base_cents:payrollScaled(v.base,2,1000000000),rate_bp:payrollScaled(v.rate,2,10000),reference:v.reference}));prefill({payment_date:x?.payment_date||d.month+'-01',base:x?(x.base_cents/100).toFixed(2):'',rate:x?(x.rate_bp/100).toFixed(2):'',reference:x?.reference||''})};
  }catch(e){if(base===p())toast(e.message)}
 }

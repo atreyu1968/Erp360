@@ -372,6 +372,19 @@ def inspect(path):
                 results['payroll_contribution_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_contribution_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_contribution_simulations
           GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        results['payroll_withholding_integrity']=[]
+        from datetime import date
+        for x in c.execute('SELECT * FROM payroll_withholding_simulations'):
+            try:
+                d=json.loads(x['snapshot'])
+                inp=c.execute('SELECT digest FROM payroll_input_events WHERE company_id=? AND draft_id=? AND revision=?',(x['company_id'],x['draft_id'],x['input_revision'])).fetchone()
+                h=c.execute('SELECT month FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                payment=date.fromisoformat(d['payment_date']);b=d['base_cents'];rate=d['rate_bp']
+                if not inp or not h or d['input_digest']!=inp['digest'] or d['input_revision']!=x['input_revision'] or d['month']!=h['month'] or payment.isoformat()<h['month']+'-01' or payment.year!=d['tax_year'] or d['legal_validated'] is not False or d['method']!='manual_synthetic_half_up_v1' or type(b) is not int or not 0<=b<=1000000000 or type(rate) is not int or not 0<=rate<=10000 or d['withheld_cents']!=(b*rate+5000)//10000 or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['payroll_withholding_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_withholding_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_withholding_simulations
+          GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
