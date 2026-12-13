@@ -65,7 +65,7 @@ def apply(co:int,i:int,r:Request,d:dict):
 
 def history(c,co,i,limit,offset):
     if not 1<=limit<=100 or offset<0:raise HTTPException(422,'Paginación inválida')
-    return {'items':rows(c,'SELECT ordinal,kind,occurred,effective_at,correction_id,source FROM hr_effective_attendance WHERE company_id=? AND worker_id=? ORDER BY ordinal DESC LIMIT ? OFFSET ?',(co,i,limit,offset)),
+    return {'items':rows(c,'SELECT e.ordinal,e.kind,e.occurred,e.effective_at,e.correction_id,e.source,EXISTS(SELECT 1 FROM hr_qr_redemptions r WHERE r.event_id=e.id) qr FROM hr_effective_attendance e WHERE e.company_id=? AND e.worker_id=? ORDER BY e.ordinal DESC LIMIT ? OFFSET ?',(co,i,limit,offset)),
       'total':c.execute('SELECT COUNT(*) FROM hr_attendance_events WHERE company_id=? AND worker_id=?',(co,i)).fetchone()[0]}
 
 def admin_history(co:int,i:int,r:Request,limit:int=50,offset:int=0):
