@@ -28,6 +28,8 @@ def command(root,action,*args):
         script=root/'windows_service.py'
         if not script.is_file():raise ValueError('No se encuentra windows_service.py')
         return [sys.executable,str(script),'diagnose','--target',str(root)]
+    if action=='server-history':
+        return [sys.executable,str(root/'admin.py'),'--target',str(root),'--server-history']
     if action=='support-report':
         script=root/'admin.py'
         if not script.is_file():raise ValueError('No se encuentra admin.py')
@@ -263,6 +265,12 @@ def support_report(root):
         report['license']={'state':state,'enforced':False}
         add('Licencia','info' if state=='valid' else 'warning','Estado experimental: '+state+'. Sin restricciones comerciales.')
     section('Licencia',license_state)
+    def history():
+        from server_task import history as read_history
+        h=read_history(root,occupied)
+        report['server_history']={'examined':h['examined'],'counts':h['counts']}
+        add('Histórico del servidor','warning' if h['counts']['failed'] or h['counts']['unconfirmed_exit'] else 'info','Evidencia de registros locales; no acredita causa ni integridad.')
+    section('Histórico del servidor',history)
     report['limitations']=['Diagnóstico puntual, no auditoría de seguridad ni certificación comercial.',
         'No se incluyen rutas, nombres de equipo, direcciones, credenciales, logs ni registros de negocio.',
         'No verifica ACL, integridad completa de SQLite, restauración, firma de código ni cumplimiento legal.']
@@ -271,11 +279,20 @@ def support_report(root):
 def main():
     parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
+    parser.add_argument('--server-history',action='store_true')
     parser.add_argument('--support-report',action='store_true')
     parser.add_argument('--report-output',type=Path)
     args=parser.parse_args()
     root=Path(args.target).expanduser().resolve()
     if args.report_output and not args.support_report:parser.error('--report-output requiere --support-report')
+    if args.server_history:
+        from server_task import history
+        try:
+            print(json.dumps(history(root,status(root)['occupied']),ensure_ascii=True,indent=2),flush=True)
+        except (OSError,ValueError,RuntimeError):
+            print('No se pudo consultar el histórico local.',file=sys.stderr)
+            return 1
+        return 0
     if args.support_report:
         report=support_report(root)
         text=json.dumps(report,ensure_ascii=True,indent=2)
@@ -474,7 +491,8 @@ def main():
         service_button=ttk.Button(controls,text='Diagnóstico del servicio Windows',command=lambda:run('service-diagnose'))
         service_button.grid(row=3,column=0,sticky='ew',padx=3,pady=3)
         if os.name!='nt' or (root/'portable.json').is_file():service_button.configure(state='disabled')
-        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=3,column=1,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Histórico del servidor',command=lambda:run('server-history')).grid(row=3,column=1,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=4,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
         reload()
     def support_center():
         dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
