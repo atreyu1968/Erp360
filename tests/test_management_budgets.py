@@ -111,6 +111,18 @@ class ManagementBudgets(base.V03):
   self.assertIn('Rentabilidad resumen',wb.sheetnames)
   q(v,'GET',unified,status=403)
   q(a,'GET',unified.replace('revision=2','revision=1'),status=422)
+  # A reviewer may approve budgets but cannot read commercial data without CRM and customer permissions.
+  per.update(crm='read',clientes='read')
+  q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions=per))
+  self.assertEqual(q(v,'GET',compare)['monthly'][0]['posted_sales_cents'],25000)
+  self.assertEqual(v.get(export+'xlsx').status_code,200)
+  for missing in ('crm','clientes','gestion','contabilidad'):
+   q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions={**per,missing:'none'}))
+   q(v,'GET',crm,status=403)
+   q(v,'GET',compare,status=403)
+   self.assertEqual(v.get(export+'pdf').status_code,403)
+   self.assertEqual(v.get(export+'xlsx').status_code,403)
+  q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions=per))
   from integrity_report import inspect
   result=inspect(base.erp.DB)
   self.assertTrue(result['ok'],result)

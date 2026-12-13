@@ -51,6 +51,15 @@ class Teams(base.V03):
   q(a,'PUT',ass,dict(team_id=None,owner_id=None,revision=1,reason='Reasignación pendiente'))
   self.assertEqual(len(q(a,'GET',ass)['history']),2)
   self.assertEqual(len(q(a,'GET',url)['history']),2)
+  from integrity_report import inspect
+  clean=inspect(base.erp.DB)
+  self.assertTrue(clean['ok'],clean)
+  with base.erp.db() as db:
+   db.execute('DROP TRIGGER crm_assignment_events_no_update')
+   db.execute('UPDATE crm_assignment_events SET owner_id=? WHERE opportunity_id=? AND revision=1',(foreign,o))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertEqual(result['checks']['crm_assignment_history'][0]['opportunity_id'],o)
 
  def test_monthly_goals(self):
   from datetime import date
@@ -80,3 +89,13 @@ class Teams(base.V03):
   self.assertEqual(rows[0]['target_count'],4)
   self.assertEqual(q(b,'GET',pb+'/crm/teams/goals?month='+month)['count'],0)
   q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=None,owner_id=None,revision=1,reason='No permitido'),status=409)
+
+  from integrity_report import inspect
+  clean=inspect(base.erp.DB)
+  self.assertTrue(clean['ok'],clean)
+  with base.erp.db() as db:
+   db.execute('DROP TRIGGER crm_goal_events_no_update')
+   db.execute('UPDATE crm_goal_events SET month=? WHERE team_id=? AND owner_key=0',('2026-13',t))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertTrue(result['checks']['crm_goal_history'])

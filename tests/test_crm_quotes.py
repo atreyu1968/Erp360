@@ -25,7 +25,23 @@ class Quotes(base.V03):
   self.assertEqual(q(a,'GET',root)['count'],0)
   self.assertEqual(q(a,'GET',pa+'/documents'),[])
   p=q(a,'POST',url+'/preview',d);x['fingerprint']=p['fingerprint']
-  result=q(a,'POST',url,x);j=result['id']
+  from concurrent.futures import ThreadPoolExecutor
+  from threading import Barrier
+  from fastapi.testclient import TestClient
+  second=TestClient(base.erp.app,headers=base.H)
+  q(second,'POST','/api/login',dict(email='a@example.org',password=base.PW))
+  gate=Barrier(2)
+  def send(client):
+   gate.wait(timeout=20)
+   return client.post(url,json=x)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   responses=[pool.submit(send,client) for client in (a,second)]
+   responses=[f.result(timeout=30) for f in responses]
+  self.assertTrue(all(r.status_code==200 for r in responses),[r.text for r in responses])
+  results=[r.json() for r in responses]
+  self.assertEqual(sorted(r['repeated'] for r in results),[False,True])
+  self.assertEqual(results[0]['id'],results[1]['id'])
+  result=next(r for r in results if not r['repeated']);j=result['id']
   self.assertEqual(result['totals'],dict(base=3750,tax_amount=263,total=4013))
   self.assertEqual(q(a,'POST',url,x),dict(id=j,repeated=True))
   q(a,'POST',url,{**x,'reason':'Otra operación'},status=409)
@@ -38,3 +54,7 @@ class Quotes(base.V03):
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_quote_requests WHERE quotation_id=?',(j,))
+
+  from integrity_report import inspect
+  report=inspect(base.erp.DB)
+  self.assertTrue(report['ok'],report)

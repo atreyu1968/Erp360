@@ -635,6 +635,8 @@ def inspect(path):
                         if e['stage']=='ganada' and contact is None:raise ValueError()
             except Exception:
                 results['crm_opportunity_integrity'].append({'opportunity_id':h['id']})
+        from crm_integrity import checks as crm_checks
+        results.update(crm_checks(c))
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':

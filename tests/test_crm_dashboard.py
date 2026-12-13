@@ -100,3 +100,109 @@ class CommercialDashboard(base.V03):
    self.assertEqual(by['AMOUNT']['actual_count'],1)
    self.assertEqual(by['BOTH']['amount_bp'],5000)
   self.assertEqual(q(a,'GET',root)['totals']['won_cents'],105000)
+
+ def test_report_permission_matrix_and_revocation(self):
+  q=self.req;a,v,b=self.a,self.v,self.b;pa,pb=self.pa,self.pb
+  month=date.today().isoformat()[:7]
+  uid=q(a,'POST',pa+'/users',dict(email='report-security@example.org',password=base.PW,role='consulta'))['id']
+  q(v,'POST','/api/login',dict(email='report-security@example.org',password=base.PW))
+  sid=q(a,'POST',pa+'/crm/forecast/snapshots',dict(start=month,months=1,down_bp=1000,up_bp=1000,team_id=None,owner_id=None,label='Auditoría permisos',reason='Ensayo',request_key='report-permission-snapshot-001'))['id']
+  basic={'crm','clientes'}
+  margin=basic|{'ventas','gestion','compras','almacen','facturacion','contabilidad'}
+  budgets=basic|{'gestion','contabilidad'}
+  snapshot='/forecast/snapshots/'+str(sid)
+  specs=[
+   ('/dashboard',basic),('/dashboard/export?format=pdf',basic),('/dashboard/export?format=xlsx',basic),
+   ('/forecast',basic),('/forecast/export?format=pdf',basic),('/forecast/export?format=xlsx',basic),
+   ('/forecast/snapshots',basic),(snapshot,basic),(snapshot+'/export?format=pdf',basic),(snapshot+'/export?format=xlsx',basic),
+   ('/forecast/budgets',budgets),('/profitability',margin),('/dashboard/integrated',margin),
+   ('/dashboard/integrated/export?format=pdf',margin),('/dashboard/integrated/export?format=xlsx',margin)]
+  def set_rights(rights):
+   per={k:'read' if k in rights else 'none' for k in base.erp.MODULES}
+   q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions=per))
+  def check(suffix,expected):
+   response=v.get(pa+'/crm'+suffix)
+   self.assertEqual(response.status_code,expected,(suffix,response.text[:300]))
+   if expected==200 and 'format=' in suffix:
+    self.assertTrue(response.content.startswith(b'%PDF' if 'format=pdf' in suffix else b'PK'))
+    self.assertEqual(response.headers['cache-control'],'no-store')
+   if expected==403:self.assertNotIn('content-disposition',response.headers)
+  set_rights(margin)
+  for suffix,required in specs:check(suffix,200)
+  # Reuse the same authenticated session after each permission change.
+  for missing in sorted(margin):
+   set_rights(margin-{missing})
+   for suffix,required in specs:
+    if missing in required:check(suffix,403)
+   check('/dashboard',403 if missing in basic else 200)
+  set_rights(margin)
+  for suffix,_ in specs:
+   self.assertEqual(b.get(pa+'/crm'+suffix).status_code,403)
+   self.assertEqual(self.root.get(pa+'/crm'+suffix).status_code,403)
+  q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir alcance'))
+  for suffix,_ in specs:check(suffix,403)
+  q(a,'PUT',pa+'/crm/scope-policy',dict(mode='company',revision=1,reason='Restaurar alcance'))
+  check('/dashboard/integrated',200)
+  q(a,'DELETE',pa+'/users/'+str(uid))
+  for suffix,_ in specs:check(suffix,403)
+
+ def test_concurrent_export_revocation_and_opportunity_edit(self):
+  from concurrent.futures import ThreadPoolExecutor
+  from threading import Event,Barrier
+  from unittest.mock import patch
+  import crm_dashboard as dashboard
+  import crm_forecast_reports as forecasts
+  from fastapi.testclient import TestClient
+  q=self.req;a,v=self.a,self.v;pa=self.pa
+  co=int(pa.rsplit('/',1)[1])
+  uid=q(a,'POST',pa+'/users',dict(email='concurrent-report@example.org',password=base.PW,role='consulta'))['id']
+  per={k:'none' for k in base.erp.MODULES}
+  per.update(crm='read',clientes='read')
+  def rights(value):
+   q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions={**per,'crm':value}))
+  rights('read')
+  q(v,'POST','/api/login',dict(email='concurrent-report@example.org',password=base.PW))
+  def count(action):
+   with base.erp.db() as c:
+    return c.execute('SELECT COUNT(*) FROM audit WHERE company_id=? AND user_id=? AND action=?',(co,uid,action)).fetchone()[0]
+  # Synchronize the actual render boundary without relying on sleep or timing luck.
+  for mod,fn,url,action in [
+    (dashboard,'pdf','/dashboard/export?format=pdf','crm.dashboard.export'),
+    (forecasts,'xlsx','/forecast/export?format=xlsx','crm.forecast.export')]:
+   started,release=Event(),Event();original=getattr(mod,fn)
+   def paused(*args,**kwargs):
+    started.set()
+    if not release.wait(20):raise RuntimeError('Test synchronization timeout')
+    return original(*args,**kwargs)
+   before=count(action)
+   with patch.object(mod,fn,side_effect=paused),ThreadPoolExecutor(max_workers=1) as pool:
+    future=pool.submit(v.get,pa+'/crm'+url)
+    try:
+     self.assertTrue(started.wait(20),'Export did not reach renderer')
+     rights('none')
+    finally:release.set()
+    response=future.result(timeout=30)
+   self.assertEqual(response.status_code,403)
+   self.assertNotIn('content-disposition',response.headers)
+   self.assertEqual(count(action),before)
+   rights('read')
+   response=v.get(pa+'/crm'+url)
+   self.assertEqual(response.status_code,200)
+   self.assertEqual(count(action),before+1)
+  # Two different authenticated users compete for the same opportunity revision.
+  per['crm']='write';rights('write')
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente concurrencia'))['id']
+  d=dict(title='Oportunidad simultánea',amount_cents=10000,probability_bp=5000,expected_close=date.today().isoformat(),stage='deteccion',reason='Alta')
+  ep=pa+'/crm/opportunities';oid=q(a,'POST',ep,{**d,'contact_id':cid,'prospect_id':None})['id']
+  url=ep+'/'+str(oid);gate=Barrier(2)
+  def change(client,amount):
+   gate.wait(timeout=20)
+   return client.put(url,json={**d,'revision':1,'stage':'propuesta','amount_cents':amount,'reason':'Edición concurrente'})
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   futures=[pool.submit(change,a,12000),pool.submit(change,v,14000)]
+   responses=[f.result(timeout=30) for f in futures]
+  self.assertEqual(sorted(r.status_code for r in responses),[200,409])
+  with base.erp.db() as c:
+   events=c.execute('SELECT revision,amount_cents FROM crm_opportunity_events WHERE company_id=? AND opportunity_id=? ORDER BY revision',(co,oid)).fetchall()
+   self.assertEqual([e['revision'] for e in events],[1,2])
+   self.assertEqual(events[-1]['amount_cents'],12000 if responses[0].status_code==200 else 14000)
