@@ -3005,11 +3005,11 @@ async function crmTeamsList(base,offset=0){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/teams?'+new URLSearchParams({offset}));if(base!==p()||g!==modalGeneration)return;
  modal('Equipos comerciales','<p class="notice">Organización de equipos por centro y responsables. La pertenencia no concede permisos adicionales.</p>'+
- '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button> <button type="button" class="mini" id="teamgoals">Objetivos comerciales</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
+ '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button> <button type="button" class="mini" id="teamgoals">Objetivos comerciales</button> <button type="button" class="mini" id="teamportfolios">Cartera de clientes</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
  table(['Código','Equipo','Centro','Miembros disponibles','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),v.center_id??'General',v.eligible_members.length+' / '+v.members.length,v.active?'Activo':'Inactivo','<button type="button" class="mini" data-team="'+v.id+'">Ver equipo</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="teamprev">Anterior</button><span>'+d.count+' equipos</span><button type="button" class="mini" id="teamnext">Siguiente</button></div>',null);
  $('save').classList.add('hidden');
- $('teamworkload').onclick=()=>crmWorkload(base);$('teamgoals').onclick=()=>crmGoals(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
+ $('teamworkload').onclick=()=>crmWorkload(base);$('teamgoals').onclick=()=>crmGoals(base);$('teamportfolios').onclick=()=>crmCustomerPortfolios(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
  $('teamprev').disabled=offset===0;$('teamnext').disabled=offset+100>=d.count;
  $('teamprev').onclick=()=>crmTeamsList(base,Math.max(0,offset-100));$('teamnext').onclick=()=>crmTeamsList(base,offset+100);
  $('fields').querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>crmTeamDetail(base,Number(b.dataset.team),offset));
@@ -3143,4 +3143,50 @@ async function crmGoalHistory(base,v,offset){
  modal('Historial del objetivo · '+v.month,table(['Rev.','Oportunidades','Importe','Motivo','Fecha'],d.history.map(x=>[x.revision,x.target_count,eur(x.target_cents),esc(x.reason),esc(x.created)]))+'<button type="button" class="mini" id="goalhistback">Volver a objetivos</button>',null);
  $('save').classList.add('hidden');$('goalhistback').onclick=()=>crmGoals(base,v.month,offset);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+const crmPortfolioStatus={effective:'Vigente',review:'Requiere revisión',unassigned:'Sin asignar'};
+async function crmCustomerPortfolios(base,filters={},offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/customer-portfolios?'+new URLSearchParams({...filters,offset}));if(base!==p()||g!==modalGeneration)return;
+ modal('Cartera directa de clientes','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(crmPortfolioStatus[k])+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ '<div class="crm-filter card">'+field('portfolioq','Buscar cliente','text',false,'maxlength="150"')+
+ select('portfolioteam','Equipo',[['all','Todos'],...d.teams.map(t=>[t.id,t.name+(t.active?'':' (inactivo)')])])+select('portfolioowner','Comercial',[['all','Todos'],...d.owners.map(u=>[u.id,u.email])])+select('portfolioscope','Asignación',[['all','Todas'],...Object.entries(crmPortfolioStatus)])+
+ '<button type="button" class="mini" id="portfoliofilter">Aplicar filtros</button></div>'+
+ table(['Cliente','Estado cliente','Equipo','Comercial','Asignación','Ficha'],d.items.map(v=>[esc(v.name),v.active?'Activo':'Inactivo',esc(v.team_name||'—'),esc(v.owner_name||(v.owner_id?'#'+v.owner_id:'—')),esc(crmPortfolioStatus[v.status]),'<button type="button" class="mini" data-portfolio-client="'+v.id+'">Ver cartera</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="portfolioprev">Anterior</button><span>'+d.count+' clientes</span><button type="button" class="mini" id="portfolionext">Siguiente</button></div><button type="button" class="mini" id="portfolioback">Volver a equipos</button>',null);
+ $('save').classList.add('hidden');prefill({portfolioq:filters.q||'',portfolioteam:filters.team_id||'all',portfolioowner:filters.owner_id||'all',portfolioscope:filters.scope||'all'});
+ $('portfoliofilter').onclick=()=>{const t=$('f_portfolioteam').value,o=$('f_portfolioowner').value;crmCustomerPortfolios(base,{q:$('f_portfolioq').value,scope:$('f_portfolioscope').value,...(t==='all'?{}:{team_id:t}),...(o==='all'?{}:{owner_id:o})})};
+ $('portfolioprev').disabled=offset===0;$('portfolionext').disabled=offset+d.page_size>=d.count;
+ $('portfolioprev').onclick=()=>crmCustomerPortfolios(base,filters,Math.max(0,offset-d.page_size));$('portfolionext').onclick=()=>crmCustomerPortfolios(base,filters,offset+d.page_size);
+ $('portfolioback').onclick=()=>crmTeamsList(base);
+ $('fields').querySelectorAll('[data-portfolio-client]').forEach(b=>b.onclick=()=>crmCustomerPortfolioDetail(base,Number(b.dataset.portfolioClient),d,filters,offset));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmCustomerPortfolioDetail(base,i,options,filters,offset){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/customer-portfolios/'+i);if(base!==p()||g!==modalGeneration)return;
+ const a=d.assignment,t=options.teams.find(x=>x.id===a.team_id),u=options.owners.find(x=>x.id===a.owner_id);
+ modal('Cartera · '+d.customer.name,'<p class="notice">'+esc(crmPortfolioStatus[a.status])+' · '+(d.customer.active?'Cliente activo':'Cliente inactivo')+'</p>'+
+ table(['Campo','Valor'],[['Equipo',esc(t?.name||'Sin asignar')],['Comercial',esc(u?.email||(a.owner_id?'#'+a.owner_id:'Sin asignar'))],['Revisión',a.revision]])+
+ (crmTeamAdmin()&&(d.customer.active||a.team_id!==null)?'<button type="button" class="mini" id="portfolioedit">Cambiar asignación</button>':'')+
+ '<h3>Historial de cartera</h3>'+table(['Rev.','Equipo','Comercial','Motivo','Fecha'],d.history.map(x=>[x.revision,x.team_id??'—',x.owner_id??'—',esc(x.reason),esc(x.created)]))+
+ '<button type="button" class="mini" id="portfoliodetailback">Volver a cartera</button>',null);
+ $('save').classList.add('hidden');if($('portfolioedit'))$('portfolioedit').onclick=()=>crmCustomerPortfolioForm(base,d,options);
+ $('portfoliodetailback').onclick=()=>crmCustomerPortfolios(base,filters,offset);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmCustomerPortfolioForm(base,d,options){
+ if(!crmTeamAdmin()||base!==p())return;
+ const a=d.assignment,teams=d.customer.active?options.teams.filter(t=>t.available):[],names=new Map(options.owners.map(u=>[u.id,u.email]));
+ modal('Asignar cliente · '+d.customer.name,select('team_id','Equipo',[['none','Sin asignar'],...teams.map(t=>[t.id,t.name])])+select('owner_id','Comercial',[['none','Sin asignar']])+field('reason','Motivo','text',true,'maxlength="500"')+
+ '<p class="notice">No modifica las oportunidades comerciales existentes. El servidor comprueba los permisos y la disponibilidad del equipo.</p>',f=>{
+ const team_id=f.team_id==='none'?null:Number(f.team_id),owner_id=f.owner_id==='none'?null:Number(f.owner_id);
+ if((team_id===null)!==(owner_id===null))throw Error('Selecciona equipo y comercial o desasigna ambos');
+ return api(base+'/crm/customer-portfolios/'+d.customer.id,'PUT',{team_id,owner_id,revision:a.revision,reason:f.reason});
+ });
+ function fill(){const t=teams.find(t=>t.id===Number($('f_team_id').value));$('f_owner_id').replaceChildren(new Option('Sin asignar','none'));for(const id of t?.eligible_members||[])$('f_owner_id').append(new Option(names.get(id)||'#'+id,String(id)))}
+ if(teams.some(t=>t.id===a.team_id))$('f_team_id').value=String(a.team_id);fill();
+ if([...$('f_owner_id').options].some(o=>o.value===String(a.owner_id)))$('f_owner_id').value=String(a.owner_id);
+ $('f_team_id').onchange=fill;
 }
