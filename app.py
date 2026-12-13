@@ -31,6 +31,12 @@ def db():
         c.rollback()
         if str(e)=='PAYROLL_APPROVAL_LOCK':raise HTTPException(409,'Nómina en revisión, aprobada o cerrada; modificación bloqueada') from e
         raise
+    except sqlite3.OperationalError as e:
+        c.rollback()
+        code=getattr(e,'sqlite_errorcode',None)
+        if isinstance(code,int) and (code & 255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+            raise HTTPException(503,'Base de datos temporalmente ocupada. Comprueba el resultado antes de repetir la operación.',headers={'Retry-After':'1'}) from e
+        raise
     except: c.rollback();raise
     finally:c.close()
 def init():
