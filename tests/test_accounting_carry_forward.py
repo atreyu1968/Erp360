@@ -1,6 +1,6 @@
 """FUN-02: carry forward open asset and adjustment schedules across year-end."""
 import test_v03 as base
-from test_accounting_year_end import YearEnd
+import test_accounting_year_end as year_end
 from integrity_report import inspect
 
 class AccountingCarryForward(base.V03):
@@ -47,7 +47,7 @@ class AccountingCarryForward(base.V03):
    self.assertEqual(q(a,'POST',path+'/post',payload)['entry_id'],result['entry_id'])
   closing=pa+'/accounting/year-end/'+str(y)
   q(a,'POST',closing+'/preview',{'next_year_id':n},409)
-  YearEnd.lock(self,y)
+  year_end.YearEnd.lock(self,y)
   q(a,'POST',closing+'/preview',{'next_year_id':n},409)
   post_next(ad,'deferral','2026-12-31',12000)
   q(a,'POST',closing+'/preview',{'next_year_id':n},409)
