@@ -39,3 +39,13 @@ class Portfolios(base.V03):
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_customer_assignment_events WHERE contact_id=?',(c,))
+
+  from integrity_report import inspect
+  clean=inspect(base.erp.DB)
+  self.assertTrue(clean['ok'],clean)
+  with base.erp.db() as db:
+   db.execute('DROP TRIGGER crm_customer_assignment_no_update')
+   db.execute('UPDATE crm_customer_assignment_events SET owner_id=? WHERE contact_id=? AND revision=1',(foreign,c))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertEqual(result['checks']['crm_customer_assignment_history'][0]['contact_id'],c)

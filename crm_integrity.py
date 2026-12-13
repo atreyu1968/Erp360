@@ -3,7 +3,7 @@ import json,re
 from datetime import date
 from crm_forecast_snapshots import digest,canonical,unpack
 from crm_forecast import month_index,month_name,blank,finish,MAX_ROWS
-from crm_teams import normalize
+from crm_teams import normalize,validate_month
 
 def require(condition):
     if not condition:raise ValueError('CRM integrity violation')
@@ -52,14 +52,50 @@ def snapshot(c,v):
         vals={key:d[k][key] for key in keys}
         require(all(type(x) is int and x>=0 for x in vals.values()) and d[k]==finish(vals))
 
+def assignment_checks(c,result,members):
+    for table,key,origin,report in (
+        ('crm_assignment_events','opportunity_id','crm_opportunities','crm_assignment_history'),
+        ('crm_customer_assignment_events','contact_id','contacts','crm_customer_assignment_history')):
+        previous={}
+        for e in c.execute('SELECT * FROM '+table+' ORDER BY company_id,'+key+',revision'):
+            co,i=e['company_id'],e[key];scope=(co,i)
+            pair=e['team_id'],e['owner_id'];rev,old=previous.get(scope,(0,(None,None)))
+            try:
+                require(e['revision']==rev+1 and pair!=old and reason(e['reason']))
+                require((pair[0] is None)==(pair[1] is None))
+                sql='SELECT 1 FROM '+origin+' WHERE company_id=? AND id=?'
+                if origin=='contacts':sql+=" AND kind='cliente'"
+                require(c.execute(sql,(co,i)).fetchone() is not None)
+                if pair[0] is not None:
+                    require(pair[1] in members.get((co,pair[0]),set()))
+            except Exception:
+                result[report].append({'company_id':co,key:i,'revision':e['revision']})
+            previous[scope]=(e['revision'],pair)
+
+def goal_checks(c,result,members):
+    previous={}
+    for e in c.execute('SELECT * FROM crm_goal_events ORDER BY company_id,team_id,owner_key,month,revision'):
+        co,tid,owner,month=(e[k] for k in ('company_id','team_id','owner_key','month'))
+        key=(co,tid,owner,month);rev,old=previous.get(key,(0,None))
+        pair=e['target_count'],e['target_cents']
+        try:
+            require(e['revision']==rev+1 and pair!=old and reason(e['reason']))
+            require(validate_month(month)==month and (co,tid) in members)
+            require(owner==0 or owner in members[(co,tid)])
+            require(type(pair[0]) is int and 0<=pair[0]<=10000 and type(pair[1]) is int and 0<=pair[1]<=10**14 and any(pair))
+        except Exception:
+            result['crm_goal_history'].append({'company_id':co,'team_id':tid,'owner_key':owner,'month':month,'revision':e['revision']})
+        previous[key]=(e['revision'],pair)
+
 def checks(c):
-    result={k:[] for k in ('crm_scope_history','crm_team_history','crm_forecast_snapshot_integrity')}
+    result={k:[] for k in ('crm_scope_history','crm_team_history','crm_forecast_snapshot_integrity','crm_assignment_history','crm_customer_assignment_history','crm_goal_history')}
     prev={}
     for v in c.execute('SELECT * FROM crm_scope_events ORDER BY company_id,revision'):
         co=v['company_id'];old=prev.get(co,('company',0))
         if v['revision']!=old[1]+1 or v['mode'] not in ('company','assigned') or v['mode']==old[0] or not reason(v['reason']):
             result['crm_scope_history'].append({'company_id':co,'revision':v['revision']})
         prev[co]=(v['mode'],v['revision'])
+    historic_members={}
     for h in c.execute('SELECT * FROM crm_teams ORDER BY id'):
         co=h['company_id'];tid=h['id']
         try:
@@ -70,9 +106,12 @@ def checks(c):
                 x={'name':e['name'],'center_id':e['center_id'],'leader_id':e['leader_id'],'members':members,'active':bool(e['active']),'reason':e['reason']}
                 require(e['revision']==i and e['active'] in (0,1) and normalize(x)==x)
                 require(all(present(c,'users',uid) for uid in members))
+                historic_members.setdefault((co,tid),set()).update(members)
                 if e['center_id'] is not None:require(c.execute('SELECT 1 FROM centers WHERE company_id=? AND id=?',(co,e['center_id'])).fetchone() is not None)
         except Exception:
             result['crm_team_history'].append({'company_id':co,'team_id':tid})
+    assignment_checks(c,result,historic_members)
+    goal_checks(c,result,historic_members)
     for v in c.execute('SELECT * FROM crm_forecast_snapshots ORDER BY id'):
         try:snapshot(c,v)
         except Exception:result['crm_forecast_snapshot_integrity'].append({'company_id':v['company_id'],'snapshot_id':v['id']})
