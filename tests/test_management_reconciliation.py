@@ -27,9 +27,15 @@ class ManagementReconciliation(base.V03):
   def entry(key,dr,cr,amount,center,post=True):
    j=q(a,'POST',journal,dict(request_key='management-audit-create-'+key,date='2026-01-10',description='Ensayo '+key,center_id=center,
      lines=[dict(account_id=ac[dr],debit=amount,credit=0),dict(account_id=ac[cr],debit=0,credit=amount)]))['id']
-   if post:q(a,'POST',journal+'/'+str(j)+'/post',dict(request_key='management-audit-post-'+key,revision=0))
+   if not post:
+    x=q(a,'GET',journal+'/'+str(j))
+    self.assertEqual(x['status'],'borrador')
+    self.assertTrue(all('id' not in l for l in x['lines']))
+    return None
+   q(a,'POST',journal+'/'+str(j)+'/post',dict(request_key='management-audit-post-'+key,revision=0))
    x=q(a,'GET',journal+'/'+str(j))
-   return next((l['id'] for l in x['lines'] if l['account_id']!=ac['572']),None)
+   self.assertEqual(x['status'],'contabilizado')
+   return next(l['id'] for l in x['lines'] if l['account_id']!=ac['572'])
   income=entry('income','572','700',270000,centers[0])
   commercial=entry('commercial','629','572',75000,centers[0])
   operations=entry('operations','629','572',90000,centers[1])
