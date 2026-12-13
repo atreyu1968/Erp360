@@ -53,6 +53,11 @@ def register_batches(g):
           BEGIN SELECT RAISE(ABORT,'Remesa incompatible'); END""")
         c.execute('CREATE INDEX IF NOT EXISTS sepa_item_portfolio ON treasury_sepa_items(portfolio_id,ordinal)')
         c.execute('PRAGMA user_version=56')
+        c.execute("""CREATE TRIGGER IF NOT EXISTS sepa_no_generic_reversal BEFORE INSERT ON journal_entries
+          WHEN NEW.source_id IS NOT NULL AND EXISTS(SELECT 1 FROM treasury_portfolio p JOIN treasury_sepa_items a ON a.portfolio_id=p.id
+            WHERE p.company_id=NEW.company_id AND p.entry_id=NEW.source_id AND NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=a.batch_id))
+          BEGIN SELECT RAISE(ABORT,'Factura reservada en remesa interna'); END""")
+        # Final schema number is set by the beta migration, after subsequent modules.
     g['migrate']=migrate
     for method,path,fn in [('GET','treasury/sepa/options',options),('GET','treasury/sepa/profiles/{i}',profile_detail),('POST','treasury/sepa/profiles/{i}',profile_save),
         ('GET','treasury/sepa/batches',listing),('POST','treasury/sepa/batches/preview',preview),('POST','treasury/sepa/batches',create),
@@ -67,6 +72,17 @@ def read(c,sql,args):
 def reserved(c,pid,ordinal=None):
     return bool(c.execute("""SELECT 1 FROM treasury_sepa_items i WHERE i.portfolio_id=? AND (? IS NULL OR i.ordinal=?)
       AND NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=i.batch_id)""",(pid,ordinal,ordinal)).fetchone())
+
+def profile_history(c,co,i):
+    out=[]
+    for n,r in enumerate(c.execute('SELECT * FROM treasury_sepa_profiles WHERE company_id=? AND contact_id=? ORDER BY revision',(co,i)),1):
+        try:
+            s=json.loads(r['data'])
+            if digest(r['data'])!=r['data_hash'] or s['contact_id']!=i or s['revision']!=n or r['revision']!=n or type(s['active']) is not bool:raise ValueError()
+            if iban_of(s['iban'])!=s['iban'] or bic_of(s['bic'])!=s['bic']:raise ValueError()
+        except (ValueError,TypeError,KeyError):raise HTTPException(409,'Perfil histórico no íntegro')
+        out.append({**s,'hash':r['data_hash']})
+    return out
 
 def profile(c,co,i):
     v=c.execute('SELECT * FROM treasury_sepa_profiles WHERE company_id=? AND contact_id=? ORDER BY revision DESC LIMIT 1',(co,i)).fetchone()
@@ -83,6 +99,9 @@ def profile_detail(co:int,i:int,r:Request):
 def profile_save(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);t=one(c,'SELECT * FROM contacts WHERE company_id=? AND id=? AND active=1',(co,i))
+        if c.execute("""SELECT 1 FROM treasury_sepa_items a JOIN treasury_portfolio p ON p.id=a.portfolio_id
+          JOIN accounting_external_documents d ON d.id=p.document_id AND d.company_id=p.company_id
+          WHERE p.company_id=? AND d.contact_id=? AND NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=a.batch_id)""",(co,i)).fetchone():raise HTTPException(409,'Cancela las reservas activas antes de modificar el perfil bancario')
         old=profile(c,co,i);rev=old['revision'] if old else 0
         if type(d.get('revision')) is not int or d['revision']!=rev:raise HTTPException(409,'Revisión desactualizada')
         if type(d.get('active')) is not bool:raise HTTPException(422,'Estado obligatorio')
@@ -158,7 +177,7 @@ def create(co:int,r:Request,d:dict):
         old=c.execute('SELECT id,request_data FROM treasury_sepa_batches WHERE company_id=? AND request_key=?',(co,key)).fetchone()
         if old:
             if old['request_data']!=req:raise HTTPException(409,'Identificador reutilizado')
-            return {'id':old['id'],'replayed':True}
+            return {'id':saved(c,co,old['id'])['id'],'replayed':True}
         p=proposal(c,co,d);raw=canonical(p);h=digest(raw)
         if d.get('confirm') is not True or d.get('preview_hash')!=h:raise HTTPException(409,'Confirma propuesta vigente')
         i=c.execute('INSERT INTO treasury_sepa_batches(company_id,treasury_id,code,data,data_hash,request_key,request_data,created_by) VALUES(?,?,?,?,?,?,?,?)',(co,p['treasury_id'],p['code'],raw,h,key,req,u['id'])).lastrowid
