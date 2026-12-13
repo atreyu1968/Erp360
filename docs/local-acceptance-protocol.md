@@ -42,3 +42,23 @@ Estado inicial: pendiente de ejecutar en equipos representativos. Este documento
 - Aprobación legal/comercial:
 
 No marcar apto para publicación estable mientras haya incidencias críticas, pruebas obligatorias sin ejecutar o riesgos de pérdida, acceso cruzado o incumplimiento no tratados. La decisión de piloto debe especificar alcance y exclusión de datos reales cuando corresponda.
+
+## FUN-01 — ensayo transversal automatizado
+
+El archivo `tests/test_business_circuit.py` añade un circuito HTTP con datos ficticios en SQLite temporal, reutilizando el escenario de dos empresas y usuarios independientes. Se compran 10 unidades a 40 EUR con IGIC simulado del 7 %, se reciben primero 4 unidades y después las 6 restantes, y se comprueba que no se permite contabilizar el documento externo vinculado antes de completar la recepción. Se vende a continuación 2 unidades a 100 EUR, con reserva, expedición y preparación de factura no fiscal. Se registran y contabilizan dos documentos externos ficticios, se admite su saldo en cartera, se cobra íntegramente la venta y se paga parcialmente la compra. No se emiten facturas fiscales ni se ejecutan operaciones bancarias.
+
+| Magnitud esperada | Resultado de referencia |
+|---|---:|
+| Compra (base + IGIC) | 400,00 + 28,00 = 428,00 EUR |
+| Venta (base + IGIC) | 200,00 + 14,00 = 214,00 EUR |
+| Existencias finales | 8 unidades |
+| Valor final FIFO / PMP | 320,00 EUR / 320,00 EUR |
+| Cobro | 214,00 EUR |
+| Pago parcial | 200,00 EUR |
+| Saldo de cliente / proveedor pendiente | 0,00 EUR / 228,00 EUR |
+| Variación de caja | +14,00 EUR |
+| Asientos esperados | 4 |
+
+Se exige además igualdad debe/haber de las facturas, ausencia de movimientos de almacén duplicados, repetición idempotente de operaciones, aislamiento de la segunda empresa e informe de integridad sin errores. Los importes son expectativas de la prueba, no resultados observados hasta que finalice CI. El ensayo no acredita normativa fiscal, inventario contable de cierre, conciliación bancaria real ni aceptación de un cliente.
+
+Ejecución individual desde la raíz con dependencias de desarrollo instaladas: `python -m unittest discover -s tests -p test_business_circuit.py -v`. También se integra en la regresión general por descubrimiento de unittest. Estado: código publicado, ejecución pendiente.
