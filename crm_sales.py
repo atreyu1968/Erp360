@@ -3,11 +3,13 @@ from fastapi import Request,HTTPException
 from crm_opportunities import access,get as opportunity,latest,origin,OPEN
 from crm_acl import require_opportunity
 from crm_teams import admin
+from crm_sales_finance import register_financial_trace,capabilities,trace_finance,unknown_movements
 
 PAGE=100
 KINDS=('presupuesto','pedido','albaran','factura_borrador')
 
 def register_crm_sales(g):
+    register_financial_trace(g)
     globals().update({k:g[k] for k in ('app','db','permit','rows','one','audit','convert_document')})
     previous=g['migrate']
     def migrate(c):
@@ -141,11 +143,14 @@ def listing(co:int,i:int,r:Request,offset:int=0):
         except HTTPException as e:
             if e.status_code!=403:raise
             logistics_access=False
+        permissions=capabilities(c,u,co)
+        unknown=unknown_movements(c,co,permissions) if items else {}
         for v in items:
             docs,ok=trace(c,co,v['quotation_id'])
             v.update(documents=docs,consistent=ok and bool(docs) and docs[0]['contact_id']==p['resolved_contact_id'])
             v['logistics']=logistics(c,co,docs) if logistics_access and v['consistent'] else None
-        return {'items':items,'count':n,'offset':offset,'page_size':PAGE,'resolved_contact_id':p['resolved_contact_id'],'logistics_access':logistics_access,
+            v['finance']=trace_finance(c,co,docs,permissions,unknown) if v['consistent'] else None
+        return {'items':items,'count':n,'offset':offset,'page_size':PAGE,'resolved_contact_id':p['resolved_contact_id'],'logistics_access':logistics_access,'financial_permissions':permissions,
           'note':'Trazabilidad de documentos comerciales existentes. Los importes de cada etapa no se suman entre sí. Una factura borrador no equivale a factura emitida, ingreso o cobro.'}
 
 def history(co:int,i:int,r:Request,offset:int=0):
