@@ -30,9 +30,10 @@ def latency(samples):
     return {'samples_ms':samples,'median_ms':median(samples),'p95_ms':ordered[ceil(.95*len(ordered))-1],
             'max_ms':ordered[-1]}
 
-def concurrent_reads(clients,path,size,requests_per_user):
-    gate=Barrier(len(clients))
-    def worker(client):
+def concurrent_reads(workloads,requests_per_user):
+    gate=Barrier(len(workloads))
+    def worker(workload):
+        client,path,size,weighted=workload
         gate.wait(timeout=30)
         timings=[]
         for _ in range(requests_per_user):
@@ -40,23 +41,24 @@ def concurrent_reads(clients,path,size,requests_per_user):
             r=client.get(path)
             timings.append(round((perf_counter()-start)*1000,3))
             if r.status_code!=200:raise AssertionError(f'HTTP {r.status_code}')
-            if r.json()['totals']['open_count']!=size:raise AssertionError('Concurrent total mismatch')
+            totals=r.json()['totals']
+            if totals['open_count']!=size or totals['weighted_cents']!=weighted:raise AssertionError('Concurrent tenant total mismatch')
         return timings
     tracemalloc.start()
     start=perf_counter()
     try:
-        with ThreadPoolExecutor(max_workers=len(clients)) as pool:
-            futures=[pool.submit(worker,c) for c in clients]
+        with ThreadPoolExecutor(max_workers=len(workloads)) as pool:
+            futures=[pool.submit(worker,w) for w in workloads]
             samples=[v for f in futures for v in f.result(timeout=180)]
         elapsed=perf_counter()-start
         _,peak=tracemalloc.get_traced_memory()
     finally:tracemalloc.stop()
-    return {'sessions':len(clients),'requests':len(samples),'failed':0,
+    return {'sessions':len(workloads),'requests':len(samples),'failed':0,
             'elapsed_seconds':round(elapsed,3),'requests_per_second':round(len(samples)/elapsed,2),
             'peak_traced_python_bytes':peak,**latency(samples)}
 
-def run(size=1000,repeats=3,users=0,requests_per_user=3):
-    if not 1<=size<=20000 or not 1<=repeats<=10 or not 0<=users<=25 or not 1<=requests_per_user<=20:raise ValueError('Invalid benchmark parameters')
+def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1):
+    if not 1<=size<=20000 or not 1<=repeats<=10 or not 0<=users<=25 or not 1<=requests_per_user<=20 or not 1<=companies<=5 or (companies>1 and users<companies):raise ValueError('Invalid benchmark parameters')
     import app as erp
     from fastapi.testclient import TestClient
     from crm_teams import current_assignment,bulk_assignments
@@ -108,17 +110,45 @@ def run(size=1000,repeats=3,users=0,requests_per_user=3):
                 if users:
                     from contextlib import ExitStack
                     with ExitStack() as stack:
-                        sessions=[]
+                        tenants=[(client,pa,size,size*5000)]
+                        # Each extra tenant has a distinct monetary total, even for equal record counts.
+                        for n in range(1,companies):
+                            admin_email=f'benchmark-admin-{n}@example.org'
+                            tenant=post(root,'/api/companies',dict(name=f'Synthetic tenant {n}',tax_id=f'BENCH-{n}',region='IGIC',admin_email=admin_email,admin_password=pw))['id']
+                            administrator=stack.enter_context(TestClient(erp.app,headers={'X-ERP-Request':'1'}))
+                            post(administrator,'/api/login',dict(email=admin_email,password=pw))
+                            path='/api/c/'+str(tenant)
+                            directory=administrator.get(path+'/users');directory.raise_for_status();actor=directory.json()[0]['id']
+                            contact=post(administrator,path+'/contacts',dict(kind='cliente',name=f'Synthetic customer {n}'))['id']
+                            team=post(administrator,path+'/crm/teams',dict(code='B',name=f'Team tenant {n}',center_id=None,leader_id=actor,members=[actor],active=True,reason='Benchmark'))['id']
+                            amount=10000+n*2000
+                            with erp.db() as c:
+                                c.execute('BEGIN IMMEDIATE')
+                                for k in range(size):
+                                    oid=c.execute('INSERT INTO crm_opportunities(company_id,contact_id,created_by) VALUES(?,?,?)',(tenant,contact,actor)).lastrowid
+                                    c.execute("""INSERT INTO crm_opportunity_events(company_id,opportunity_id,revision,title,amount_cents,probability_bp,expected_close,stage,reason,actor)
+                                        VALUES(?,?,1,?,?,5000,?,'deteccion','Benchmark',?)""",(tenant,oid,f'Opportunity {k}',amount,today,actor))
+                                    c.execute("""INSERT INTO crm_assignment_events(company_id,opportunity_id,revision,team_id,owner_id,reason,actor)
+                                        VALUES(?,?,1,?,?,'Benchmark',?)""",(tenant,oid,team,actor,actor))
+                            tenants.append((administrator,path,size,size*(amount//2)))
+                        workloads=[];denied=0
                         for n in range(users):
+                            administrator,path,expected,weighted=tenants[n%companies]
                             email='benchmark-reader-'+str(n)+'@example.org'
-                            reader=post(client,pa+'/users',dict(email=email,password=pw,role='consulta'))['id']
+                            reader=post(administrator,path+'/users',dict(email=email,password=pw,role='consulta'))['id']
                             rights={k:'none' for k in erp.MODULES};rights.update(crm='read',clientes='read')
-                            changed=client.put(pa+'/users/'+str(reader),json=dict(role='consulta',permissions=rights))
+                            changed=administrator.put(path+'/users/'+str(reader),json=dict(role='consulta',permissions=rights))
                             changed.raise_for_status()
                             session=stack.enter_context(TestClient(erp.app,headers={'X-ERP-Request':'1'}))
                             post(session,'/api/login',dict(email=email,password=pw))
-                            sessions.append(session)
-                        result['concurrent_dashboard']=concurrent_reads(sessions,pa+'/crm/dashboard',size,requests_per_user)
+                            for _,foreign,_,_ in tenants:
+                                if foreign!=path:
+                                    if session.get(foreign+'/crm/dashboard').status_code!=403:raise AssertionError('Tenant isolation failed')
+                                    denied+=1
+                            workloads.append((session,path+'/crm/dashboard',expected,weighted))
+                        result['concurrent_dashboard']=concurrent_reads(workloads,requests_per_user)
+                        result['concurrent_dashboard'].update(companies=companies,total_opportunities=size*companies,cross_tenant_denials=denied,
+                            expected_weighted_cents=[t[3] for t in tenants])
                 return result
         finally:erp.DB=original
 
@@ -128,5 +158,6 @@ if __name__=='__main__':
     p.add_argument('--repeats',type=int,default=3)
     p.add_argument('--users',type=int,default=0)
     p.add_argument('--requests-per-user',type=int,default=3)
+    p.add_argument('--companies',type=int,default=1)
     a=p.parse_args()
-    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user),indent=2,ensure_ascii=False))
+    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user,a.companies),indent=2,ensure_ascii=False))

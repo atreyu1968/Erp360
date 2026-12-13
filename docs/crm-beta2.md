@@ -13,3 +13,9 @@ Candidato experimental: se eleva el máximo de 200 a 2.000 cadenas actuales y se
 ## Carga de lectura concurrente
 
 `python crm_benchmark.py --size 5000 --repeats 3 --users 10 --requests-per-user 5` crea lectores sintéticos distintos con acceso CRM/clientes, sincroniza el inicio de las consultas HTTP mediante barrera y verifica los totales de cada respuesta. Informa mediana, p95 por rango más próximo, máximo, solicitudes/segundo y pico de memoria Python trazada durante el ensayo. La memoria no es RSS ni mide todos los recursos nativos; tracemalloc añade sobrecoste. TestClient ejecuta ASGI en el mismo proceso, no simula red ni servidor desplegado. No mide carga de escritura ni múltiples empresas. Máximo 25 sesiones y 20 consultas por sesión. CI ensaya tres lectores y seis solicitudes con 250 oportunidades; sin umbrales de tiempo. Pendiente ejecución.
+
+## Primer resultado y carga multiempresa
+
+La ejecución [49149024677](https://github.com/atreyu1968/Erp360/actions/runs/49149024677) superó 547 pruebas. En 250 oportunidades y 10 equipos, una repetición (Python 3.12.16 / SQLite 3.46.1): asignación individual 1.000 consultas y 11,686 ms; por lote 32 consultas y 1,765 ms; cuadro de mando 38 consultas y 3,554 ms; previsión 36 consultas y 2,695 ms. Equivalencia exacta. No es un ensayo de carga de producción.
+
+Se añade `--companies` (1 a 5; para más de una empresa se exige al menos un lector por empresa). Cada empresa tiene `--size` oportunidades y un total ponderado diferente; se valida tanto número de oportunidades como importe en cada respuesta concurrente. Se ensayan los accesos ajenos (403) antes de cronometrar. CI: 2 empresas, 500 oportunidades totales, 3 lectores, 6 solicitudes cronometradas y 3 denegaciones. Ejemplo ampliado: `python crm_benchmark.py --size 5000 --repeats 3 --companies 3 --users 15 --requests-per-user 5`. Solo datos temporales sintéticos. Pendiente CI, carga de escritura y mediciones de despliegue real.
