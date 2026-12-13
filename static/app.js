@@ -2207,14 +2207,14 @@ async function managementBudgetDetail(base,i,revision=null){
  '<p>Partidas: '+d.snapshot.items.length+(d.snapshot.items.length>200?' · Mostrando primeras 200':'')+'</p>'+
  (current&&access('gestion',true)?'<button type="button" class="mini" id="mbedit">Nueva revisión</button>':'')+
  (current&&d.state==='draft'&&!d.own_revision&&access('gestion_aprobacion',true)?'<button type="button" class="mini" id="mbapprove">Aprobar revisión</button>':'')+
- '<button type="button" class="mini" id="mbcompare">Comparar revisión</button><button type="button" class="mini" id="mbexecution">Ejecución presupuestaria</button>'+
+ '<button type="button" class="mini" id="mbcompare">Comparar revisión</button><button type="button" class="mini" id="mbexecution">Ejecución presupuestaria</button><button type="button" class="mini" id="mbforecast">Previsión económica</button>'+
  (d.approved_revision?'<button type="button" class="mini" id="mbapproved">Comparar última aprobada</button>':'')+
  '<h3>Historial</h3>'+table(['Revisión','Estado','Responsable','Motivo','Acción'],d.history.map(v=>[v.revision,esc(v.state),v.actor,esc(v.reason),'<button type="button" class="mini" data-mbrev="'+v.revision+'">Ver</button>']))+
  '<button type="button" class="mini" id="mbback">Volver</button>',null);
  $('save').classList.add('hidden');$('mbback').onclick=()=>managementBudgets(base,d.budget.year_id);
  if($('mbedit'))$('mbedit').onclick=()=>managementBudgetEdit(base,o,d);
  if($('mbapprove'))$('mbapprove').onclick=()=>modal('Aprobar presupuesto R'+d.revision,'<p class="notice">Se conservará la revisión aprobada como referencia histórica.</p>'+field('reason','Motivo'),f=>api(path+'/approve','POST',{revision:d.revision,digest:d.digest,reason:f.reason}));
- $('mbcompare').onclick=()=>managementBudgetComparison(base,i,d.revision);$('mbexecution').onclick=()=>managementExecution(base,i,d.revision);
+ $('mbcompare').onclick=()=>managementBudgetComparison(base,i,d.revision);$('mbexecution').onclick=()=>managementExecution(base,i,d.revision);$('mbforecast').onclick=()=>managementForecast(base,i,d.revision);
  if($('mbapproved'))$('mbapproved').onclick=()=>managementBudgetComparison(base,i,d.approved_revision);
  $('fields').querySelectorAll('[data-mbrev]').forEach(b=>b.onclick=()=>managementBudgetDetail(base,i,Number(b.dataset.mbrev)));
  }catch(e){if(base===p())toast(e.message)}
@@ -2532,5 +2532,47 @@ async function projectReport(base,year,dim,i,filters={}){
  $('save').classList.add('hidden');prefill({first:d.first,last:d.last,cut:d.scope.as_of,acut:d.allocation_cut});
  $('prrun').onclick=()=>{if(!$('form').reportValidity())return;const o={first:$('f_first').value,last:$('f_last').value,as_of:$('f_cut').value,allocation_cut:$('f_acut').value};if(d.revision!==null)o.revision=d.revision;projectReport(base,year,dim,i,o)};
  $('prrback').onclick=()=>projectDetail(base,year,dim,i);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function managementForecast(base,i,revision,filters={}){
+ const g=++modalGeneration,path=base+'/management/budgets/'+i+'/forecast',qs=new URLSearchParams({revision,...filters});
+ try{const d=await api(path+'?'+qs);if(base!==p()||g!==modalGeneration)return;
+ const sc=d.scenarios,params={revision:d.revision,completed:d.completed,as_of:d.as_of,
+ con_income:sc.conservador.income_bp,con_expense:sc.conservador.expense_bp,base_income:sc.base.income_bp,base_expense:sc.base.expense_bp,fav_income:sc.favorable.income_bp,fav_expense:sc.favorable.expense_bp};
+ if(d.center_id!==null)params.center_id=d.center_id;
+ if(d.liquidity){params.cash_cutoff=d.liquidity.cutoff;params.cash_horizon=d.liquidity.horizon;params.cash_minimum=d.liquidity.minimum}
+ const url=fmt=>'/api'+path+'/export?'+new URLSearchParams({...params,format:fmt});
+ const names={conservador:'Conservador',base:'Base',favorable:'Favorable'};
+ const totals=v=>[eur(v.projected_income_cents),eur(v.projected_expense_cents),eur(v.projected_margin_cents),eur(v.variance_cents)];
+ const factorField=(id,label)=>field(id,label,'number',true,'min="0" max="300" step="0.01"');
+ const cash=access('tesoreria');
+ modal('Previsión económica','<p class="notice">'+esc(d.note)+' · '+(d.state==='approved'?'Referencia aprobada':'Simulación de borrador')+' · R'+d.revision+'</p>'+
+ '<div class="recordgrid">'+select('completed','Último período realizado',[[0,'Ninguno'],...d.period_options.map(v=>[v.ordinal,v.ordinal+' · '+v.end_date])])+
+ select('center','Centro',[['all','Todos'],['0','Sin centro'],...d.center_options.map(v=>[v.id,v.code+' · '+v.name])])+
+ field('cut','Corte contable','number',true,'min="0" max="'+d.latest_number+'" step="1"')+'</div>'+
+ '<h3>Hipótesis sobre el presupuesto restante (%)</h3><div class="recordgrid">'+factorField('con_income','Ingresos conservador')+factorField('con_expense','Gastos conservador')+
+ factorField('base_income','Ingresos base')+factorField('base_expense','Gastos base')+factorField('fav_income','Ingresos favorable')+factorField('fav_expense','Gastos favorable')+'</div>'+
+ (cash?'<h3>Liquidez independiente (todos los centros)</h3><label><input id="mfcash" type="checkbox"> Incluir previsión de tesorería</label><div class="recordgrid">'+
+ field('cash_cutoff','Fecha base','date',false)+field('cash_horizon','Horizonte (días)','number',false,'min="1" max="366" step="1"')+
+ field('cash_minimum','Saldo mínimo (€)','number',false,'min="0" step="0.01"')+'</div>':'')+
+ '<button type="button" class="mini" id="mfrun">Recalcular escenarios</button>'+
+ (d.missing_future_periods.length?'<p class="notice">Sin presupuesto futuro en períodos: '+d.missing_future_periods.join(', ')+'</p>':'')+
+ '<h3>Resultado previsto al cierre</h3>'+table(['Escenario','Ingresos','Gastos','Resultado','Desviación'],Object.entries(sc).map(([k,v])=>[names[k],...totals(v.totals)]))+
+ '<h3>Evolución acumulada</h3>'+table(['Período','Origen','Conservador','Base','Favorable'],sc.base.periods.map((v,n)=>[v.ordinal,v.source==='actual'?'Realizado':'Hipótesis',...Object.keys(names).map(k=>eur(sc[k].periods[n].cumulative_margin_cents))]))+
+ '<p class="notice">Movimientos de períodos posteriores excluidos de la proyección: ingresos '+eur(sc.base.totals.future_posted_income_cents)+' · gastos '+eur(sc.base.totals.future_posted_expense_cents)+'. Revisa el período realizado para evitar omisiones.</p>'+
+ (d.liquidity?'<h3>Previsión de liquidez</h3><p class="notice">'+esc(d.liquidity.note)+'</p>'+
+ table(['Escenario','Saldo inicial','Saldo final','Mínimo','Déficit máximo','Primer déficit'],Object.entries(d.liquidity.scenarios).map(([k,v])=>[names[k],eur(v.opening),eur(v.closing),eur(v.lowest_balance),eur(v.maximum_gap),esc(v.first_gap_date||'—')]))+
+ '<h3>Advertencias y exclusiones</h3>'+Object.entries(d.liquidity.scenarios).map(([k,v])=>'<p><strong>'+names[k]+'</strong></p>'+table(['Exclusión','Valor'],Object.entries(v.excluded).map(([n,a])=>[esc(n),n==='past_manual'?a:eur(a)]))+'<p>'+v.warnings.map(esc).join(' · ')+'</p>').join(''):'')+
+ '<p><a download href="'+esc(url('xlsx'))+'">Descargar Excel</a> · <a download href="'+esc(url('pdf'))+'">Descargar PDF</a></p><button type="button" class="mini" id="mfback">Volver</button>',null);
+ $('save').classList.add('hidden');
+ prefill({completed:d.completed,center:d.center_id??'all',cut:d.as_of,con_income:params.con_income/100,con_expense:params.con_expense/100,base_income:params.base_income/100,base_expense:params.base_expense/100,fav_income:params.fav_income/100,fav_expense:params.fav_expense/100});
+ if(cash){$('mfcash').checked=!!d.liquidity;prefill({cash_cutoff:d.liquidity?.cutoff||'',cash_horizon:d.liquidity?.horizon||90,cash_minimum:(d.liquidity?.minimum||0)/100})}
+ $('mfrun').onclick=()=>{if(!$('form').reportValidity())return;const o={completed:$('f_completed').value,as_of:$('f_cut').value};
+ if($('f_center').value!=='all')o.center_id=$('f_center').value;
+ for(const k of ['con_income','con_expense','base_income','base_expense','fav_income','fav_expense'])o[k]=Math.round(Number($('f_'+k).value)*100);
+ if(cash&&$('mfcash').checked){if(!$('f_cash_cutoff').value){toast('Indica la fecha base de tesorería');return}if(o.center_id!==undefined){toast('Selecciona todos los centros para liquidez');return}o.cash_cutoff=$('f_cash_cutoff').value;o.cash_horizon=$('f_cash_horizon').value;o.cash_minimum=Math.round(Number($('f_cash_minimum').value)*100)}
+ managementForecast(base,i,d.revision,o)};
+ $('mfback').onclick=()=>managementBudgetDetail(base,i,d.revision);
  }catch(e){if(base===p())toast(e.message)}
 }
