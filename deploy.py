@@ -188,6 +188,47 @@ def recover(root,source,output):
     print('Base activa intacta. No se ha realizado una sustitución automática.',flush=True)
     return output
 
+def prepare_restored_database(release,stage):
+    """Invalidate restored sessions and verify the isolated database before publication."""
+    with contextlib.closing(sqlite3.connect(stage)) as c:
+        c.execute('PRAGMA foreign_keys=ON')
+        c.execute('DELETE FROM sessions')
+        c.execute('DELETE FROM hr_portal_sessions')
+        c.commit()
+        if c.execute('PRAGMA journal_mode=DELETE').fetchone()[0]!='delete':raise RuntimeError('No se pudo aislar el fichero restaurado')
+    subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(stage)],cwd=release,check=True)
+    if any(os.path.lexists(str(stage)+suffix) for suffix in ('-wal','-shm','-journal')):
+        raise RuntimeError('Persisten ficheros auxiliares de la recuperación')
+
+def restore_new(root,source,confirm=False):
+    """Recover into a freshly installed, uninitialized, local-only instance."""
+    if not confirm:raise RuntimeError('La recuperación en otro equipo requiere --confirm-restore')
+    release,m=active(root)
+    from admin import network
+    if network(root)['host']!='127.0.0.1':
+        raise RuntimeError('Configura primero el nuevo equipo en modo Desktop')
+    if os.path.lexists(root/'tls-config.json'):
+        raise RuntimeError('Retira la configuración TLS del destino antes de recuperar')
+    live=database(root)
+    live.parent.mkdir(parents=False,exist_ok=True)
+    info=live.parent.lstat()
+    if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or
+            getattr(info,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0x400)):
+        raise RuntimeError('Directorio de datos redirigido o inválido')
+    def require_empty():
+        if any(os.path.lexists(str(live)+suffix) for suffix in ('','-wal','-shm','-journal')):
+            raise RuntimeError('El destino debe estar sin inicializar y sin ficheros auxiliares')
+    require_empty()
+    with tempfile.TemporaryDirectory(prefix='erp360-transfer-',dir=live.parent) as tmp:
+        stage=Path(tmp)/'restored.sqlite3'
+        recover(root,source,stage)
+        prepare_restored_database(release,stage)
+        if schema(stage)!=m['schema']:raise RuntimeError('Esquema de recuperación incompatible')
+        require_empty()
+        publish_backup(stage,live)
+    print('Datos recuperados en el nuevo equipo. Mantén acceso local y revisa usuarios, claves, licencias y HTTPS antes de habilitar LAN.',flush=True)
+    return live
+
 def restore(root,source,confirm=False):
     """Offline, explicitly confirmed replacement; preserve the pre-restore snapshot."""
     if not confirm:raise RuntimeError('La restauración requiere --confirm-restore; se perderán cambios posteriores a la copia')
@@ -201,13 +242,7 @@ def restore(root,source,confirm=False):
         stage=Path(tmp)/'restored.sqlite3'
         recover(root,source,stage)
         # Never revive authenticated sessions contained in an older backup.
-        with contextlib.closing(sqlite3.connect(stage)) as c:
-            c.execute('PRAGMA foreign_keys=ON')
-            c.execute('DELETE FROM sessions')
-            c.execute('DELETE FROM hr_portal_sessions')
-            c.commit()
-            if c.execute('PRAGMA journal_mode=DELETE').fetchone()[0]!='delete':raise RuntimeError('No se pudo aislar el fichero restaurado')
-        subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(stage)],cwd=release,check=True)
+        prepare_restored_database(release,stage)
         # Do not detach WAL files manually. Reject if a connection remains busy.
         with contextlib.closing(sqlite3.connect(live,timeout=2)) as c:
             if c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:raise RuntimeError('Base ocupada; detén todos los procesos ERP360')
@@ -399,7 +434,7 @@ def start(root,host,port,secure,managed=False,unattended=False,cert=None,key=Non
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due','stop-unattended','runtime-audit'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','restore-new','backup-policy','backup-due','stop-unattended','runtime-audit'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
@@ -419,14 +454,14 @@ def main():
         parser.error('--interval-hours y --keep requieren backup-policy')
     if args.action=='recover' and (args.source is None or args.output is None):
         parser.error('recover requiere --source y --output')
-    if args.action=='restore' and args.source is None:
-        parser.error('restore requiere --source')
-    if args.action not in ('recover','restore') and args.source is not None:
-        parser.error('--source requiere recover o restore')
+    if args.action in ('restore','restore-new') and args.source is None:
+        parser.error('restore y restore-new requieren --source')
+    if args.action not in ('recover','restore','restore-new') and args.source is not None:
+        parser.error('--source requiere recover, restore o restore-new')
     if args.action!='recover' and args.output is not None:
         parser.error('--output requiere recover')
-    if args.action!='restore' and args.confirm_restore:
-        parser.error('--confirm-restore requiere restore')
+    if args.action not in ('restore','restore-new') and args.confirm_restore:
+        parser.error('--confirm-restore requiere restore o restore-new')
     if (args.ssl_certfile is not None or args.ssl_keyfile is not None) and args.action!='start':parser.error('TLS requiere start')
     if (args.managed or args.unattended) and args.action!='start':parser.error('El modo de servidor requiere start')
     if args.unattended and args.host not in ('127.0.0.1','0.0.0.0'):parser.error('Modo autónomo: dirección no admitida')
@@ -443,6 +478,7 @@ def main():
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)
             elif args.action=='restore':restore(root,args.source,args.confirm_restore)
+            elif args.action=='restore-new':restore_new(root,args.source,args.confirm_restore)
             elif args.action=='backup-policy':
                 active(root);configure_policy(root,args.interval_hours,args.keep)
             elif args.action=='runtime-audit':
