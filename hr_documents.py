@@ -1,11 +1,13 @@
 """Opt-in encrypted PDF custody. Metadata is deliberately minimal."""
-import os,secrets,hashlib
+import argparse,secrets,sqlite3
+from pathlib import Path
+from contextlib import closing
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes
 from cryptography.exceptions import InvalidTag
 from fastapi import Request,HTTPException,Response
-from hr_private import lab_key,check_key,access as private_access
+from hr_private import lab_key,master,check_key,access as private_access
 from hr_portal import identity
 
 MAX_BYTES=5*1024*1024
@@ -52,7 +54,9 @@ def register_documents(g):
 def document_key(c,initialize=False):
     master=lab_key()
     check_key(c,master,initialize)
-    return HKDF(algorithm=hashes.SHA256(),length=32,salt=None,info=b'ERP360/HR_DOCUMENTS/v1').derive(master)
+    return derive(master)
+def derive(key):
+    return HKDF(algorithm=hashes.SHA256(),length=32,salt=None,info=b'ERP360/HR_DOCUMENTS/v1').derive(key)
 def aad(co,i,j,v):
     return f'ERP360/HR_DOCUMENTS/v1/{co}/{i}/{j}/{v}'.encode('ascii')
 def scope(c,co,i,j):
@@ -154,3 +158,22 @@ def worker_download(j:int,r:Request,version:int):
         raw=clear(c,co,i,j,v,document_key(c))
         audit(c,{'id':x['actor_id']},co,'hr.document.worker_download',f'{j}/{v}')
         return response(raw,j,v)
+
+def verify_database(path):
+    p=Path(path)
+    if not p.is_absolute() or not p.is_file():raise ValueError('Base de datos no encontrada')
+    secret=master()
+    with closing(sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)) as c:
+        c.row_factory=sqlite3.Row;c.execute('BEGIN')
+        check_key(c,secret);key=derive(secret);count=0
+        for x in c.execute('SELECT * FROM hr_document_versions'):
+            try:validate_pdf(AESGCM(key).decrypt(x['nonce'],x['ciphertext'],aad(x['company_id'],x['worker_id'],x['document_id'],x['version'])))
+            except (InvalidTag,ValueError,HTTPException):raise ValueError('Documento cifrado no verificable')
+            count+=1
+        return count
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description='Verificar documentos cifrados sin extraer PDF ni modificar la base')
+    parser.add_argument('command',choices=['verify']);parser.add_argument('--path',required=True)
+    args=parser.parse_args()
+    try:print('Versiones documentales verificadas:',verify_database(args.path))
+    except (OSError,ValueError,sqlite3.Error,HTTPException):raise SystemExit('Verificación no completada; revisa clave, ruta y datos.')
