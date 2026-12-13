@@ -91,7 +91,7 @@ function hero(title,sub,button=''){return `<div class="hero"><div><div class="ey
 async function render(){remoteCatalogue=null;let n=++seq,root=$('content');root.innerHTML='<p class="muted">Cargando…</p>';try{let html='',action=null,post=null;const c=company();if(active==='Empresas'){let a=await api('/companies');html=hero('Administración de empresas','Alta de organizaciones y asignación del administrador inicial','Nueva empresa')+table(['Empresa','NIF','Régimen'],a.map(x=>[esc(x.name),esc(x.tax_id),esc(x.region)]));action=()=>modal('Nueva empresa',field('name','Razón social')+field('tax_id','NIF')+select('region','Fiscalidad',[['IGIC','IGIC · Canarias'],['IVA','IVA']])+field('admin_email','Correo del administrador','email')+field('admin_password','Contraseña inicial (solo usuario nuevo)','password',false),async d=>{await api('/companies','POST',d);me=await api('/me');$('company').innerHTML=me.companies.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!me.companies.length;if(!co)co=me.companies[0]?.id??null;if(co)$('company').value=co;nav()})}
 else if(!c){html=hero('Bienvenido a ERP360','No tienes empresas asignadas. Contacta con el administrador de la plataforma.');}
 else if(active==='Inicio'){let [ct,pr,ds]=await Promise.all([api(p()+'/contacts'),access('articulos')?api(p()+'/products'):[],access('ventas')?api(p()+'/documents'):[]]);let drafts=ds.filter(x=>x.kind==='factura_borrador');let stats=[['Clientes',ct.filter(x=>x.kind==='cliente').length,'users','#7664e9'],['Proveedores',ct.filter(x=>x.kind==='proveedor').length,'cart','#12a789'],['Artículos',pr.length,'box','#e89d39'],['Borradores de factura',eur(drafts.reduce((a,x)=>a+x.total,0)),'doc','#3e89e9']];html=hero('Tu empresa, bajo control.',c.name+' · '+c.region,access('ventas',true)?'Nuevo documento':'')+'<div class="sectionhead"><h2>Actividad comercial</h2><small>Datos reales de la empresa</small>'+(access('gestion')?'<button class="mini" id="managementhome">Cuadro de mando de dirección</button>':'')+'</div><div class="cards">'+stats.filter((x,i)=>access(['clientes','proveedores','articulos','ventas'][i])).map(x=>`<div class="card kpi"><div class="khead">${x[0]}${tile(x[2],x[3])}</div><strong>${x[1]}</strong><span class="sub">Registro acumulado</span></div>`).join('')+'</div><div class="sectionhead"><h2>Áreas operativas</h2><small>Versión 0.7 beta 1</small></div><div class="modules">'+modules.filter(x=>moduleKeys[x[0]]&&moduleVisible(x[0])).map(x=>`<button class="module" data-open="${x[0]}">${tile(x[2],x[3])}<div><b>${x[0]}</b><small>${x[1]}</small></div></button>`).join('')+'</div><div class="sectionhead"><h2>Últimos documentos</h2></div>'+docTable(ds.slice(0,6),false)+'<div class="sectionhead"><h2>Próximos módulos</h2></div><div class="modules">'+pending.map(x=>`<div class="module">${tile('clock','#64748b')}<div><b>${x}</b><small>No disponible todavía</small></div></div>`).join('')+'</div>';action=newDoc;post=()=>{document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>go(b.dataset.open));if($('managementhome'))$('managementhome').onclick=()=>managementDashboardHome(p())}}
-else if(active==='CRM'){const base=p();html=hero('CRM · Prospectos',c.name,access('crm',true)?'Nuevo prospecto':'')+'<div id="crmregister"></div>';action=()=>crmEdit(base);post=()=>crmList(base)}
+else if(active==='CRM'){const base=p(),board=crmBoardState?.base===base&&access('clientes');html=hero(board?'CRM · Embudo comercial':'CRM · Prospectos',c.name,access('crm',true)?(board?'Nueva oportunidad':'Nuevo prospecto'):'')+'<div id="crmregister"></div>';action=()=>board?opportunityCreate(base):crmEdit(base);post=()=>board?crmBoardLoad(base):crmList(base)}
 else if(['Clientes','Proveedores'].includes(active)){let k=active==='Clientes'?'cliente':'proveedor',a=(await api(p()+'/contacts')).filter(x=>x.kind===k),allow=access(moduleKeys[active],true);html=hero(active,c.name,allow?'Nuevo '+k:'')+table(['Nombre','NIF','Correo','Municipio','Estado','Ficha'],a.map(x=>[esc(x.name),esc(x.tax_id),esc(x.email),esc(x.city),status(x.active),editBtn(x.id,allow)]));action=()=>editRecord('contacts',null,k,allow);post=()=>bindEdit(a,x=>editRecord('contacts',x,k,allow))}
 else if(active==='Artículos'){const base=p();let [first,cat]=await Promise.all([api(base+'/products-page?q='+encodeURIComponent($('search').value)),api(base+'/catalogue?include_classifications=false')]),allow=access('articulos',true);html=hero('Catálogo de artículos',c.name,allow?'Nuevo artículo':'')+'<div class="sectionhead"><h2>Herramientas de catálogo</h2><div class="actionbar"><button class="mini" id="scanproduct">Buscar código</button><button class="mini" id="exportcatalogue">Exportar CSV</button>'+(allow?'<button class="primary" id="importcatalogue">Importar CSV</button>':'')+'</div></div><div id="cataloguepage"></div><div class="sectionhead"><h2>Familias y subfamilias</h2>'+(allow?'<button class="primary" id="newfamily">Nueva familia</button>':'')+'</div>'+table(['Código','Familia','Familia superior'],cat.families.map(x=>[esc(x.code),esc(x.name),esc(x.parent_name||'—')]));action=()=>editRecord('products',null,null,allow);post=()=>{$('scanproduct').onclick=scanProduct;$('exportcatalogue').onclick=exportCatalogue;if($('importcatalogue'))$('importcatalogue').onclick=importCatalogue;if($('newfamily'))$('newfamily').onclick=()=>newFamily(cat.families);mountCatalogue(first,cat,base,c.region,allow)}}
 else if(active==='Centros'){let a=await api(p()+'/centers'),allow=access('centros',true);html=hero('Centros de trabajo',c.name+' · Oficinas, tiendas y establecimientos',allow?'Nuevo centro':'')+table(['Código','Centro','Municipio','Teléfono','Estado','Ficha'],a.map(x=>[esc(x.code),esc(x.name),esc(x.city),esc(x.phone),status(x.active),editBtn(x.id,allow)]));action=()=>editRecord('centers',null,null,allow);post=()=>bindEdit(a,x=>editRecord('centers',x,null,allow))}
@@ -318,7 +318,7 @@ if(kind==='centers'){title='Ficha de centro';spec=[['code','Código','text',true
 if(kind==='profile'){title='Ficha empresarial';spec=[['name','Razón social','text',true],['trade_name','Nombre comercial'],...commonAddr,['country','País'],['email','Correo','email'],['phone','Teléfono'],['website','Página web']]}
 let base=p()+'/'+kind;modal(title,'<div class="recordgrid">'+makeFields(spec)+(x&&kind!=='profile'?select('active','Estado',[[1,'Activo'],[0,'Archivado']]):'')+'</div>',allow?async d=>{await api(base+(x&&kind!=='profile'?'/'+x.id:''),x?'PUT':'POST',{...d,...(k?{kind:k}:{})});if(kind==='profile'){me=await api('/me');$('company').querySelector(`option[value="${co}"]`).textContent=company().name}}:null);prefill(record);if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(f=>f.disabled=true)}}
 function editMember(x){let options=[['none','Sin acceso'],['read','Consultar'],['write','Consultar y editar']];modal('Permisos de '+x.email,select('role','Perfil',roleOptions)+select('mode','Configuración',[['custom','Personalizar por módulo'],['default','Permisos del perfil']])+'<div id="matrix" class="recordgrid">'+Object.entries(permissionKeys).map(([label,key])=>select(key,label,options)).join('')+'</div><p class="notice">El administrador tiene acceso completo. Los permisos de ventas incluyen las referencias imprescindibles para crear documentos.</p>',async d=>{await api(p()+'/users/'+x.id,'PUT',{role:d.role,permissions:d.mode==='custom'?Object.fromEntries(Object.values(permissionKeys).map(k=>[k,d[k]])):null});me=await api('/me');if(!can('admin'))go('Inicio')});prefill({role:x.role,...x.permissions});const toggle=()=>{$('matrix').classList.toggle('hidden',$('f_role').value==='admin'||$('f_mode').value==='default')};$('f_role').onchange=toggle;$('f_mode').onchange=toggle;toggle()}
-$('logo').innerHTML=icon('home');$('searchicon').innerHTML=icon('search');$('theme').innerHTML=icon('moon');$('hamb').innerHTML=icon('menu');$('theme').onclick=()=>document.body.classList.toggle('dark');$('hamb').onclick=()=>$('side').classList.toggle('open');$('logout').onclick=async()=>{close();try{await api('/logout','POST');co=null;me=null;boot()}catch(e){toast(e.message)}};$('company').onchange=e=>{co=Number(e.target.value);close();go('Inicio')};$('search').oninput=applySearch;boot();
+$('logo').innerHTML=icon('home');$('searchicon').innerHTML=icon('search');$('theme').innerHTML=icon('moon');$('hamb').innerHTML=icon('menu');$('theme').onclick=()=>document.body.classList.toggle('dark');$('hamb').onclick=()=>$('side').classList.toggle('open');$('logout').onclick=async()=>{close();try{await api('/logout','POST');co=null;me=null;crmBoardState=null;boot()}catch(e){toast(e.message)}};$('company').onchange=e=>{crmBoardState=null;co=Number(e.target.value);close();go('Inicio')};$('search').oninput=applySearch;boot();
 
 function editAccountingAccount(base,x,allow){
  const code=x?'<p><strong>Código:</strong> '+esc(x.code)+'</p>':field('code','Código contable (3 a 12 dígitos)','text',true,'pattern="[1-9][0-9]{2,11}" maxlength="12" inputmode="numeric"');
@@ -2704,13 +2704,14 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
  '<p>'+d.count+' registros</p><button class="mini" id="crmprev">Anterior</button><button class="mini" id="crmnext">Siguiente</button>';
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
  if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
+ if($('crmboardopen'))$('crmboardopen').onclick=()=>{crmBoardState={base,filters:{}};render()};
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -2809,4 +2810,78 @@ function opportunityForm(base,v=null,origin=null){
  return api(base+'/crm/opportunities'+(v?'/'+v.id:''),v?'PUT':'POST',v?{...d,revision:v.revision}:{...d,...origin})});
  prefill({title:v?.title||'',amount:(v?.amount_cents??0)/100,probability:(v?.probability_bp??1000)/100,expected_close:v?.expected_close||new Date().toISOString().slice(0,10),stage:v?.stage||'deteccion'});
  if(v)$('f_stage').onchange=()=>{if($('f_stage').value==='ganada')$('f_probability').value=100;if($('f_stage').value==='perdida')$('f_probability').value=0};
+}
+
+let crmBoardState=null,crmBoardRequest=0;
+async function crmBoardLoad(base){
+ const token=++crmBoardRequest,view=seq,filters=crmBoardState?.filters||{},root=$('crmregister');
+ try{
+ const d=await api(base+'/crm/pipeline?'+new URLSearchParams(filters));
+ if(token!==crmBoardRequest||view!==seq||base!==p()||active!=='CRM'||crmBoardState?.base!==base||root!==$('crmregister'))return;
+ const allow=access('crm',true),cards=new Map(d.columns.flatMap(c=>c.items.map(v=>[v.id,v])));
+ const nav='<div class="actionbar"><button class="mini" id="boardprospects">Prospectos</button><button class="mini" id="boardtable">Listado de oportunidades</button></div>';
+ const totals=[['Oportunidades abiertas',d.open_count],['Cartera abierta',eur(d.open_amount_cents)],['Valor ponderado',eur(d.open_weighted_cents)],['Cierres previstos vencidos',d.overdue_count]];
+ const card=v=>'<article class="crm-opp-card'+(v.overdue?' crm-late':'')+'" data-board-card="'+v.id+'" draggable="'+(allow&&oppOpen(v)?'true':'false')+'">'+
+ '<div class="crm-opp-top"><strong>'+esc(v.title)+'</strong>'+(v.overdue?'<span class="crm-alert">Vencida</span>':'')+'</div>'+
+ '<div class="muted crm-origin">'+esc(v.origin.name)+'</div><div class="crm-amount">'+esc(eur(v.amount_cents))+'</div>'+
+ '<div class="crm-prob"><span>Probabilidad</span><strong>'+esc(oppPct(v.probability_bp))+'</strong></div>'+
+ '<progress max="10000" value="'+v.probability_bp+'" aria-label="Probabilidad de éxito"></progress>'+
+ '<div class="crm-opp-meta"><span>Ponderado</span><strong>'+esc(eur(v.weighted_cents))+'</strong></div>'+
+ '<div class="crm-opp-meta"><span>Cierre previsto</span><span>'+esc(v.expected_close)+'</span></div>'+
+ (v.origin.do_not_contact?'<p class="crm-alert">No contactar</p>':'')+
+ '<div class="actionbar"><button class="mini" data-board-detail="'+v.id+'">Ver ficha</button>'+
+ (allow&&oppOpen(v)?'<button class="mini" data-board-move="'+v.id+'">Cambiar etapa</button>':'')+'</div></article>';
+ root.innerHTML=nav+'<div class="cards">'+totals.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(String(v))+'</strong></div>').join('')+'</div>'+
+ '<div class="crm-filter card">'+field('boardq','Buscar por título','text',false)+field('boardstart','Cierre previsto desde','date',false)+field('boardend','Cierre previsto hasta','date',false)+
+ '<label class="crm-check"><input type="checkbox" id="boardlate"> Solo vencidas</label><button class="primary" id="boardfilter">Aplicar filtros</button><button class="mini" id="boardreset">Limpiar</button></div>'+
+ '<p class="notice">'+esc(d.note)+(allow?' Arrastra una tarjeta o utiliza Cambiar etapa. Debes confirmar cada modificación.':' Vista de solo lectura.')+'</p>'+
+ '<div class="crm-board" role="region" aria-label="Embudo de ventas">'+d.columns.map(c=>'<section class="crm-column" data-board-stage="'+c.stage+'" aria-label="'+esc(opportunityStages[c.stage])+'">'+
+ '<header class="crm-column-header"><div class="crm-stage-title"><h2>'+esc(opportunityStages[c.stage])+'</h2><span>'+c.count+'</span></div>'+
+ '<strong>'+esc(eur(c.amount_cents))+'</strong><small>Ponderado: '+esc(eur(c.weighted_cents))+'</small>'+
+ (c.overdue_count?'<small class="crm-alert">'+c.overdue_count+' vencidas</small>':'')+'</header>'+
+ '<div class="crm-column-cards">'+(c.items.length?c.items.map(card).join(''):'<p class="crm-empty">Sin oportunidades</p>')+'</div>'+
+ '<footer class="crm-page"><button class="mini" data-board-prev="'+c.stage+'" '+(c.offset===0?'disabled':'')+' aria-label="Página anterior '+esc(opportunityStages[c.stage])+'">‹</button>'+
+ '<span>'+(c.count?c.offset+1:0)+'–'+Math.min(c.offset+d.page_size,c.count)+' / '+c.count+'</span>'+
+ '<button class="mini" data-board-next="'+c.stage+'" '+(c.offset+d.page_size>=c.count?'disabled':'')+' aria-label="Página siguiente '+esc(opportunityStages[c.stage])+'">›</button></footer></section>').join('')+'</div>';
+ prefill({boardq:filters.q||'',boardstart:filters.start||'',boardend:filters.end||''});$('boardlate').checked=!!filters.overdue;
+ $('boardprospects').onclick=()=>{crmBoardState=null;render()};
+ $('boardtable').onclick=()=>opportunityList(base);
+ function update(f){crmBoardState={base,filters:f};crmBoardLoad(base)}
+ $('boardfilter').onclick=()=>{const q=$('f_boardq').value,start=$('f_boardstart').value,end=$('f_boardend').value;if(start&&end&&start>end){toast('Intervalo inválido');return}update({q,...(start?{start}:{}),...(end?{end}:{}),...($('boardlate').checked?{overdue:true}:{})})};
+ $('boardreset').onclick=()=>update({});
+ for(const c of d.columns){
+ const column=root.querySelector('[data-board-stage="'+c.stage+'"]');
+ column.querySelector('[data-board-prev]').onclick=()=>update({...filters,['offset_'+c.stage]:Math.max(0,c.offset-d.page_size)});
+ column.querySelector('[data-board-next]').onclick=()=>update({...filters,['offset_'+c.stage]:c.offset+d.page_size});
+ }
+ root.querySelectorAll('[data-board-detail]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.boardDetail)));
+ root.querySelectorAll('[data-board-move]').forEach(b=>b.onclick=()=>crmBoardMove(base,cards.get(Number(b.dataset.boardMove))));
+ let dragged=null;
+ if(allow){
+ root.querySelectorAll('[draggable="true"]').forEach(el=>{
+ el.addEventListener('dragstart',e=>{dragged=Number(el.dataset.boardCard);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragged));el.classList.add('crm-dragging')});
+ el.addEventListener('dragend',()=>{dragged=null;el.classList.remove('crm-dragging');root.querySelectorAll('.crm-drop').forEach(x=>x.classList.remove('crm-drop'))});
+ });
+ root.querySelectorAll('[data-board-stage]').forEach(col=>{
+ col.addEventListener('dragover',e=>{const v=cards.get(dragged);if(v&&oppOpen(v)&&v.stage!==col.dataset.boardStage){e.preventDefault();e.dataTransfer.dropEffect='move';col.classList.add('crm-drop')}});
+ col.addEventListener('dragleave',e=>{if(!col.contains(e.relatedTarget))col.classList.remove('crm-drop')});
+ col.addEventListener('drop',e=>{e.preventDefault();col.classList.remove('crm-drop');const v=cards.get(dragged);dragged=null;if(v&&oppOpen(v)&&v.stage!==col.dataset.boardStage)crmBoardMove(base,v,col.dataset.boardStage)});
+ });
+ }
+ }catch(e){if(token===crmBoardRequest&&base===p()&&root===$('crmregister')){root.textContent=e.message;toast(e.message)}}
+}
+function crmBoardMove(base,v,target=null){
+ if(!v||!oppOpen(v)||base!==p()||!access('crm',true))return;
+ const stages=Object.entries(opportunityStages).filter(([k])=>k!==v.stage);
+ modal('Cambiar etapa · '+v.title,'<p class="notice">Etapa actual: '+esc(opportunityStages[v.stage])+'. El cambio se registra como revisión. Ganada y perdida son definitivas.</p>'+
+ select('stage','Etapa de destino',stages)+field('probability','Probabilidad (%)','number',true,'min="0" max="100" step="0.01"')+field('reason','Motivo del cambio')+
+ '<label><input id="boardconfirm" type="checkbox"> Confirmo el cambio de etapa.</label>',f=>{
+ if(!$('boardconfirm').checked)throw Error('Confirma el cambio de etapa');
+ const bp=Math.round(Number(f.probability)*100);
+ if(!Number.isSafeInteger(bp))throw Error('Probabilidad inválida');
+ return api(base+'/crm/opportunities/'+v.id,'PUT',{title:v.title,amount_cents:v.amount_cents,probability_bp:bp,expected_close:v.expected_close,stage:f.stage,reason:f.reason,revision:v.revision});
+ });
+ const stage=target||stages[0][0];prefill({stage,probability:v.probability_bp/100});
+ const refresh=()=>{const k=$('f_stage').value;$('f_probability').value=k==='ganada'?100:k==='perdida'?0:v.probability_bp/100};
+ $('f_stage').onchange=refresh;refresh();
 }
