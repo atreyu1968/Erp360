@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button><button class="mini" id="hrreadiness">Estado de preparación</button><button class="mini" id="hrcorrections">Incidencias de fichaje</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button><button class="mini" id="hrreadiness">Estado de preparación</button><button class="mini" id="hrcorrections">Incidencias de fichaje</button><button class="mini" id="hrqrterminals">Terminales QR</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow);$('hrqrterminals').onclick=()=>hrQrTerminals(base,o.centers,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1573,5 +1573,18 @@ async function hrEffective(base,w,offset=0){
  '<div class="actionbar"><button type="button" class="mini" id="hreffprev">Anterior</button><button type="button" class="mini" id="hreffnext">Siguiente</button></div>',null);$('save').classList.add('hidden');
  $('hreffprev').disabled=offset===0;$('hreffnext').disabled=offset+50>=d.total;
  $('hreffprev').onclick=()=>hrEffective(base,w,Math.max(0,offset-50));$('hreffnext').onclick=()=>hrEffective(base,w,offset+50);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function hrQrTerminals(base,centers,allow){
+ const token=++modalGeneration,path=base+'/hr/qr-terminals';
+ try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;
+ modal('Terminales QR','<p class="notice">Terminal independiente por centro. La credencial se muestra una sola vez. No es prueba de presencia física. El fichaje directo sigue disponible.</p><p><a href="/terminal" target="_blank" rel="noopener">Abrir terminal en tablet</a></p>'+
+ (allow?'<button type="button" class="primary" id="hrqrnew">Crear terminal</button>':'')+
+ table(['Terminal','Centro','Estado','Acción'],d.map(x=>[esc(x.label),esc(x.center_name),x.active?'Activo':'Revocado',allow&&x.active?'<button type="button" class="mini" data-revoke-qr="'+x.id+'">Revocar</button>':'—'])),null);
+ $('save').classList.add('hidden');
+ if($('hrqrnew'))$('hrqrnew').onclick=()=>{modal('Crear terminal QR',select('center_id','Centro',centers.filter(z=>z.active).map(z=>[z.id,z.code+' · '+z.name]))+field('label','Nombre','text',true,'maxlength="80"')+'<button type="button" class="primary" id="hrqrcreate">Generar credencial</button>',null);$('save').classList.add('hidden');
+ $('hrqrcreate').onclick=async()=>{if(!$('form').reportValidity())return;const b=$('hrqrcreate');b.disabled=true;const g=modalGeneration;try{const x=await api(path,'POST',{center_id:Number($('f_center_id').value),label:$('f_label').value});if(base!==p()||g!==modalGeneration)return;window.prompt('Copia la credencial del terminal ahora. No volverá a mostrarse.',x.secret);hrQrTerminals(base,centers,allow)}catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}}};
+ $('fields').querySelectorAll('[data-revoke-qr]').forEach(b=>b.onclick=()=>modal('Revocar terminal','<p>La credencial y todos sus códigos dejarán de funcionar.</p>',()=>api(path+'/'+Number(b.dataset.revokeQr)+'/revoke','POST',{})));
  }catch(e){if(base===p())toast(e.message)}
 }
