@@ -1,5 +1,7 @@
 """Local, trusted-host administration console. No remote administration or shell commands."""
 import argparse
+import contextlib
+import sqlite3
 import json
 import http.client
 import re
@@ -11,8 +13,6 @@ import urllib.request
 import os
 import queue
 import subprocess
-import shutil
-import datetime
 import sys
 import threading
 import webbrowser
@@ -276,6 +276,62 @@ def support_report(root):
         'No verifica ACL, integridad completa de SQLite, restauración, firma de código ni cumplimiento legal.']
     return report
 
+def initial_setup_status(root):
+    """Read only boolean setup indicators; never return customer or user records."""
+    root=Path(root)
+    db=deploy.database(root)
+    if not db.is_file():return {'administrator_exists':False,'company_exists':False,'center_exists':False}
+    with contextlib.closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as connection:
+        connection.execute('PRAGMA query_only=ON')
+        connection.execute('BEGIN')
+        return {'administrator_exists':bool(connection.execute('SELECT 1 FROM users WHERE platform=1 LIMIT 1').fetchone()),
+                'company_exists':bool(connection.execute('SELECT 1 FROM companies LIMIT 1').fetchone()),
+                'center_exists':bool(connection.execute('SELECT 1 FROM centers WHERE active=1 LIMIT 1').fetchone())}
+
+def implantation_snapshot(root):
+    """Local onboarding checklist; no claim of commercial readiness."""
+    root=Path(root).resolve()
+    release,meta=deploy.active(root)
+    s=status(root);cfg=network(root);tls=tls_config(root)
+    initial=initial_setup_status(root)
+    tls_loadable=False
+    if tls:
+        try:
+            tls_args(root)
+            ssl.create_default_context(cafile=tls['ca'] or None)
+            tls_loadable=True
+        except (OSError,ValueError,RuntimeError):pass
+    return {'version':meta['version'],'schema':meta['schema'],'portable':(root/'portable.json').is_file(),
+            'occupied':s['occupied'],'mode':'server' if cfg['host']=='0.0.0.0' else 'desktop','port':cfg['port'],
+            'tls_loadable':tls_loadable,'setup':initial,'backup_policy':s['policy'],
+            'backup_present':any(p.is_file() and not p.is_symlink() for p in (root/'backups').glob('erp-*.sqlite3')) or bool(deploy.automatic_files(root/'backups'/'automatic')),
+            'runtime_inventory_present':(release/'INSTALLED-COMPONENTS.json').is_file(),
+            'acceptance_required':True,'commercial_clearance':False}
+
+def apply_implantation_network(root,mode,port):
+    """Configure only the selected network mode, under one maintenance lock."""
+    root=Path(root).resolve()
+    if mode not in ('desktop','server') or type(port) is not int or not 1<=port<=65535:
+        raise ValueError('Modalidad o puerto inválidos')
+    with deploy.locked(root):
+        deploy.active(root)
+        if mode=='server':
+            if (root/'portable.json').is_file():raise ValueError('El asistente Server requiere una instalación convencional')
+            if not all(initial_setup_status(root)[k] for k in ('administrator_exists','company_exists')):
+                raise ValueError('Configura primero el administrador y la empresa desde modo local')
+            tls=tls_config(root)
+            if not tls:raise ValueError('Configura HTTPS antes de habilitar Server')
+            tls_args(root)
+            ssl.create_default_context(cafile=tls['ca'] or None)
+        deploy.write_json(root/'server-config.json',{'host':'0.0.0.0' if mode=='server' else '127.0.0.1','port':port})
+
+def apply_implantation_backup(root,interval,keep):
+    if type(interval) is not int or type(keep) is not int or not 0<=interval<=168 or not 2<=keep<=365:
+        raise ValueError('Intervalo: 0–168 horas; conservación: 2–365 copias')
+    with deploy.locked(root):
+        deploy.active(root)
+        deploy.configure_policy(root,interval,keep)
+
 def main():
     parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
@@ -535,6 +591,96 @@ def main():
         if not 0<=h<=168 or not 2<=k<=365:
             messagebox.showerror('ERP360','Intervalo 0–168; conservación 2–365.');return
         execute('backup-policy','--interval-hours',h,'--keep',k)
+    def implantation():
+        dialog=tk.Toplevel(window);dialog.title('ERP360 · Asistente de implantación')
+        dialog.geometry('760x590');dialog.minsize(630,480)
+        dialog.transient(window);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=18);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Implantación empresarial',style='Title.TLabel').pack(anchor='w')
+        step=tk.IntVar(value=0)
+        title=tk.StringVar()
+        description=tk.StringVar()
+        ttk.Label(body,textvariable=title,font=('Segoe UI',14,'bold')).pack(anchor='w',pady=(12,5))
+        ttk.Label(body,textvariable=description,wraplength=630,justify='left').pack(anchor='w',pady=(0,8))
+        panel=ttk.Frame(body);panel.pack(fill='both',expand=True)
+        nav=ttk.Frame(body);nav.pack(fill='x',pady=8)
+        steps=['1 · Preparar instalación','2 · Administrador y empresa','3 · Red y terminales','4 · Copias y recuperación','5 · Validación']
+        def jump(delta):
+            step.set(max(0,min(len(steps)-1,step.get()+delta)));render()
+        prev=ttk.Button(nav,text='Anterior',command=lambda:jump(-1));prev.pack(side='left')
+        nxt=ttk.Button(nav,text='Siguiente',command=lambda:jump(1));nxt.pack(side='right')
+        ttk.Button(nav,text='Cerrar',command=dialog.destroy).pack(side='right',padx=8)
+        def leave(fn):
+            dialog.destroy();fn()
+        def render():
+            for child in panel.winfo_children():child.destroy()
+            i=step.get();title.set(steps[i])
+            prev.configure(state='disabled' if i==0 else 'normal')
+            nxt.configure(state='disabled' if i==4 else 'normal')
+            try:s=implantation_snapshot(root)
+            except (OSError,ValueError,RuntimeError,sqlite3.Error):
+                description.set('No se pudo consultar la instalación. Revisa el Centro de Diagnóstico.')
+                ttk.Button(panel,text='Diagnóstico',command=lambda:leave(diagnostics)).pack(anchor='w')
+                return
+            def line(label,value):
+                ttk.Label(panel,text=label+': '+value,wraplength=620).pack(anchor='w',pady=4)
+            yes=lambda value:'Sí' if value else 'No'
+            if i==0:
+                description.set('Comprueba la instalación activa. Durante el ensayo usa datos ficticios. Portable está pensado para uso local; el asistente Server requiere una instalación convencional.')
+                line('Versión / esquema',str(s['version'])+' / '+str(s['schema']))
+                line('Inventario instalado',yes(s['runtime_inventory_present']))
+                line('Bloqueo ocupado',yes(s['occupied']))
+                ttk.Button(panel,text='Abrir diagnóstico',command=lambda:leave(diagnostics)).pack(anchor='w',pady=8)
+            elif i==1:
+                description.set('Inicia ERP360 en modo local y utiliza el asistente web para crear el administrador, la primera empresa (IVA o IGIC) y su centro. Después configura usuarios y permisos en la aplicación. No se guardan contraseñas en este asistente.')
+                for key,label in [('administrator_exists','Administrador de plataforma'),('company_exists','Empresa'),('center_exists','Centro activo')]:line(label,yes(s['setup'][key]))
+                ttk.Button(panel,text='Iniciar servidor',command=lambda:leave(start_server)).pack(anchor='w',pady=4)
+                ttk.Button(panel,text='Abrir ERP360',command=lambda:leave(open_erp)).pack(anchor='w',pady=4)
+                ttk.Button(panel,text='Actualizar comprobación',command=render).pack(anchor='w',pady=4)
+            elif i==2:
+                description.set('Desktop escucha solo en este equipo. Server habilita la red local y exige empresa y administrador inicializados, HTTPS y revisión del firewall. La carga del certificado no demuestra confianza en cada terminal.')
+                mode=tk.StringVar(value=s['mode']);port_value=tk.StringVar(value=str(s['port']))
+                ttk.Radiobutton(panel,text='Desktop · solo este equipo',variable=mode,value='desktop').pack(anchor='w')
+                server_option=ttk.Radiobutton(panel,text='Server · red local HTTPS',variable=mode,value='server')
+                server_option.pack(anchor='w')
+                if s['portable']:server_option.configure(state='disabled')
+                ttk.Label(panel,text='Puerto').pack(anchor='w')
+                ttk.Entry(panel,textvariable=port_value,width=12).pack(anchor='w')
+                line('HTTPS cargable',yes(s['tls_loadable']))
+                def save():
+                    if not messagebox.askyesno('Aplicar modalidad','Se guardará la configuración para el próximo arranque. Detén el servidor y revisa firewall y confianza TLS si seleccionas Server. ¿Continuar?',parent=dialog,default='no'):return
+                    try:
+                        apply_implantation_network(root,mode.get(),int(port_value.get()))
+                        cfg=network(root);host.set(cfg['host']);port.set(str(cfg['port']))
+                        append('Modalidad de implantación guardada.');render()
+                    except (OSError,ValueError,RuntimeError,sqlite3.Error) as e:messagebox.showerror('ERP360',str(e),parent=dialog)
+                ttk.Button(panel,text='Configurar HTTPS…',command=lambda:leave(configure_tls)).pack(anchor='w',pady=4)
+                ttk.Button(panel,text='Guardar modalidad',command=save).pack(anchor='w',pady=4)
+            elif i==3:
+                description.set('Las copias automáticas solo se realizan mientras el servidor funciona. Se propone revisar una periodicidad diaria y 14 copias, pero no se aplica ningún cambio sin confirmación. Conserva además una copia externa y ensaya la recuperación.')
+                interval=tk.StringVar(value=str(s['backup_policy']['interval_hours']))
+                retention=tk.StringVar(value=str(s['backup_policy']['keep']))
+                for label,var,low,high in [('Intervalo (horas; 0 desactiva)',interval,0,168),('Copias automáticas a conservar',retention,2,365)]:
+                    ttk.Label(panel,text=label).pack(anchor='w')
+                    ttk.Spinbox(panel,from_=low,to=high,textvariable=var,width=12).pack(anchor='w')
+                line('Existe alguna copia local',yes(s['backup_present']))
+                def save():
+                    if not messagebox.askyesno('Política de copias','¿Guardar política para el próximo arranque?',parent=dialog,default='no'):return
+                    try:
+                        apply_implantation_backup(root,int(interval.get()),int(retention.get()))
+                        hours.set(interval.get());keep.set(retention.get());append('Política de implantación guardada.');render()
+                    except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e),parent=dialog)
+                ttk.Button(panel,text='Guardar política',command=save).pack(anchor='w',pady=4)
+                ttk.Button(panel,text='Crear copia manual',command=lambda:leave(lambda:execute('backup'))).pack(anchor='w',pady=4)
+            else:
+                description.set('Lista orientativa de preparación. La implantación requiere pruebas reales de permisos, acceso de terminales, integridad, restauración, licencias y revisión legal. No se marca apta para uso comercial.')
+                line('Administrador / empresa / centro',' / '.join(yes(v) for v in s['setup'].values()))
+                line('Modalidad guardada',s['mode'])
+                line('Copias automáticas habilitadas',yes(s['backup_policy']['interval_hours']>0))
+                line('Existe copia local',yes(s['backup_present']))
+                ttk.Button(panel,text='Comprobar integridad',command=lambda:leave(lambda:execute('check'))).pack(anchor='w',pady=4)
+                ttk.Button(panel,text='Abrir diagnóstico',command=lambda:leave(diagnostics)).pack(anchor='w',pady=4)
+        render()
     def add(text,fn,n):
         b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
     menu=[('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]
@@ -544,6 +690,8 @@ def main():
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
     b=ttk.Button(content,text='Centro de Diagnóstico y Asistencia…',command=diagnostics)
     b.pack(fill='x',pady=(8,0));buttons.append(b)
+    b=ttk.Button(content,text='Asistente de implantación empresarial…',command=implantation)
+    b.pack(fill='x',pady=(4,0));buttons.append(b)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
