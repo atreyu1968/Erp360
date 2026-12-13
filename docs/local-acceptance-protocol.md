@@ -62,3 +62,26 @@ El archivo `tests/test_business_circuit.py` añade un circuito HTTP con datos fi
 Se exige además igualdad debe/haber de las facturas, ausencia de movimientos de almacén duplicados, repetición idempotente de operaciones, aislamiento de la segunda empresa e informe de integridad sin errores. Los importes son expectativas de la prueba, no resultados observados hasta que finalice CI. El ensayo no acredita normativa fiscal, inventario contable de cierre, conciliación bancaria real ni aceptación de un cliente.
 
 Ejecución individual desde la raíz con dependencias de desarrollo instaladas: `python -m unittest discover -s tests -p test_business_circuit.py -v`. También se integra en la regresión general por descubrimiento de unittest. Estado: código publicado, ejecución pendiente.
+
+## FUN-02 — continuidad contable entre ejercicios
+
+Se conserva la prueba transversal existente `tests/test_accounting_cycle.py` (cierre, fiscalidad, presupuestos, analítica y exportaciones). El nuevo ensayo `tests/test_accounting_carry_forward.py` añade un activo con vida útil que continúa tras el cierre y un gasto anticipado que se imputa en enero del ejercicio siguiente. Se utilizan fechas fijas 2026/2027, SQLite temporal y cuentas de ensayo; no datos ni declaraciones reales.
+
+| Magnitud esperada | EUR |
+|---|---:|
+| Capital inicial | 10.000,00 |
+| Adquisición del equipo | 3.650,00 |
+| Ingresos ordinarios | 2.000,00 |
+| Gastos ordinarios | 600,00 |
+| Seguro anticipado para enero | 120,00 |
+| Amortización de diciembre (31 días de 365) | 310,00 |
+| Resultado 2026 tras ajustes | 1.090,00 |
+| Activo total al cierre / apertura | 11.090,00 |
+| Amortización de enero | 310,00 |
+| Imputación del seguro en enero | 120,00 |
+| Resultado acumulado en enero de 2027 | -430,00 |
+| Activo total tras ajustes de enero | 10.660,00 |
+
+Se exige que el cierre rechace periodos abiertos indebidamente y ajustes o amortizaciones pendientes del ejercicio, pero admita obligaciones programadas del siguiente ejercicio. El cierre debe ser idempotente, rechazar una huella de previsualización incorrecta, conservar el resultado archivado, dejar saldos de cierre a cero y trasladar el patrimonio a la apertura. En enero se comprueban valor neto del activo (3.030,00 EUR), saldo del seguro (cero), equilibrio patrimonial, aislamiento entre empresas e integridad SQLite. La prueba no calcula el impuesto sobre beneficios ni valida criterios de amortización fiscal. No acredita cierre legal de una empresa.
+
+Ejecución individual: `python -m unittest discover -s tests -p test_accounting_carry_forward.py -v`. Se incorpora también por descubrimiento a la regresión general. Valores anteriores son expectativas verificables, no resultados observados; pendiente ejecución CI.
