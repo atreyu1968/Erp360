@@ -208,6 +208,40 @@ class Payroll(base.V03):
    with base.erp.db() as c:
     self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
     with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_approval_events')
+   from datetime import date
+   rem=pa+'/payroll-remittances'
+   account=q(a,'POST',pa+'/accounting/accounts',{'code':'57200001','name':'Banco ficticio'})['id']
+   bban='00000000000000000001';iban='ES'+str(98-int(bban+'142800')%97).zfill(2)+bban
+   bank=q(a,'POST',pa+'/treasury/accounts',{'code':'NOM','kind':'banco','name':'Banco ensayo','account_id':account,'iban':iban,'bic':'TESTESMM','bank_name':'Ficticio'})['id']
+   options=q(a,'GET',rem+'/options?month=2025-03')
+   self.assertEqual(options['items'][0]['amount_cents'],131273)
+   req14={'code':'NOM-1','month':'2025-03','treasury_id':bank,'bank_revision':0,'execution_date':date.today().isoformat(),'items':[{'draft_id':i,'approval_revision':3}],'confirm_lab':True}
+   q(a,'POST',rem,{**req14,'confirm_lab':False},422)
+   q(a,'POST',rem,{**req14,'items':[{'draft_id':i,'approval_revision':2}]},409)
+   q(b,'POST',rem,req14,403)
+   with ThreadPoolExecutor(max_workers=2) as pool:
+    rr14=list(pool.map(lambda n:a.post(rem,json={**req14,'code':'NOM-'+str(n)}),range(2)))
+   self.assertEqual(sorted(r.status_code for r in rr14),[200,409])
+   rid=next(r.json()['id'] for r in rr14 if r.status_code==200)
+   url=rem+'/'+str(rid)
+   self.assertEqual(q(a,'GET',url)['snapshot']['total_cents'],131273)
+   q(b,'GET',url,status=403)
+   q(a,'GET',url+'/export',status=409)
+   per['tesoreria']='write'
+   q(a,'PUT',pa+'/users/'+str(review_user),{'role':'consulta','permissions':per})
+   decision={'revision':0,'action':'authorize','reason':'Ensayo'}
+   q(a,'POST',url+'/decision',decision,403)
+   q(self.v,'POST',url+'/decision',decision)
+   exported=q(a,'GET',url+'/export')
+   self.assertFalse(exported['snapshot']['bank_execution_enabled'])
+   self.assertNotIn(iban,str(exported))
+   q(a,'POST',rem,{**req14,'code':'DUP'},409)
+   q(self.v,'POST',url+'/decision',{'revision':1,'action':'cancel','reason':'Ensayo'})
+   q(a,'GET',url+'/export',status=409)
+   q(a,'POST',rem,{**req14,'code':'REINTENTO'})
+   with base.erp.db() as c:
+    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
+    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_remittances')
    return
   q(self.v,'POST',approval,{**req13,'revision':2,'action':'return'})
   self.assertEqual(q(a,'GET',approval)['state'],'returned')
