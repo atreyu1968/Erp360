@@ -2,6 +2,7 @@
 from fastapi import Request,HTTPException
 from crm_opportunities import access
 from crm_teams import admin,team
+from crm_acl import require_global
 
 def register_portfolios(g):
     globals().update({k:g[k] for k in ('app','db','rows','one','audit')})
@@ -50,7 +51,7 @@ def status(c,co,customer,a):
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);customer=client(c,co,i);a=current(c,co,i)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co);customer=client(c,co,i);a=current(c,co,i)
         return {'customer':dict(customer),'assignment':{**a,'status':status(c,co,customer,a)},
             'history':rows(c,'SELECT * FROM crm_customer_assignment_events WHERE company_id=? AND contact_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
 
@@ -79,7 +80,7 @@ def listing(co:int,r:Request,q:str='',team_id:int|None=None,owner_id:int|None=No
     if len(q)>150 or scope not in ('all','effective','review','unassigned') or not 0<=offset<=100000:
         raise HTTPException(422,'Filtro inválido')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         if team_id is not None:team(c,co,team_id)
         ts={}
         for h in rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id',(co,)):
