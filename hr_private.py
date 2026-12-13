@@ -1,5 +1,5 @@
 """Opt-in confidential HR laboratory. Never use real employee data in alpha."""
-import argparse,json,os,secrets,stat
+import argparse,json,os,secrets,stat,sqlite3
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
@@ -22,6 +22,9 @@ def register_private(g):
         c.execute("""CREATE TRIGGER IF NOT EXISTS hr_private_identity BEFORE UPDATE ON hr_private_records
           WHEN NEW.company_id<>OLD.company_id OR NEW.worker_id<>OLD.worker_id OR NEW.revision<>OLD.revision+1
           BEGIN SELECT RAISE(ABORT,'Identidad o revisión privada inválida'); END""")
+        c.execute("""CREATE TABLE IF NOT EXISTS hr_private_key_check(
+          id INTEGER PRIMARY KEY CHECK(id=1),nonce BLOB NOT NULL CHECK(length(nonce)=12),
+          ciphertext BLOB NOT NULL CHECK(length(ciphertext)>=16))""")
         c.execute('PRAGMA user_version=61')
     g['migrate']=migrate
     for method,suffix,fn in [('GET','/status',status),('GET','',read),('PUT','',write)]:
@@ -46,6 +49,22 @@ def lab_key():
     try:return master()
     except (OSError,ValueError):raise HTTPException(503,'Clave de expediente no disponible')
 
+CHECK_AAD=b'ERP360/HR_PRIVATE/KEY_CHECK/v1'
+CHECK_VALUE=b'ERP360 HR PRIVATE KEY v1'
+
+def check_key(c,key,initialize=False):
+    x=c.execute('SELECT nonce,ciphertext FROM hr_private_key_check WHERE id=1').fetchone()
+    if x:
+        try:
+            if AESGCM(key).decrypt(x['nonce'],x['ciphertext'],CHECK_AAD)!=CHECK_VALUE:raise ValueError()
+        except (InvalidTag,ValueError):raise HTTPException(503,'Clave de expediente no coincide con esta base')
+    elif c.execute('SELECT 1 FROM hr_private_records LIMIT 1').fetchone():
+        # An interrupted or inconsistent deployment must never bind a new key.
+        raise HTTPException(503,'Falta la comprobación de clave de esta base')
+    elif initialize:
+        nonce=secrets.token_bytes(12)
+        c.execute('INSERT INTO hr_private_key_check VALUES(1,?,?)',(nonce,AESGCM(key).encrypt(nonce,CHECK_VALUE,CHECK_AAD)))
+
 def aad(co,i,rev):
     return f'ERP360/HR_PRIVATE/v1/{co}/{i}/{rev}'.encode('ascii')
 
@@ -61,7 +80,7 @@ def status(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN');access(c,r,co,i)
         x=existing(c,co,i)
-        try:lab_key();enabled=True
+        try:check_key(c,lab_key());enabled=True
         except HTTPException:enabled=False
         return {'configured':enabled,'present':x is not None,'revision':x['revision'] if x else 0,'laboratory':True}
 
@@ -85,7 +104,7 @@ def decrypt(co,i,x,key):
 
 def read(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,i);key=lab_key();x=existing(c,co,i)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,i);key=lab_key();check_key(c,key);x=existing(c,co,i)
         data=decrypt(co,i,x,key) if x else {k:'' for k in FIELDS}
         audit(c,u,co,'hr.private.read',i)
         return {'revision':x['revision'] if x else 0,'data':data}
@@ -97,6 +116,7 @@ def write(co:int,i:int,r:Request,d:dict):
         if type(d.get('revision')) is not int or d['revision']!=rev:raise HTTPException(409,'Expediente modificado; vuelve a cargarlo')
         if x:decrypt(co,i,x,key) # Never overwrite undecryptable records with a wrong key.
         data=payload(d.get('data'))
+        check_key(c,key,initialize=True)
         nonce=secrets.token_bytes(12);rev+=1
         encrypted=AESGCM(key).encrypt(nonce,json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8'),aad(co,i,rev))
         c.execute("""INSERT INTO hr_private_records(company_id,worker_id,revision,nonce,ciphertext,updated_by)
@@ -112,9 +132,28 @@ def init_key(path):
     fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,'wb') as f:f.write(secrets.token_bytes(32))
 
+def verify_database(path):
+    p=Path(path)
+    if not p.is_absolute() or not p.is_file():raise ValueError('Base de datos no encontrada')
+    key=master()
+    with sqlite3.connect(p.as_uri()+'?mode=ro',uri=True) as c:
+        c.row_factory=sqlite3.Row
+        c.execute('BEGIN')
+        check_key(c,key)
+        count=0
+        for row in c.execute('SELECT * FROM hr_private_records'):
+            decrypt(row['company_id'],row['worker_id'],row,key)
+            count+=1
+        return count
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Clave independiente para laboratorio RRHH')
-    parser.add_argument('command',choices=['init-key']);parser.add_argument('--path',required=True)
+    parser.add_argument('command',choices=['init-key','verify']);parser.add_argument('--path',required=True)
     args=parser.parse_args()
-    try:init_key(args.path);print('Clave creada. Protege permisos y copia de recuperación separada.')
-    except (OSError,ValueError):raise SystemExit('No se pudo crear la clave; revisa ruta y permisos.')
+    try:
+        if args.command=='init-key':
+            init_key(args.path);print('Clave creada. Protege permisos y copia de recuperación separada.')
+        else:
+            print('Expedientes verificados:',verify_database(args.path))
+    except (OSError,ValueError,sqlite3.Error,HTTPException):
+        raise SystemExit('Operación no completada; revisa ruta, clave, permisos e integridad.')
