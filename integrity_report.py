@@ -300,6 +300,13 @@ def inspect(path):
           OR e.worker_id<>r.worker_id OR e.source<>'worker'""")]
         results['hr_qr_terminal_scope']=[dict(x) for x in c.execute("""SELECT t.id FROM hr_qr_terminals t LEFT JOIN centers z
           ON z.id=t.center_id AND z.company_id=t.company_id WHERE z.id IS NULL""")]
+        results['hr_document_structure']=[dict(x) for x in c.execute("""SELECT d.id FROM hr_documents d LEFT JOIN hr_document_versions v
+          ON v.company_id=d.company_id AND v.worker_id=d.worker_id AND v.document_id=d.id GROUP BY d.id
+          HAVING COUNT(v.version)=0 OR MIN(v.version)<>1 OR MAX(v.version)<>COUNT(v.version)""")]
+        results['hr_document_publication_sequence']=[dict(x) for x in c.execute("""SELECT document_id FROM hr_document_publications
+          GROUP BY company_id,worker_id,document_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        results['hr_document_key_marker']=[dict(x) for x in c.execute("""SELECT 1 missing FROM hr_document_versions
+          WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) LIMIT 1""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
