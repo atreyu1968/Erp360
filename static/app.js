@@ -1737,18 +1737,20 @@ async function payrollCatalog(base,allow,month=''){
  if($('pcnew'))$('pcnew').onclick=()=>{modal('Nueva versión de concepto',field('code','Código','text',true,'maxlength="32" pattern="[A-Z0-9_-]+"')+field('label','Denominación','text',true,'maxlength="100"')+select('kind','Clase',Object.entries(payrollKinds))+field('effective','Vigencia (primer día del mes)','date')+select('active','Estado',[['1','Activo'],['0','Inactivo']]),v=>api(path,'POST',{code:v.code,label:v.label,kind:v.kind,effective:v.effective,active:v.active==='1'}));prefill({effective:month+'-01',active:'1'})};
  }catch(e){if(base===p())toast(e.message)}
 }
-async function payrollInputs(base,allow,i,local=null){
+async function payrollInputs(base,allow,i,revision=null){
  const g=++modalGeneration,path=base+'/payroll/'+i+'/inputs';
- try{const d=await api(path);if(base!==p()||g!==modalGeneration)return;
- const list=local||d.items.map(x=>({...x})),editable=allow&&d.editable;
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const list=d.items.map(x=>({...x})),editable=allow&&d.editable;
  const available=d.catalog.filter(x=>x.active),activeIds=new Set(available.map(x=>x.id));
  const total=k=>list.filter(x=>x.kind===k).reduce((a,x)=>a+x.amount_cents,0);
  modal('Conceptos e importes · '+d.month,'<p class="notice">Entradas manuales en euros. Totales por clase, no nómina calculada. Los importes no se derivan de las horas. '+(d.editable?'':'Borrador no editable.')+'</p>'+
  table(['Código','Concepto','Importe','Vigencia','Acción'],list.map(x=>[esc(x.code),esc(x.label),payrollEuro(x.amount_cents),activeIds.has(x.id)?'Vigente':'Requiere revisión',editable?'<button type="button" class="mini" data-pcremove="'+x.id+'">Quitar</button>':'—']))+
  table(['Clase','Subtotal orientativo'],Object.keys(payrollKinds).map(k=>[esc(payrollKinds[k]),payrollEuro(total(k))]))+
  (editable?select('concept','Concepto vigente',available.map(x=>[x.id,x.code+' · '+x.label]))+field('amount','Importe en euros','text',false,'inputmode="decimal" maxlength="10"')+'<button type="button" class="mini" id="pcadd">Añadir / sustituir importe</button><button type="button" class="primary" id="pcsave">Guardar revisión</button>':'')+
- '<h3>Historial de revisiones</h3>'+table(['Revisión','Fecha','Responsable','Huella'],d.history.map(x=>[x.revision,esc(x.created),x.actor,esc(x.digest)])),null);
+ (revision===null?'':'<button type="button" class="mini" id="pcLatest">Volver a la última revisión</button>')+'<h3>Historial de revisiones</h3>'+table(['Revisión','Fecha','Responsable','Huella','Acción'],d.history.map(x=>[x.revision,esc(x.created),x.actor,esc(x.digest),'<button type="button" class="mini" data-pcrev="'+x.revision+'">Consultar</button>'])),null);
  $('save').classList.add('hidden');
+ if($('pcLatest'))$('pcLatest').onclick=()=>payrollInputs(base,allow,i);
+ $('fields').querySelectorAll('[data-pcrev]').forEach(b=>b.onclick=()=>payrollInputs(base,allow,i,Number(b.dataset.pcrev)));
  if(!editable)return;
  $('pcadd').disabled=!available.length;$('pcadd').onclick=()=>{try{const x=available.find(v=>v.id===Number($('f_concept').value)),amount_cents=payrollCents($('f_amount').value);if(!x)return;const next=list.filter(v=>v.code!==x.code);next.push({...x,amount_cents});render(next)}catch(e){toast(e.message)}};
  $('fields').querySelectorAll('[data-pcremove]').forEach(b=>b.onclick=()=>render(list.filter(x=>x.id!==Number(b.dataset.pcremove))));
