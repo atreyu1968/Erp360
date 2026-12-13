@@ -254,7 +254,7 @@ def support_report(root):
         result=subprocess.run(command(root,'license-status'),cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
         if result.returncode!=0:raise ValueError('Licencia no disponible')
         state=json.loads(result.stdout).get('state')
-        if state not in ('valid','expired','future','invalid','untrusted','no_trust','no_license'):raise ValueError('Estado desconocido')
+        if state not in ('valid','expired','not_yet_valid','invalid','untrusted','no_trust','no_license'):raise ValueError('Estado desconocido')
         report['license']={'state':state,'enforced':False}
         add('Licencia','info' if state=='valid' else 'warning','Estado experimental: '+state+'. Sin restricciones comerciales.')
     section('Licencia',license_state)
@@ -278,7 +278,11 @@ def main():
             output=args.report_output.expanduser()
             if output.suffix.lower()!='.json':parser.error('El informe requiere extensión .json')
             # Exclusive create, never replace an existing file.
-            with output.open('x',encoding='utf-8') as stream:stream.write(text+'\n')
+            try:
+                with output.open('x',encoding='utf-8') as stream:stream.write(text+'\n')
+            except OSError:
+                print('No se pudo crear el informe; elige un fichero nuevo y escribible.',file=sys.stderr)
+                return 1
         print(text,flush=True)
         return 0
     import tkinter as tk
