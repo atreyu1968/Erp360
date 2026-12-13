@@ -90,6 +90,10 @@ class SecurityBoundaries(base.V03):
    with base.erp.db() as c:
     ciphertext=c.execute('SELECT ciphertext FROM hr_private_records WHERE worker_id=?',(worker,)).fetchone()[0]
     self.assertNotIn(data['document_number'].encode(),ciphertext)
+    events=c.execute("SELECT action,detail FROM audit WHERE company_id=? AND action IN ('hr.private.read','hr.private.write')",(int(pa.rsplit('/',1)[1]),)).fetchall()
+    self.assertEqual(sum(x['action']=='hr.private.write' for x in events),1)
+    self.assertEqual(sum(x['action']=='hr.private.read' for x in events),2)
+    self.assertTrue(all(x['detail']==str(worker) for x in events))
    for response in (a.get(url),v.get(url),a.put(url,json={'revision':1,'data':data},headers={'X-ERP-Request':'0'})):
     self.assertEqual(response.headers['cache-control'],'no-store')
     self.assertEqual(response.headers['x-frame-options'],'DENY')
