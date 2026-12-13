@@ -4,6 +4,10 @@ from pathlib import Path
 from datetime import date
 from time import perf_counter
 from statistics import median
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from math import ceil
+import tracemalloc
 
 def measure(c,fn,repeats):
     elapsed=[];counts=[];value=None
@@ -21,8 +25,38 @@ def measure(c,fn,repeats):
         counts.append(statements)
     return value,{'median_ms':median(elapsed),'samples_ms':elapsed,'sql_statements':counts}
 
-def run(size=1000,repeats=3):
-    if not 1<=size<=20000 or not 1<=repeats<=10:raise ValueError('Invalid benchmark size/repetitions')
+def latency(samples):
+    ordered=sorted(samples)
+    return {'samples_ms':samples,'median_ms':median(samples),'p95_ms':ordered[ceil(.95*len(ordered))-1],
+            'max_ms':ordered[-1]}
+
+def concurrent_reads(clients,path,size,requests_per_user):
+    gate=Barrier(len(clients))
+    def worker(client):
+        gate.wait(timeout=30)
+        timings=[]
+        for _ in range(requests_per_user):
+            start=perf_counter()
+            r=client.get(path)
+            timings.append(round((perf_counter()-start)*1000,3))
+            if r.status_code!=200:raise AssertionError(f'HTTP {r.status_code}')
+            if r.json()['totals']['open_count']!=size:raise AssertionError('Concurrent total mismatch')
+        return timings
+    tracemalloc.start()
+    start=perf_counter()
+    try:
+        with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+            futures=[pool.submit(worker,c) for c in clients]
+            samples=[v for f in futures for v in f.result(timeout=180)]
+        elapsed=perf_counter()-start
+        _,peak=tracemalloc.get_traced_memory()
+    finally:tracemalloc.stop()
+    return {'sessions':len(clients),'requests':len(samples),'failed':0,
+            'elapsed_seconds':round(elapsed,3),'requests_per_second':round(len(samples)/elapsed,2),
+            'peak_traced_python_bytes':peak,**latency(samples)}
+
+def run(size=1000,repeats=3,users=0,requests_per_user=3):
+    if not 1<=size<=20000 or not 1<=repeats<=10 or not 0<=users<=25 or not 1<=requests_per_user<=20:raise ValueError('Invalid benchmark parameters')
     import app as erp
     from fastapi.testclient import TestClient
     from crm_teams import current_assignment,bulk_assignments
@@ -43,7 +77,7 @@ def run(size=1000,repeats=3):
                 co=post(root,'/api/companies',dict(name='Synthetic benchmark',tax_id='BENCH',region='IGIC',admin_email='benchmark-admin@example.org',admin_password=pw))['id']
                 post(client,'/api/login',dict(email='benchmark-admin@example.org',password=pw))
                 pa='/api/c/'+str(co)
-                users=client.get(pa+'/users');users.raise_for_status();uid=users.json()[0]['id']
+                directory=client.get(pa+'/users');directory.raise_for_status();uid=directory.json()[0]['id']
                 cid=post(client,pa+'/contacts',dict(kind='cliente',name='Synthetic customer'))['id']
                 tids=[]
                 for n in range(min(10,size)):
@@ -68,14 +102,31 @@ def run(size=1000,repeats=3):
                     fc,fm=measure(c,lambda:forecast(c,co,months=1),repeats)
                     if dash['totals']['open_count']!=size or fc['totals']['open_count']!=size:raise AssertionError('Report count mismatch')
                     if dash['totals']['weighted_cents']!=size*5000 or fc['totals']['base_cents']!=size*5000:raise AssertionError('Report arithmetic mismatch')
-                    return {'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'platform':platform.platform()},
+                    result={'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'platform':platform.platform()},
                             'opportunities':size,'teams':len(tids),'repetitions':repeats,'equivalent':True,
                             'individual_assignments':old,'batch_assignments':new,'dashboard':dm,'forecast':fm}
+                if users:
+                    from contextlib import ExitStack
+                    with ExitStack() as stack:
+                        sessions=[]
+                        for n in range(users):
+                            email='benchmark-reader-'+str(n)+'@example.org'
+                            reader=post(client,pa+'/users',dict(email=email,password=pw,role='consulta'))['id']
+                            rights={k:'none' for k in erp.MODULES};rights.update(crm='read',clientes='read')
+                            changed=client.put(pa+'/users/'+str(reader),json=dict(role='consulta',permissions=rights))
+                            changed.raise_for_status()
+                            session=stack.enter_context(TestClient(erp.app,headers={'X-ERP-Request':'1'}))
+                            post(session,'/api/login',dict(email=email,password=pw))
+                            sessions.append(session)
+                        result['concurrent_dashboard']=concurrent_reads(sessions,pa+'/crm/dashboard',size,requests_per_user)
+                return result
         finally:erp.DB=original
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--size',type=int,default=1000)
     p.add_argument('--repeats',type=int,default=3)
+    p.add_argument('--users',type=int,default=0)
+    p.add_argument('--requests-per-user',type=int,default=3)
     a=p.parse_args()
-    print(json.dumps(run(a.size,a.repeats),indent=2,ensure_ascii=False))
+    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user),indent=2,ensure_ascii=False))
