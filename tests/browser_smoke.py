@@ -466,6 +466,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.get_by_role('link',name='Descargar Excel',exact=True).click()
             assert downloaded.value.suggested_filename.endswith('.xlsx')
             page.locator('#close').click()
+            page.get_by_role('button',name='Rentabilidad por clientes',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Rentabilidad por clientes')
+            expect(page.locator('#fields')).to_contain_text('Antigüedad de deuda confirmada')
+            expect(page.locator('#fields')).to_contain_text('Cartera documentada')
+            with page.expect_download() as downloaded:
+                page.get_by_role('link',name='Descargar Excel',exact=True).click()
+            assert downloaded.value.suggested_filename.endswith('.xlsx')
+            page.locator('#close').click()
             # Treasury setup and independent permission area.
             cash=post(f'/c/{co}/accounting/accounts',{'code':'57000001','name':'Caja principal'})['id']
             page.locator('#nav [data-go="Tesorería"]').click()
