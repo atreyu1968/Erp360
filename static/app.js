@@ -1244,12 +1244,12 @@ function hrWorkerEdit(base,o,x,h,allow){
  select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
  select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
- (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button><button type="button" class="mini" id="hrattendance">Registro de jornada</button><button type="button" class="mini" id="hrportal">Cuenta del portal</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
+ (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button><button type="button" class="mini" id="hrattendance">Registro de jornada</button><button type="button" class="mini" id="hrportal">Cuenta del portal</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button><button type="button" class="mini" id="hrdocs">Documentación laboral</button>':'')+'</div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
  allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
  if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow);$('hrscheduleworker').onclick=()=>hrSchedules(base,x,o.centers,allow);$('hrattendance').onclick=()=>hrAttendance(base,x,allow);$('hrportal').onclick=()=>hrPortalAccount(base,x,allow)}
- if(x&&$('hrprivate'))$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));
+ if(x&&$('hrprivate')){$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));$('hrdocs').onclick=()=>hrDocuments(base,x,allow&&access('rrhh_privado',true))}
 }
 
 async function hrContracts(base,w,allow,offset=0){
@@ -1587,4 +1587,54 @@ async function hrQrTerminals(base,centers,allow){
  $('hrqrcreate').onclick=async()=>{if(!$('form').reportValidity())return;const b=$('hrqrcreate');b.disabled=true;const g=modalGeneration;try{const x=await api(path,'POST',{center_id:Number($('f_center_id').value),label:$('f_label').value});if(base!==p()||g!==modalGeneration)return;window.prompt('Copia la credencial del terminal ahora. No volverá a mostrarse.',x.secret);hrQrTerminals(base,centers,allow)}catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}}};
  $('fields').querySelectorAll('[data-revoke-qr]').forEach(b=>b.onclick=()=>modal('Revocar terminal','<p>La credencial y todos sus códigos dejarán de funcionar.</p>',()=>api(path+'/'+Number(b.dataset.revokeQr)+'/revoke','POST',{})));
  }catch(e){if(base===p())toast(e.message)}
+}
+
+const hrDocLabels={contract:'Contrato',annex:'Anexo',communication:'Comunicación',leave:'Justificante de permiso',certificate:'Certificado',prevention:'Prevención de riesgos',other:'Otro'};
+async function hrDocuments(base,w,allow,offset=0){
+ const token=++modalGeneration,path=base+'/hr/workers/'+w.id+'/documents';
+ try{const d=await api(path+'?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
+ modal('Documentación laboral · '+w.code,'<p class="notice">Custodia cifrada de ensayo. PDF hasta 5 MiB. No introducir datos reales ni documentos médicos. No hay análisis antimalware.</p>'+
+ (allow?'<button type="button" class="primary" id="hrdocnew">Añadir PDF</button>':'')+
+ table(['Código','Categoría','Última versión','Versión publicada','Acción'],d.items.map(x=>[x.id,esc(hrDocLabels[x.category]),x.latest_version,x.publication.version??'Privada','<button type="button" class="mini" data-hrdoc="'+x.id+'">Versiones</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrdocprev">Anterior</button><button type="button" class="mini" id="hrdocnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);$('save').classList.add('hidden');
+ $('hrdocprev').disabled=offset===0;$('hrdocnext').disabled=offset+50>=d.total;
+ $('hrdocprev').onclick=()=>hrDocuments(base,w,allow,Math.max(0,offset-50));$('hrdocnext').onclick=()=>hrDocuments(base,w,allow,offset+50);
+ if($('hrdocnew'))$('hrdocnew').onclick=()=>hrDocUpload(base,w,allow,null);
+ $('fields').querySelectorAll('[data-hrdoc]').forEach(b=>b.onclick=()=>hrDocVersions(base,w,allow,Number(b.dataset.hrdoc)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrDocUpload(base,w,allow,j,expected){
+ const path=base+'/hr/workers/'+w.id+'/documents';
+ modal(j?'Nueva versión PDF':'Añadir documento PDF',(j?'':select('category','Categoría',Object.entries(hrDocLabels)))+
+ '<label>Archivo PDF<input type="file" id="hrdocfile" accept="application/pdf,.pdf" required></label><p class="notice">El archivo se almacena cifrado y no se publica automáticamente.</p><button type="button" class="primary" id="hrdocupload">Guardar cifrado</button>',null);
+ $('save').classList.add('hidden');
+ $('hrdocupload').onclick=async()=>{if(!$('form').reportValidity())return;const file=$('hrdocfile').files[0];if(!file||file.size>5242880){toast('Selecciona un PDF de hasta 5 MiB');return}
+ const b=$('hrdocupload'),g=modalGeneration;b.disabled=true;
+ try{const query=j?'/'+j+'/versions?expected='+expected:'?category='+encodeURIComponent($('f_category').value);
+ const r=await fetch('/api'+path+query,{method:'POST',headers:{'X-ERP-Request':'1','Content-Type':'application/pdf'},body:file,cache:'no-store'});
+ const d=await r.json();if(!r.ok)throw Error(d.detail||'No se pudo guardar');if(base!==p()||g!==modalGeneration)return;hrDocVersions(base,w,allow,d.id);
+ }catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}};
+}
+async function hrDocVersions(base,w,allow,j,offset=0){
+ const token=++modalGeneration,path=base+'/hr/workers/'+w.id+'/documents/'+j;
+ try{const d=await api(path+'/versions?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
+ modal('Versiones del documento '+j,'<p class="notice">Publicación actual: '+(d.publication.version??'ninguna')+'. Una versión nueva no sustituye automáticamente la publicada.</p>'+
+ (allow?'<div class="actionbar"><button type="button" class="primary" id="hrdocadd">Nueva versión</button>'+(d.publication.version!==null?'<button type="button" class="mini" id="hrdocrevoke">Retirar publicación</button>':'')+'</div>':'')+
+ table(['Versión','Creada','Descarga','Publicación'],d.items.map(x=>[x.version,esc(x.created),'<button type="button" class="mini" data-doc-download="'+x.version+'">Descargar PDF</button>',d.publication.version===x.version?'Publicada':allow?'<button type="button" class="mini" data-doc-publish="'+x.version+'">Publicar versión</button>':'Privada']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrdocvprev">Anterior</button><button type="button" class="mini" id="hrdocvnext">Siguiente</button><button type="button" class="mini" id="hrdocback">Volver</button></div><h3>Últimas publicaciones</h3>'+table(['Revisión','Versión','Responsable','Fecha'],d.publication_history.map(x=>[x.revision,x.version??'Retirada',x.actor,esc(x.created)])),null);
+ $('save').classList.add('hidden');$('hrdocback').onclick=()=>hrDocuments(base,w,allow);
+ $('hrdocvprev').disabled=offset===0;$('hrdocvnext').disabled=offset+50>=d.latest_version;
+ $('hrdocvprev').onclick=()=>hrDocVersions(base,w,allow,j,Math.max(0,offset-50));$('hrdocvnext').onclick=()=>hrDocVersions(base,w,allow,j,offset+50);
+ if($('hrdocadd'))$('hrdocadd').onclick=()=>hrDocUpload(base,w,allow,j,d.latest_version);
+ const publish=v=>modal(v===null?'Retirar publicación':'Publicar versión '+v,'<p>Confirma el cambio de acceso del trabajador. No elimina copias descargadas anteriormente.</p>',()=>api(path+'/publication','POST',{revision:d.publication.revision,version:v}));
+ if($('hrdocrevoke'))$('hrdocrevoke').onclick=()=>publish(null);
+ $('fields').querySelectorAll('[data-doc-publish]').forEach(b=>b.onclick=()=>publish(Number(b.dataset.docPublish)));
+ $('fields').querySelectorAll('[data-doc-download]').forEach(b=>b.onclick=()=>hrDocDownload(base,path,j,Number(b.dataset.docDownload)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrDocDownload(base,path,j,v){
+ const g=modalGeneration;
+ try{const r=await fetch('/api'+path+'/versions/'+v+'/pdf',{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Descarga no disponible')}const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-DOC-'+j+'-V'+v+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ }catch(e){toast(e.message)}
 }
