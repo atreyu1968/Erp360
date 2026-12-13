@@ -7,7 +7,7 @@ async function api(path,method='GET',data){let res=await fetch('/api'+path,{meth
 const company=()=>me?.companies.find(x=>x.id===co),p=()=>'/c/'+co,can=(...rs)=>rs.includes(company()?.role);function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hidden'),4200)}
 const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Nóminas':'nominas','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
 const access=(k,w=false)=>w?company()?.permissions?.[k]==='write':['read','write'].includes(company()?.permissions?.[k]);
-const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion'};
+const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion','Intercambio laboral':'nominas_intercambio'};
 const moduleVisible=m=>m==='Empresas'?me.platform:m==='Inicio'||(co&&(moduleKeys[m]?access(moduleKeys[m]):can('admin')));
 function tile(k,c){return `<span class="tileicon" style="--c:${c}">${icon(k)}</span>`}function nav(){let ms=modules.filter(m=>moduleVisible(m[0]));$('nav').innerHTML='<div class="navlabel">ESPACIO DE TRABAJO</div>'+ms.map(m=>`<button class="navitem ${active===m[0]?'active':''}" data-go="${m[0]}">${icon(m[2])}${m[0]}</button>`).join('')+'<div class="navlabel">EN DESARROLLO</div>'+pending.slice(0,7).map(m=>`<div class="navitem muted" title="No disponible en esta versión">${icon('clock')}${m}</div>`).join('');document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 async function boot(){try{me=await api('/me');$('auth').classList.add('hidden');$('shell').classList.remove('hidden');co=me.companies.some(c=>c.id===co)?co:me.companies[0]?.id??null;$('company').innerHTML=me.companies.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!co;if(co)$('company').value=co;go(!co&&me.platform?'Empresas':'Inicio')}catch(e){let setup;try{setup=(await api('/setup')).needed}catch(err){$('auth').classList.remove('hidden');$('auth').textContent=err.message;return} $('shell').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').innerHTML=`<div class="hero"><div><div class="eyebrow">BUSINESS SUITE</div><h1>ERP360</h1><p>${setup?'Configuración inicial':'Acceso seguro'}</p></div></div><h2>${setup?'Crear superadministrador':'Iniciar sesión'}</h2><form id="loginform">${field('email','Correo electrónico','email')}${field('password','Contraseña (mín. 12 caracteres)','password')}<p class="error" id="loginerror"></p><button class="primary">${setup?'Configurar instalación':'Acceder'}</button></form><p class="sub">${setup?'Realiza esta configuración en un equipo de confianza antes de exponer el servidor.':'ERP360 · Edición de desarrollo'}</p>`;$('loginform').onsubmit=async ev=>{ev.preventDefault();try{await api(setup?'/setup':'/login','POST',Object.fromEntries(new FormData(ev.target)));await boot()}catch(err){$('loginerror').textContent=err.message}}}}
@@ -1689,7 +1689,7 @@ async function payrollList(base,allow,month='',offset=0){
  const token=++modalGeneration,path=base+'/payroll';
  try{const d=await api(path+'?'+new URLSearchParams({month,limit:'50',offset:String(offset)}));if(base!==p()||token!==modalGeneration)return;
  modal('Borradores de nómina','<p class="notice">Solo preparación de datos. No hay cálculo salarial.</p>'+field('month','Mes','month')+
- '<button type="button" class="mini" id="payrollfilter">Consultar</button><button type="button" class="mini" id="payrollreports">Informes salariales</button>'+(access('tesoreria')?'<button type="button" class="mini" id="payrollremit">Remesas salariales</button>':'')+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
+ '<button type="button" class="mini" id="payrollfilter">Consultar</button><button type="button" class="mini" id="payrollreports">Informes salariales</button>'+(access('nominas_intercambio')?'<button type="button" class="mini" id="payrollexchange">Intercambio de ensayo</button>':'')+(access('tesoreria')?'<button type="button" class="mini" id="payrollremit">Remesas salariales</button>':'')+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
  table(['Trabajador','Contrato','Cierre','Estado','Origen','Acción'],d.items.map(x=>[esc(x.worker_code),esc(x.contract_code),x.period_revision,x.state==='draft'?'Borrador':'Cancelado',x.stale?'Desactualizado':'Vigente','<button type="button" class="mini" data-payroll="'+x.id+'">Ver</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="payrollprev">Anterior</button><button type="button" class="mini" id="payrollnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
  $('save').classList.add('hidden');prefill({month});
@@ -1697,6 +1697,7 @@ async function payrollList(base,allow,month='',offset=0){
  if($('payrollnew'))$('payrollnew').onclick=()=>payrollNew(base,month);
  if($('payrollremit'))$('payrollremit').onclick=()=>payrollRemittances(base,allow,month);
  $('payrollreports').onclick=()=>payrollReports(base,allow,month,month);
+ if($('payrollexchange'))$('payrollexchange').onclick=()=>payrollExchange(base,allow,month);
  $('payrollprev').disabled=offset===0;$('payrollnext').disabled=offset+50>=d.total;
  $('payrollprev').onclick=()=>payrollList(base,allow,month,Math.max(0,offset-50));$('payrollnext').onclick=()=>payrollList(base,allow,month,offset+50);
  $('fields').querySelectorAll('[data-payroll]').forEach(b=>b.onclick=()=>payrollDetail(base,allow,Number(b.dataset.payroll)));
@@ -2085,5 +2086,44 @@ async function payrollReports(base,allow,start,end){
  $('save').classList.add('hidden');prefill({start,end});
  $('prun').onclick=()=>{if($('form').reportValidity())payrollReports(base,allow,$('f_start').value,$('f_end').value)};
  $('prback').onclick=()=>payrollList(base,allow,start);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const exchangeKinds={retentions_period:'Retenciones por período simulado',retentions_annual:'Retenciones anuales por trabajador',contributions:'Cotizaciones simuladas',contracts:'Referencias contractuales',worker_summary:'Resumen salarial individual'};
+async function payrollExchange(base,allow,month,offset=0){
+ const g=++modalGeneration,path=base+'/payroll-exchange';
+ try{const d=await api(path+'?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Expedientes de intercambio de ensayo','<p class="notice">No son modelos oficiales, certificados ni ficheros RED, SILTRA o Contrat@. No se transmiten datos.</p>'+
+ table(['Código','Tipo','Desde','Hasta','Acción'],d.items.map(v=>[esc(v.code),esc(exchangeKinds[v.kind]),esc(v.start_month),esc(v.end_month),'<button type="button" class="mini" data-exchange="'+v.id+'">Ver</button>']))+
+ (allow&&access('nominas_intercambio',true)?'<button type="button" class="primary" id="pexnew">Preparar expediente</button>':'')+
+ '<button type="button" class="mini" id="pexprev">Anterior</button><button type="button" class="mini" id="pexnext">Siguiente</button><button type="button" class="mini" id="pexback">Volver</button>',null);
+ $('save').classList.add('hidden');$('pexback').onclick=()=>payrollList(base,allow,month);
+ $('pexprev').disabled=offset===0;$('pexnext').disabled=d.items.length<100;
+ $('pexprev').onclick=()=>payrollExchange(base,allow,month,Math.max(0,offset-100));$('pexnext').onclick=()=>payrollExchange(base,allow,month,offset+100);
+ if($('pexnew'))$('pexnew').onclick=()=>{
+ modal('Preparar intercambio interno',select('kind','Tipo',Object.entries(exchangeKinds))+field('start','Mes inicial','month')+field('end','Mes final','month')+'<button type="button" class="primary" id="pexpreview">Previsualizar</button>',null);
+ $('save').classList.add('hidden');prefill({start:month,end:month});
+ $('pexpreview').onclick=()=>{if($('form').reportValidity())payrollExchangePreview(base,allow,month,$('f_kind').value,$('f_start').value,$('f_end').value)};
+ };
+ $('fields').querySelectorAll('[data-exchange]').forEach(b=>b.onclick=()=>payrollExchangeDetail(base,allow,month,Number(b.dataset.exchange)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollExchangePreview(base,allow,month,kind,start,end){
+ const g=++modalGeneration,path=base+'/payroll-exchange';
+ try{const d=await api(path+'/preview?'+new URLSearchParams({kind,start,end}));if(base!==p()||g!==modalGeneration)return;const x=d.snapshot;
+ modal('Previsualización de expediente','<p class="notice">'+esc(x.warning)+'</p><p>Nóminas: '+x.count+' · Borradores excluidos: '+x.excluded_open_drafts+'</p>'+
+ table(['Código trabajador','Mes','Revisión cierre'],x.items.map(v=>[esc(v.worker_code),esc(v.month),v.approval_revision]))+
+ field('code','Código de expediente')+'<label><input id="pexconfirm" type="checkbox" required> Confirmo uso exclusivamente de ensayo.</label>',
+ f=>{if(!$('pexconfirm').checked)throw Error('Confirma el ensayo');return api(path,'POST',{code:f.code.trim().toUpperCase(),kind,start,end,digest:d.digest,confirm_lab:true})});
+ $('save').disabled=!x.count;
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollExchangeDetail(base,allow,month,i){
+ const g=++modalGeneration,path=base+'/payroll-exchange/'+i;
+ try{const d=await api(path);if(base!==p()||g!==modalGeneration)return;const x=d.snapshot;
+ modal('Expediente '+d.code,'<p class="notice">'+esc(x.warning)+'</p><p>Huella SHA-256: '+esc(d.digest)+'</p>'+
+ table(['Código','Mes','Cierre'],x.items.map(v=>[esc(v.worker_code),esc(v.month),v.approval_revision]))+
+ '<a class="mini" download href="/api'+path+'/export">Descargar JSON interno</a><button type="button" class="mini" id="pexdetailback">Volver</button>',null);
+ $('save').classList.add('hidden');$('pexdetailback').onclick=()=>payrollExchange(base,allow,month);
  }catch(e){if(base===p())toast(e.message)}
 }
