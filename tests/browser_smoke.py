@@ -238,6 +238,9 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#modal')).to_be_hidden()
             expect(page.locator('#nav [aria-current="page"]')).to_have_text('CRM')
             expect(page.locator('#activeview')).to_have_text('CRM')
+            expect(page.locator('#logo img')).to_be_visible()
+            assert page.locator('#logo img').evaluate('(img) => img.complete && img.naturalWidth === 128')
+            expect(page.locator('link[rel="icon"]')).to_have_attribute('href','/static/logo360.webp')
             expect(page.locator('#suiteversion')).to_contain_text('v0.11.0-beta.1')
             expect(page.locator('.crm-shortcuts #crmdashboardopen')).to_be_visible()
             assert page.locator('#nav [data-go="Nóminas"]').count()==1
