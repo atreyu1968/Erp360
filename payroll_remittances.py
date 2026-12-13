@@ -142,7 +142,7 @@ def create(co:int,r:Request,d:dict):
 
 def verify_batch(c,b):
     if hashlib.sha256(b['snapshot'].encode()).hexdigest()!=b['digest']:raise HTTPException(503,'Remesa no verificable')
-    d=json.loads(b['snapshot']);items=rows(c,'SELECT draft_id,approval_revision,amount_cents FROM payroll_remittance_items WHERE company_id=? AND batch_id=? ORDER BY draft_id',(b['company_id'],b['id']))
+    d=json.loads(b['snapshot']);items=[dict(v) for v in c.execute('SELECT draft_id,approval_revision,amount_cents FROM payroll_remittance_items WHERE company_id=? AND batch_id=? ORDER BY draft_id',(b['company_id'],b['id']))]
     if items!=[{k:v[k] for k in ('draft_id','approval_revision','amount_cents')} for v in d['items']] or not items or sum(v['amount_cents'] for v in items)!=d['total_cents'] or d['bank_execution_enabled'] is not False or d['mode']!='laboratory' or d['code']!=b['code'] or d['month']!=b['month'] or d['bank']['id']!=b['treasury_id']:raise HTTPException(503,'Remesa no conciliada')
     for v in d['items']:
         e=c.execute('SELECT * FROM payroll_approval_events WHERE company_id=? AND draft_id=? AND revision=?',(b['company_id'],v['draft_id'],v['approval_revision'])).fetchone()
