@@ -4,6 +4,10 @@ import test_v03 as base
 
 class Payroll(base.V03):
  def test_draft_scope_and_stale(self):
+  self._scenario(False)
+ def test_approval_and_close(self):
+  self._scenario(True)
+ def _scenario(self,close):
   q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb;ep=pa+'/hr'
   z=q(a,'POST',pa+'/centers',{'code':'HR','name':'Central'})['id']
   dep=q(a,'POST',ep+'/departments',{'code':'ADM','name':'Administración'})['id']
@@ -171,6 +175,42 @@ class Payroll(base.V03):
   self.assertEqual(q(a,'GET',ap11+'?revision=1')['proposal'],proposal)
   with base.erp.db() as c:
    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
+
+  approval=path+'/'+str(i)+'/approval'
+  review_user=q(a,'POST',pa+'/users',{'email':'reviewer@example.org','password':base.PW,'role':'consulta'})['id']
+  per={k:'none' for k in base.erp.MODULES};per.update(nominas='read',contabilidad='read')
+  q(a,'PUT',pa+'/users/'+str(review_user),{'role':'consulta','permissions':per})
+  q(self.v,'POST','/api/login',{'email':'reviewer@example.org','password':base.PW})
+  req13={'revision':0,'action':'submit','reason':'Prueba ficticia','calculation_revision':1,'proposal_revision':2}
+  self.assertIn('submit',q(a,'GET',approval)['actions'])
+  q(b,'GET',approval,status=403)
+  q(a,'POST',approval,{**req13,'proposal_revision':1},409)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   results13=list(pool.map(lambda _:a.post(approval,json=req13),range(2)))
+  self.assertEqual(sorted(r.status_code for r in results13),[200,409])
+  q(a,'POST',approval,{**req13,'revision':1,'action':'approve'},403)
+  q(self.v,'POST',approval,{**req13,'revision':1,'action':'approve'},403)
+  per['nominas_aprobacion']='write'
+  q(a,'PUT',pa+'/users/'+str(review_user),{'role':'consulta','permissions':per})
+  self.assertIn('approve',q(self.v,'GET',approval)['actions'])
+  q(a,'PUT',inputs,{'revision':2,'items':[{'concept_id':cid,'amount_cents':160000}]},409)
+  q(a,'POST',path+'/'+str(i)+'/cancel',{'revision':0},409)
+  q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'},409)
+  q(self.v,'POST',approval,{**req13,'revision':1,'action':'approve'})
+  self.assertEqual(q(a,'GET',approval)['state'],'approved')
+  if close:
+   q(self.v,'POST',approval,{**req13,'revision':2,'action':'close'})
+   self.assertEqual(q(a,'GET',approval)['state'],'closed')
+   self.assertEqual(q(a,'GET',approval)['actions'],[])
+   q(self.v,'POST',approval,{**req13,'revision':3,'action':'return'},409)
+   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'},409)
+   q(a,'POST',path+'/'+str(i)+'/cancel',{'revision':0},409)
+   with base.erp.db() as c:
+    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
+    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_approval_events')
+   return
+  q(self.v,'POST',approval,{**req13,'revision':2,'action':'return'})
+  self.assertEqual(q(a,'GET',approval)['state'],'returned')
 
   adj=path+'/'+str(i)+'/adjustment-estimates'
   extra={'kind':'extra','mode':'separate','start':'2025-01-01','end':'2025-03-31','eligible_days':45,'full_cents':150000,'reference':'Paga ficticia'}
