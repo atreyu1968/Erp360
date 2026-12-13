@@ -112,7 +112,26 @@ class Payroll(base.V03):
   self.assertEqual(saved_wh['withheld_cents'],7501)
   self.assertEqual(saved_wh['tax_year'],2025)
   self.assertFalse(saved_wh['legal_validated'])
+  calc=path+'/'+str(i)+'/calculation'
+  cd={'revision':0,'input_revision':2,'contribution_revision':1,'withholding_revision':1,'confirm_no_double_count':True}
+  q(a,'POST',calc,{**cd,'confirm_no_double_count':False},422)
+  q(a,'POST',calc,{**cd,'input_revision':1},409)
+  q(b,'POST',calc,cd,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   cr=list(pool.map(lambda _:a.post(calc,json=cd),range(2)))
+  self.assertEqual(sorted(r.status_code for r in cr),[200,409])
+  saved_calc=q(a,'GET',calc)['calculation']
+  self.assertEqual(saved_calc['totals']['gross_cents'],150025)
+  self.assertEqual(saved_calc['totals']['deductions_cents'],18752)
+  self.assertEqual(saved_calc['totals']['net_cents'],131273)
+  self.assertEqual(saved_calc['totals']['employer_cost_cents'],165026)
+  self.assertFalse(q(a,'GET',calc)['outdated'])
   q(a,'POST',wh,{**wd,'revision':1,'payment_date':'2026-01-01','rate_bp':0})
+  self.assertTrue(q(a,'GET',calc)['outdated'])
+  q(a,'POST',calc,{**cd,'revision':1,'withholding_revision':2})
+  self.assertEqual(q(a,'GET',calc+'?revision=1')['calculation'],saved_calc)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_calculations')
   self.assertEqual(q(a,'GET',wh)['simulation']['tax_year'],2026)
   self.assertEqual(q(a,'GET',wh)['simulation']['withheld_cents'],0)
   self.assertEqual(q(a,'GET',wh+'?revision=1')['simulation'],saved_wh)
@@ -121,6 +140,8 @@ class Payroll(base.V03):
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_withholding_simulations')
   q(a,'PUT',inputs,{'revision':2,'items':[{'concept_id':cid,'amount_cents':160000}]})
   self.assertTrue(q(a,'GET',wh)['outdated'])
+  self.assertTrue(q(a,'GET',calc)['outdated'])
+  q(a,'POST',calc,{**cd,'revision':2,'input_revision':3,'withholding_revision':2},409)
   q(a,'POST',wh,{**wd,'revision':2},409)
   self.assertTrue(q(a,'GET',sim)['outdated'])
   self.assertEqual(q(a,'GET',sim+'?revision=1')['simulation'],saved)
