@@ -209,6 +209,30 @@ class Payroll(base.V03):
     self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
     with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_approval_events')
    from datetime import date
+   from io import BytesIO
+   from openpyxl import load_workbook
+   report=pa+'/payroll-reports'
+   params='?start=2025-01&end=2025-12'
+   rd=q(a,'GET',report+params)
+   self.assertEqual(rd['totals']['payroll_count'],1)
+   self.assertEqual(rd['totals']['gross_cents'],150025)
+   self.assertEqual(rd['totals']['net_cents'],131273)
+   self.assertEqual(rd['totals']['employer_cost_cents'],165026)
+   self.assertEqual(rd['centers'][0]['center'],'Central')
+   self.assertEqual(rd['departments'][0]['department'],'Administración')
+   self.assertEqual(rd['retention_by_simulated_year'],[{'tax_year':2025,'payroll_count':1,'withholding_cents':7501}])
+   self.assertEqual(rd['items'][0]['approval_revision'],3)
+   q(b,'GET',report+params,status=403)
+   q(a,'GET',report+'?start=2025-01&end=2026-01',status=422)
+   self.assertEqual(q(a,'GET',report+'?start=2025-04&end=2025-04')['totals']['payroll_count'],0)
+   rx=a.get(report+'/export'+params+'&format=xlsx')
+   self.assertEqual(rx.status_code,200)
+   ws=load_workbook(BytesIO(rx.content),data_only=True)['Totales']
+   self.assertEqual(ws['B2'].value,1500.25)
+   self.assertEqual(ws['J2'].value,1312.73)
+   rp=a.get(report+'/export'+params+'&format=pdf')
+   self.assertEqual(rp.status_code,200)
+   self.assertTrue(rp.content.startswith(b'%PDF-'))
    rem=pa+'/payroll-remittances'
    account=q(a,'POST',pa+'/accounting/accounts',{'code':'57200001','name':'Banco ficticio'})['id']
    bban='00000000000000000001';iban='ES'+str(98-int(bban+'142800')%97).zfill(2)+bban
