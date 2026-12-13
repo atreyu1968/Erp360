@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 import test_v03 as base
+from deploy import SCHEMA as EXPECTED_SCHEMA
 import sqlite3
 
 class Portal(base.V03):
@@ -72,7 +73,7 @@ class Portal(base.V03):
    c.execute('PRAGMA user_version=65')
   base.erp.init();base.erp.init()
   with base.erp.db() as c:
-   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],96)
+   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],EXPECTED_SCHEMA)
    self.assertIn("CHECK(source IN ('supervisor','worker'))",c.execute("SELECT sql FROM sqlite_master WHERE name='hr_attendance_events'").fetchone()[0])
 
   self.assertEqual(q(a,'GET',p)['items'][0],original)
