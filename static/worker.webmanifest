@@ -1,0 +1,1 @@
+{"name":"ERP360 · Portal del trabajador","short_name":"ERP360 Jornada","id":"/worker","start_url":"/worker","scope":"/worker","display":"standalone","background_color":"#eef2f8","theme_color":"#172554","icons":[{"src":"/static/worker-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}],"lang":"es"}
