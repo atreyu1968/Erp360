@@ -181,7 +181,7 @@ def restore(root,source,confirm=False):
         print('Conserva esta copia para revertir la restauración:',preventive,flush=True)
         # Single atomic replacement; if it fails, the original remains in place.
         # All checks are completed before replacing the active file.
-        with stage.open('rb') as f:os.fsync(f.fileno())
+        with stage.open('r+b') as f:os.fsync(f.fileno())
         os.replace(stage,live)
     print('Restauración completada. Inicia ERP360 y vuelve a autenticarte.',flush=True)
     return preventive
@@ -227,6 +227,8 @@ def install(root):
             if copy:snapshot(copy,check)
             verify(release,check)
         # Activate only after the isolated migration and integrity checks succeed.
+        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat'):
+            shutil.copy2(source/filename,root/filename)
         shutil.copy2(source/'deploy.py',root/'deploy.next.py')
         os.replace(root/'deploy.next.py',root/'deploy.py')
         write_json(root/'active.json',{'release':release.name,'version':version,'schema':SCHEMA})

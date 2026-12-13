@@ -1,0 +1,145 @@
+"""Local, trusted-host administration console. No remote administration or shell commands."""
+import argparse
+import os
+import queue
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+import deploy
+
+ACTIONS={'start','backup','check','backup-policy','recover','restore'}
+
+def command(root,action,*args):
+    root=Path(root).resolve()
+    if action not in ACTIONS:raise ValueError('Acción no permitida')
+    if not (root/'deploy.py').is_file():raise ValueError('No se encuentra deploy.py')
+    return [sys.executable,str(root/'deploy.py'),action,'--target',str(root),*map(str,args)]
+
+def status(root):
+    root=Path(root).resolve()
+    if not (root/'active.json').is_file():raise ValueError('No existe una instalación activa')
+    _,meta=deploy.active(root)
+    occupied=False
+    try:
+        with deploy.locked(root):pass
+    except RuntimeError:
+        occupied=True
+    # The lock also covers maintenance; it is not proof of HTTP health.
+    return {'version':meta['version'],'schema':meta['schema'],'occupied':occupied,
+            'database_exists':deploy.database(root).is_file(),
+            'policy':deploy.policy(root)}
+
+def main():
+    import tkinter as tk
+    from tkinter import ttk,filedialog,messagebox
+    parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
+    parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
+    args=parser.parse_args()
+    root=Path(args.target).expanduser().resolve()
+    window=tk.Tk()
+    window.title('ERP360 Local · Centro de Administración')
+    window.geometry('870x670')
+    window.minsize(740,580)
+    style=ttk.Style(window)
+    style.configure('TButton',padding=8)
+    style.configure('Title.TLabel',font=('Segoe UI',21,'bold'),foreground='#6259e8')
+    content=ttk.Frame(window,padding=18);content.pack(fill='both',expand=True)
+    ttk.Label(content,text='ERP360 Local',style='Title.TLabel').pack(anchor='w')
+    ttk.Label(content,text='CENTRO DE ADMINISTRACIÓN · Solo equipo servidor').pack(anchor='w')
+    ttk.Label(content,text=str(root),wraplength=730).pack(anchor='w',pady=(4,10))
+    state=tk.StringVar(value='Comprobando instalación')
+    ttk.Label(content,textvariable=state,wraplength=730).pack(anchor='w',pady=(0,8))
+    actions=ttk.LabelFrame(content,text='Servidor y mantenimiento',padding=10);actions.pack(fill='x')
+    for col in range(3):actions.columnconfigure(col,weight=1)
+    jobs=queue.Queue();busy=False;buttons=[]
+    def refresh():
+        try:
+            s=status(root)
+            state.set(f"Versión {s['version']} · Esquema {s['schema']} · "+('Bloqueo ocupado (servidor o mantenimiento)' if s['occupied'] else 'Bloqueo libre')+' · '+('Base existente' if s['database_exists'] else 'Sin base inicializada'))
+            return s
+        except Exception as e:
+            state.set('Instalación no disponible: '+str(e))
+            return None
+    def append(text):
+        log.configure(state='normal');log.insert('end',text+'\n');log.see('end');log.configure(state='disabled')
+    def execute(action,*extra):
+        nonlocal busy
+        if busy:return
+        try:cmd=command(root,action,*extra)
+        except (OSError,ValueError) as e:
+            messagebox.showerror('ERP360',str(e));return
+        busy=True
+        for button in buttons:button.configure(state='disabled')
+        append('▶ '+action)
+        def run():
+            try:
+                env={**os.environ,'PYTHONIOENCODING':'utf-8'}
+                with subprocess.Popen(cmd,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env=env) as process:
+                    for line in process.stdout:jobs.put(('line',line.rstrip()))
+                    jobs.put(('done',process.wait()))
+            except Exception as e:
+                jobs.put(('line',str(e)));jobs.put(('done',1))
+        threading.Thread(target=run,daemon=True).start()
+    def start_server():
+        s=refresh()
+        if not s or s['occupied'] or busy:return
+        try:
+            if os.name!='nt':
+                messagebox.showinfo('ERP360','En Linux, inicia deploy.py start desde una terminal.');return
+            subprocess.Popen(command(root,'start'),cwd=root,creationflags=subprocess.CREATE_NEW_CONSOLE)
+            append('Arranque solicitado. Para detenerlo, pulsa Ctrl+C en su consola. Comprueba el estado antes de abrir.')
+        except (OSError,ValueError) as e:messagebox.showerror('ERP360',str(e))
+    def choose_backup():
+        return filedialog.askopenfilename(parent=window,initialdir=root/'backups',title='Seleccionar copia de seguridad',filetypes=[('SQLite','*.sqlite3 *.db'),('Todos','*.*')])
+    def recover():
+        source=choose_backup()
+        if not source:return
+        output=filedialog.asksaveasfilename(parent=window,title='Nuevo fichero independiente',defaultextension='.sqlite3',filetypes=[('SQLite','*.sqlite3')])
+        if output:execute('recover','--source',source,'--output',output)
+    def restore():
+        source=choose_backup()
+        if source and messagebox.askyesno('Restauración irreversible sin respaldo','La base activa se sustituirá por:\n'+source+'\n\nSe perderán cambios posteriores a la copia. Detén TODOS los procesos ERP360. Se creará una copia preventiva y deberán revisarse usuarios y permisos. ¿Confirmas?',icon='warning',default='no'):
+            execute('restore','--source',source,'--confirm-restore')
+    def save_policy():
+        try:h=int(hours.get());k=int(keep.get())
+        except ValueError:
+            messagebox.showerror('ERP360','Introduce números enteros.');return
+        if not 0<=h<=168 or not 2<=k<=365:
+            messagebox.showerror('ERP360','Intervalo 0–168; conservación 2–365.');return
+        execute('backup-policy','--interval-hours',h,'--keep',k)
+    def add(text,fn,n):
+        b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
+    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Abrir ERP360',lambda:webbrowser.open('http://127.0.0.1:8000')),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]):add(label,fn,n)
+    frame=ttk.LabelFrame(content,text='Política de copias · aplicar con el servidor detenido',padding=10);frame.pack(fill='x',pady=10)
+    hours=tk.StringVar(value='0');keep=tk.StringVar(value='14')
+    ttk.Label(frame,text='Intervalo (horas; 0 desactiva)').grid(row=0,column=0,padx=4)
+    ttk.Spinbox(frame,from_=0,to=168,textvariable=hours,width=7).grid(row=0,column=1,padx=4)
+    ttk.Label(frame,text='Conservar').grid(row=0,column=2,padx=4)
+    ttk.Spinbox(frame,from_=2,to=365,textvariable=keep,width=7).grid(row=0,column=3,padx=4)
+    b=ttk.Button(frame,text='Guardar política',command=save_policy);b.grid(row=0,column=4,padx=4);buttons.append(b)
+    ttk.Label(content,text='Registro de operaciones · no contiene datos de negocio de forma intencionada').pack(anchor='w')
+    log=tk.Text(content,height=10,wrap='word',state='disabled',background='#17243d',foreground='#edf1fa')
+    log.pack(fill='both',expand=True)
+    def poll():
+        nonlocal busy
+        for _ in range(100):
+            try:kind,value=jobs.get_nowait()
+            except queue.Empty:break
+            if kind=='line':append(value)
+            else:
+                busy=False;append('Resultado: '+('correcto' if value==0 else f'error ({value})'))
+                for button in buttons:button.configure(state='normal')
+                refresh()
+        window.after(100,poll)
+    def close_window():
+        if busy:messagebox.showwarning('ERP360','Hay una operación de mantenimiento en curso.');return
+        window.destroy()
+    window.protocol('WM_DELETE_WINDOW',close_window)
+    s=refresh()
+    if s:hours.set(str(s['policy']['interval_hours']));keep.set(str(s['policy']['keep']))
+    window.after(100,poll);window.mainloop()
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())

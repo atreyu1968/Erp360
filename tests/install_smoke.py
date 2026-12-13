@@ -113,4 +113,18 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     restore(old)
     assert company_name(database(target))=='Cambio posterior'
     run(target/'deploy.py','check',target)
-    print('Installation, update, backup retention, controlled restore and reversal verified')
+    # The installed GUI controller can be exercised without a display.
+    import admin
+    assert (target/'admin.py').is_file() and (target/'ADMINISTRAR_WINDOWS.bat').is_file()
+    info=admin.status(target)
+    assert info['schema']==112 and info['database_exists'] and not info['occupied']
+    assert info['policy']['interval_hours']==0
+    with locked(target):
+        assert admin.status(target)['occupied']
+    cmd=admin.command(target,'check')
+    assert cmd==[sys.executable,str(target.resolve()/'deploy.py'),'check','--target',str(target.resolve())]
+    subprocess.run(cmd,check=True,cwd=ROOT)
+    try:admin.command(target,'unknown')
+    except ValueError:pass
+    else:raise AssertionError('Acción desconocida aceptada')
+    print('Installation, restore, reversal and administration controller verified')
