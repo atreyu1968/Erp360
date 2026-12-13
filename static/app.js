@@ -1475,13 +1475,13 @@ async function hrAttendance(base,w,allow,offset=0){
  modal('Registro de jornada · '+w.code,'<p class="notice">Laboratorio: fichajes por responsable de RRHH, con hora del servidor. No acredita cumplimiento laboral.</p>'+
  '<h3>'+labels[d.state.kind]+'</h3>'+
  '<div class="actionbar">'+(allow?d.state.next.filter(k=>k!=='in'||w.active).map(k=>'<button type="button" class="primary" data-punch="'+k+'">'+hrAttendanceLabels[k]+'</button>').join(''):'')+
- '<button type="button" class="mini" id="hrattreport">Resumen de jornada</button></div>'+
+ '<button type="button" class="mini" id="hrattreport">Resumen de jornada</button><button type="button" class="mini" id="hreffective">Horas efectivas y originales</button></div>'+
  table(['N.º','Evento','Fecha y hora UTC','Origen','Usuario'],d.items.map(e=>[e.ordinal,esc(hrAttendanceLabels[e.kind]),esc(e.occurred),e.source==='worker'?'Trabajador':'Responsable',e.actor]))+
  '<div class="actionbar"><button type="button" class="mini" id="hrattprev">Anterior</button><button type="button" class="mini" id="hrattnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
  $('save').classList.add('hidden');
  $('hrattprev').disabled=offset===0;$('hrattnext').disabled=offset+50>=d.total;
  $('hrattprev').onclick=()=>hrAttendance(base,w,allow,Math.max(0,offset-50));$('hrattnext').onclick=()=>hrAttendance(base,w,allow,offset+50);
- $('hrattreport').onclick=()=>hrAttendanceReport(base,w);
+ $('hrattreport').onclick=()=>hrAttendanceReport(base,w);$('hreffective').onclick=()=>hrEffective(base,w);
  $('fields').querySelectorAll('[data-punch]').forEach(b=>b.onclick=()=>{
  const k=b.dataset.punch,key=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
  modal('Confirmar fichaje','<p>Registrar '+esc(hrAttendanceLabels[k])+' de '+esc(w.code)+' con la hora actual del servidor. El evento no se podrá editar.</p>',
@@ -1554,13 +1554,24 @@ async function hrReadiness(base){
 async function hrCorrections(base,allow,state='all',offset=0){
  const token=++modalGeneration;
  try{const d=await api(base+'/hr/corrections?'+new URLSearchParams({state,offset:String(offset),limit:'50'}));if(base!==p()||token!==modalGeneration)return;
- modal('Incidencias de fichaje','<p class="notice">Admitir una solicitud no modifica el fichaje ni el cómputo. La aplicación efectiva está pendiente.</p>'+
+ modal('Incidencias de fichaje','<p class="notice">Admitir y aplicar son operaciones separadas. Aplicar rectifica la hora efectiva sin alterar el original.</p>'+
  select('state','Estado',[['all','Todos'],...Object.entries(hrCorrectionStates)])+'<button type="button" class="mini" id="hrcorrfilter">Filtrar</button>'+
- table(['Trabajador','Evento','Original UTC','Propuesta UTC','Motivo','Estado','Acción'],d.items.map(x=>[esc(x.worker_code),esc(hrAttendanceLabels[x.kind]),esc(x.occurred),esc(x.proposed_at),esc(hrCorrectionReasons[x.reason]),esc(hrCorrectionStates[x.state]),allow&&x.state==='pending'?'<button type="button" class="mini" data-corr="'+x.id+'">Revisar</button>':'—']))+
+ table(['Trabajador','Evento','Original UTC','Propuesta UTC','Motivo','Estado','Acción'],d.items.map(x=>[esc(x.worker_code),esc(hrAttendanceLabels[x.kind]),esc(x.occurred),esc(x.proposed_at),esc(hrCorrectionReasons[x.reason]),esc(x.applied?'Aplicada':x.event_corrected?'Fichaje ya rectificado':hrCorrectionStates[x.state]),allow&&x.state==='pending'?'<button type="button" class="mini" data-corr="'+x.id+'">Revisar</button>':allow&&x.state==='accepted_for_review'&&!x.event_corrected?'<button type="button" class="mini" data-apply="'+x.id+'">Aplicar rectificación</button>':'—']))+
  '<div class="actionbar"><button type="button" class="mini" id="hrcorrprev">Anterior</button><button type="button" class="mini" id="hrcorrnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
  $('save').classList.add('hidden');prefill({state});$('hrcorrfilter').onclick=()=>hrCorrections(base,allow,$('f_state').value);
  $('hrcorrprev').disabled=offset===0;$('hrcorrnext').disabled=offset+50>=d.total;
  $('hrcorrprev').onclick=()=>hrCorrections(base,allow,state,Math.max(0,offset-50));$('hrcorrnext').onclick=()=>hrCorrections(base,allow,state,offset+50);
+ $('fields').querySelectorAll('[data-apply]').forEach(b=>b.onclick=()=>{const x=d.items.find(v=>v.id===Number(b.dataset.apply));modal('Aplicar rectificación','<p class="notice">Se recalcularán los informes con la hora efectiva. El original se conserva. No existe reversión todavía.</p>'+table(['Original UTC','Hora efectiva UTC'],[[esc(x.occurred),esc(x.proposed_at)]]),()=>api(base+'/hr/corrections/'+x.id+'/apply','POST',{revision:x.revision}))});
  $('fields').querySelectorAll('[data-corr]').forEach(b=>b.onclick=()=>{const x=d.items.find(v=>v.id===Number(b.dataset.corr));modal('Revisar incidencia','<p class="notice">La resolución no altera horas ni fichajes originales.</p>'+table(['Original UTC','Propuesta UTC'],[[esc(x.occurred),esc(x.proposed_at)]])+select('state','Resolución',[['accepted_for_review','Admitir a revisión'],['rejected','Denegar']]),f=>api(base+'/hr/corrections/'+x.id+'/review','POST',{revision:x.revision,state:f.state}))});
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function hrEffective(base,w,offset=0){
+ const token=++modalGeneration;
+ try{const d=await api(base+'/hr/workers/'+w.id+'/effective-attendance?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
+ modal('Horas efectivas · '+w.code,table(['N.º','Evento','Original UTC','Efectiva UTC','Rectificado'],d.items.map(e=>[e.ordinal,esc(hrAttendanceLabels[e.kind]),esc(e.occurred),esc(e.effective_at),e.correction_id?'Sí':'No']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hreffprev">Anterior</button><button type="button" class="mini" id="hreffnext">Siguiente</button></div>',null);$('save').classList.add('hidden');
+ $('hreffprev').disabled=offset===0;$('hreffnext').disabled=offset+50>=d.total;
+ $('hreffprev').onclick=()=>hrEffective(base,w,Math.max(0,offset-50));$('hreffnext').onclick=()=>hrEffective(base,w,offset+50);
  }catch(e){if(base===p())toast(e.message)}
 }
