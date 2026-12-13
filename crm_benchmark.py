@@ -57,14 +57,28 @@ def concurrent_reads(workloads,requests_per_user):
             'elapsed_seconds':round(elapsed,3),'requests_per_second':round(len(samples)/elapsed,2),
             'peak_traced_python_bytes':peak,**latency(samples)}
 
-def concurrent_writes(workloads,requests_per_user):
+def concurrent_writes(workloads,requests_per_user,mixed=False,tenant_totals=None):
     """Edit disjoint opportunity revisions through the authenticated API; no automatic retries."""
     gate=Barrier(len(workloads))
     def worker(w):
         client,path,records=w
         gate.wait(timeout=30)
-        timings=[];statuses={};committed=[]
+        timings=[];statuses={};committed=[];read_times=[];previous=-1
+        def read_dashboard():
+            nonlocal previous
+            start=perf_counter()
+            response=client.get(path+'/crm/dashboard')
+            read_times.append(round((perf_counter()-start)*1000,3))
+            if response.status_code!=200:raise AssertionError(f'Mixed read HTTP {response.status_code}')
+            d=response.json();t=d['totals'];count,weighted=tenant_totals[path]
+            changed=d['stages']['propuesta']
+            if (t['open_count']!=count or not previous<=changed<=count or
+                d['stages']['deteccion']!=count-changed or
+                t['open_cents']!=weighted*2+200*changed or t['weighted_cents']!=weighted+100*changed):
+                raise AssertionError('Mixed read snapshot mismatch')
+            previous=changed
         for oid,title,amount,day in records[:requests_per_user]:
+            if mixed:read_dashboard()
             start=perf_counter()
             try:
                 r=client.put(path+'/crm/opportunities/'+str(oid),json=dict(revision=1,title=title,amount_cents=amount+200,
@@ -77,22 +91,28 @@ def concurrent_writes(workloads,requests_per_user):
             timings.append(round((perf_counter()-start)*1000,3))
             statuses[status]=statuses.get(status,0)+1
             if status=='200':committed.append((oid,amount+200))
-        return timings,statuses,committed
+            if mixed:read_dashboard()
+        return timings,statuses,committed,read_times
     start=perf_counter()
     with ThreadPoolExecutor(max_workers=len(workloads)) as pool:
         futures=[pool.submit(worker,w) for w in workloads]
         results=[f.result(timeout=240) for f in futures]
     elapsed=perf_counter()-start
-    samples=[];statuses={};committed=[]
-    for times,codes,rows in results:
-        samples.extend(times);committed.extend(rows)
+    samples=[];statuses={};committed=[];read_samples=[]
+    for times,codes,rows,reads in results:
+        samples.extend(times);committed.extend(rows);read_samples.extend(reads)
         for k,v in codes.items():statuses[k]=statuses.get(k,0)+v
-    return {'sessions':len(workloads),'requests':len(samples),'successful':len(committed),
+    metrics={'sessions':len(workloads),'requests':len(samples),'successful':len(committed),
         'failed':len(samples)-len(committed),'statuses':statuses,'sqlite_busy_or_locked':statuses.get('sqlite_busy_or_locked',0),
         'revision_conflicts':statuses.get('409',0),'elapsed_seconds':round(elapsed,3),
-        'requests_per_second':round(len(samples)/elapsed,2),**latency(samples)},dict(committed)
+        'requests_per_second':round(len(samples)/elapsed,2),**latency(samples)}
+    if mixed:
+        metrics['mixed_reads']={'requests':len(read_samples),'failed':0,'verified_snapshots':True,**latency(read_samples)}
+        metrics['combined_requests_per_second']=round((len(samples)+len(read_samples))/elapsed,2)
+    return metrics,dict(committed)
 
-def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1,writes=False):
+def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1,writes=False,mixed=False):
+    if mixed:writes=True
     if not 1<=size<=20000 or not 1<=repeats<=10 or not 0<=users<=25 or not 1<=requests_per_user<=20 or not 1<=companies<=5 or (companies>1 and users<companies):raise ValueError('Invalid benchmark parameters')
     if writes and (not users or size<ceil(users/companies)*requests_per_user):raise ValueError('Insufficient distinct opportunities for writing workload')
     import app as erp
@@ -204,7 +224,8 @@ def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1,writes=False
                                 reader=next(u['id'] for u in directory.json() if u['email']==email)
                                 rights={k:'none' for k in erp.MODULES};rights.update(crm='write',clientes='read')
                                 administrator.put(path+'/users/'+str(reader),json=dict(role='consulta',permissions=rights)).raise_for_status()
-                            metrics,committed=concurrent_writes(write_workloads,requests_per_user)
+                            metrics,committed=concurrent_writes(write_workloads,requests_per_user,mixed,
+                                {path:(count,weighted) for _,path,count,weighted in tenants})
                             with erp.db() as c:
                                 for _,path,records in write_workloads:
                                     tenant=int(path.rsplit('/',1)[1])
@@ -229,5 +250,6 @@ if __name__=='__main__':
     p.add_argument('--requests-per-user',type=int,default=3)
     p.add_argument('--companies',type=int,default=1)
     p.add_argument('--writes',action='store_true',help='Also benchmark disjoint opportunity updates')
+    p.add_argument('--mixed',action='store_true',help='Interleave authenticated dashboard reads with writes')
     a=p.parse_args()
-    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user,a.companies,a.writes),indent=2,ensure_ascii=False))
+    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user,a.companies,a.writes,a.mixed),indent=2,ensure_ascii=False))
