@@ -540,6 +540,17 @@ def inspect(path):
                     prev=v
             except Exception:
                 results['management_budget_integrity'].append({'budget_id':b['id']})
+        from management_analytics import verified as analytic_verified,source as analytic_source,get_dimension
+        results['analytic_integrity']=[]
+        for v in c.execute('SELECT * FROM analytic_allocations ORDER BY id'):
+            try:
+                get_dimension(c,v['company_id'],v['dimension_id'])
+                l,j=analytic_source(c,v['company_id'],v['line_id'])
+                analytic_verified(c,v,l,j)
+            except Exception:
+                results['analytic_integrity'].append({'event_id':v['id']})
+        results['analytic_sequence']=[dict(x) for x in c.execute("""SELECT company_id,dimension_id,line_id FROM analytic_allocations
+            GROUP BY company_id,dimension_id,line_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
