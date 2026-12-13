@@ -5,6 +5,31 @@ import app as erp
 from fastapi.testclient import TestClient
 H={'X-ERP-Request':'1'};PW='UnaClaveDePrueba-2026'
 class ERPTest(unittest.TestCase):
+ def test_atomic_initial_setup(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   old=erp.DB
+   try:
+    erp.DB=Path(tmp)/'setup.sqlite3';erp.init()
+    root=TestClient(erp.app,headers=H)
+    base={'email':'setup@example.org','password':PW}
+    company={'name':'Empresa inicial','tax_id':'B12345678','region':'IGIC','center':{'code':'CENTRAL','name':''}}
+    response=root.post('/api/setup',json={**base,'company':company})
+    self.assertEqual(response.status_code,422,response.text)
+    self.assertTrue(root.get('/api/setup').json()['needed'])
+    with erp.db() as c:
+     for table in ('users','companies','centers','memberships','sessions','audit'):
+      self.assertEqual(c.execute('SELECT COUNT(*) FROM '+table).fetchone()[0],0,table)
+    company['center']['name']='Sede central'
+    response=root.post('/api/setup',json={**base,'company':company})
+    self.assertEqual(response.status_code,200,response.text)
+    me=root.get('/api/me').json()
+    self.assertTrue(me['platform']);self.assertEqual(len(me['companies']),1)
+    co=me['companies'][0];self.assertEqual(co['region'],'IGIC');self.assertEqual(co['role'],'admin')
+    centers=root.get('/api/c/'+str(co['id'])+'/centers')
+    self.assertEqual(centers.status_code,200,centers.text)
+    self.assertEqual(centers.json()[0]['name'],'Sede central')
+    self.assertEqual(root.post('/api/setup',json=base).status_code,409)
+   finally:erp.DB=old
  def test_workflow(self):
   with tempfile.TemporaryDirectory() as tmp:
    erp.DB=Path(tmp)/'test.sqlite3';erp.init()
