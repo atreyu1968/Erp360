@@ -477,4 +477,6 @@ from crm_forecast import register_forecast
 register_forecast(globals())
 from crm_forecast_snapshots import register_snapshots
 register_snapshots(globals())
+from crm_forecast_reports import register_forecast_reports
+register_forecast_reports(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
