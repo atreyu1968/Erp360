@@ -3356,9 +3356,30 @@ async function crmSegmentPreview(base,c,offset=0,id=null){
  const g=++modalGeneration;try{
  const d=id?await api(base+'/crm/segments/'+id+'/preview?offset='+offset):await api(base+'/crm/segments/preview?offset='+offset,'POST',c);if(base!==p()||g!==modalGeneration)return;
  modal('Candidatos del segmento','<p class="notice">'+esc(d.note)+'</p><div class="cards"><div class="card kpi"><span>Clientes</span><strong>'+d.counts.cliente+'</strong></div><div class="card kpi"><span>Prospectos</span><strong>'+d.counts.prospecto+'</strong></div><div class="card kpi"><span>Total</span><strong>'+d.count+'</strong></div></div>'+
- table(['Tipo','Nombre','Correo','Teléfono','Localización / origen','Comunicación'],d.items.map(v=>[v.kind==='cliente'?'Cliente':'Prospecto',esc(v.name),esc(v.email||'—'),esc(v.phone||'—'),esc(v.kind==='cliente'?[v.city,v.province,v.country].filter(Boolean).join(', '):v.source||'—'),v.communication_status==='blocked'?'Bloqueada':'No verificada']))+
+ table(['Tipo','Nombre','Correo','Teléfono','Localización / origen','Correo / teléfono'],d.items.map(v=>[v.kind==='cliente'?'Cliente':'Prospecto',esc(v.name),esc(v.email||'—'),esc(v.phone||'—'),esc(v.kind==='cliente'?[v.city,v.province,v.country].filter(Boolean).join(', '):v.source||'—'),esc(crmCommunicationLabel(v.communication_channels.email))+' / '+esc(crmCommunicationLabel(v.communication_channels.phone))+' <button type="button" class="mini" data-communication="'+v.kind+':'+v.id+'">Revisar</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="previewprev">Anterior</button><span>'+d.count+' candidatos</span><button type="button" class="mini" id="previewnext">Siguiente</button><button type="button" class="mini" id="previewback">Volver</button></div>',null);
+ $('fields').querySelectorAll('[data-communication]').forEach(b=>b.onclick=()=>{const [kind,i]=b.dataset.communication.split(':');crmCommunicationDetail(base,kind,Number(i),()=>crmSegmentPreview(base,c,offset,id))});
  $('save').classList.add('hidden');$('previewprev').disabled=offset===0;$('previewnext').disabled=offset+d.page_size>=d.count;
  $('previewprev').onclick=()=>crmSegmentPreview(base,c,Math.max(0,offset-d.page_size),id);$('previewnext').onclick=()=>crmSegmentPreview(base,c,offset+d.page_size,id);$('previewback').onclick=()=>id?crmSegmentDetail(base,id):crmSegmentForm(base,null,true,c);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmCommunicationLabel(s){return ({unverified:'No verificada',documented:'Documentada',blocked:'Bloqueada',missing:'Sin dato',inactive:'Inactiva'})[s]||'No verificada'}
+async function crmCommunicationDetail(base,kind,i,back){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/communications/'+kind+'/'+i);if(base!==p()||g!==modalGeneration)return;
+ modal('Comunicaciones · '+d.recipient.name,'<p class="notice">'+esc(d.note)+'</p>'+
+ table(['Canal','Destino actual','Estado efectivo','Revisión','Acción'],Object.entries(d.channels).map(([k,v])=>[k==='email'?'Correo electrónico':'Teléfono',esc(v.current_destination||'—'),esc(crmCommunicationLabel(v.effective_state)),v.revision,crmTeamAdmin()?'<button type="button" class="mini" data-communication-channel="'+k+'">Registrar revisión</button>':'—']))+
+ '<h3>Historial de evidencias y bloqueos</h3>'+table(['Canal','Rev.','Estado','Destino','Referencia de evidencia','Motivo','Fecha'],d.history.map(e=>[e.channel==='email'?'Correo':'Teléfono',e.revision,esc(crmCommunicationLabel(e.state)),esc(e.destination||'—'),esc(e.evidence||'—'),esc(e.reason),esc(e.created)]))+
+ '<button type="button" class="mini" id="communicationback">Volver a candidatos</button>',null);
+ $('save').classList.add('hidden');$('communicationback').onclick=back;
+ $('fields').querySelectorAll('[data-communication-channel]').forEach(b=>b.onclick=()=>crmCommunicationForm(base,kind,i,b.dataset.communicationChannel,d.channels[b.dataset.communicationChannel]));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmCommunicationForm(base,kind,i,channel,v){
+ if(!crmTeamAdmin()||base!==p())return;
+ modal('Registrar revisión · '+(channel==='email'?'Correo':'Teléfono'),'<p class="notice">Destino actual: '+esc(v.current_destination||'Sin dato')+'. Registra únicamente la referencia necesaria a la evidencia, sin copiar documentos personales. Documentar no significa que se autorice automáticamente un envío. Levantar un bloqueo exige evidencia.</p>'+
+ select('state','Estado registrado',[['unverified','No verificada'],['documented','Evidencia documentada'],['blocked','Bloqueada']])+
+ field('evidence','Referencia de evidencia','text',false,'maxlength="1000"')+field('reason','Motivo de revisión','text',true,'maxlength="500"'),f=>api(base+'/crm/communications/'+kind+'/'+i+'/'+channel,'PUT',{revision:v.revision,state:f.state,evidence:f.evidence||'',reason:f.reason}));
+ prefill({state:v.state,evidence:v.evidence||''});
 }
