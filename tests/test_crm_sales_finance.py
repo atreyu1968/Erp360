@@ -199,7 +199,10 @@ class FinancialTrace(base.V03):
   # Accounting the invoice must not generate another physical receipt.
   self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
   quote=q(a,'POST',pa+'/documents',dict(kind='presupuesto',contact_id=c,lines=[dict(product_id=p,quantity='1')]))['id']
-  opp=q(a,'POST',pa+'/crm/opportunities',dict(title='Circuito Local integrado',amount_cents=10000,probability_bp=10000,expected_close=day,stage='deteccion',reason='Alta',prospect_id=None,contact_id=c))['id']
+  opportunity=dict(title='Circuito Local integrado',amount_cents=10000,probability_bp=5000,expected_close=day,stage='deteccion',reason='Alta',prospect_id=None,contact_id=c)
+  # Detection is an open stage. A probability of 100% is reserved for a won opportunity.
+  q(a,'POST',pa+'/crm/opportunities',{**opportunity,'probability_bp':10000},422)
+  opp=q(a,'POST',pa+'/crm/opportunities',opportunity)['id']
   root=pa+'/crm/opportunities/'+str(opp)+'/sales'
   q(a,'POST',root,dict(quotation_id=quote,revision=0,reason='Origen'))
   order=q(a,'POST',pa+'/documents/'+str(quote)+'/convert',{})['id']
