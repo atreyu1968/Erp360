@@ -23,3 +23,5 @@
 .crm-activity-card:hover{border-color:var(--accent)}
 @media(max-width:1050px){.crm-agenda-grid:not(.crm-agenda-single){grid-template-columns:repeat(7,minmax(112px,1fr));overflow-x:auto;padding:2px 2px 8px}}
 @media(max-width:600px){.crm-agenda-grid:not(.crm-agenda-single){grid-template-columns:minmax(0,1fr)}.crm-agenda-day{min-height:70px}.crm-day-outside{display:none}.crm-activity-card strong{font-size:14px}}
+
+.crm-team-roster{border:1px solid var(--line);border-radius:10px;padding:12px;max-height:240px;overflow:auto;min-width:0}.crm-team-roster .crm-check{white-space:normal;overflow-wrap:anywhere;padding:6px 0}.crm-team-roster legend{font-weight:600}
