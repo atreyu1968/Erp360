@@ -1,5 +1,6 @@
 """Laboratory QR terminal, independent credential and per-worker redemption."""
 import secrets,time,hashlib,base64,io,re
+from urllib.parse import urlsplit
 import qrcode
 from qrcode.image.svg import SvgPathImage
 from fastapi import Request,HTTPException
@@ -58,6 +59,11 @@ def revoke(co:int,i:int,r:Request):
         c.execute('UPDATE hr_qr_terminals SET active=0 WHERE company_id=? AND id=?',(co,i))
         audit(c,u,co,'hr.qr.revoke',i);return {'ok':True}
 def challenge(r:Request):
+    origin=r.headers.get('origin') or str(r.base_url).rstrip('/')
+    try:
+        u=urlsplit(origin)
+        if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.path or u.query or u.fragment:raise ValueError()
+    except ValueError:raise HTTPException(422,'Origen del terminal inválido')
     secret=r.headers.get('x-terminal-key','')
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}',secret):raise HTTPException(401,'Terminal no autorizado')
     with db() as c:
@@ -70,8 +76,9 @@ def challenge(r:Request):
         c.execute('DELETE FROM hr_qr_challenges WHERE expires<=? AND NOT EXISTS(SELECT 1 FROM hr_qr_redemptions a WHERE a.challenge_id=hr_qr_challenges.id)',(now,))
         token=secrets.token_urlsafe(32)
         c.execute('INSERT INTO hr_qr_challenges(terminal_id,token_hash,issued,expires) VALUES(?,?,?,?)',(x['id'],digest(token),now,now+45))
-        # Relative fragment-free token, not a credential; terminal uses configured origin locally.
-        return {'token':token,'expires_in':45,'center':x['center_name']}
+        url=origin+'/worker#qr='+token
+        img=qrcode.make(url,image_factory=SvgPathImage);buf=io.BytesIO();img.save(buf)
+        return {'token':token,'qr_svg':base64.b64encode(buf.getvalue()).decode('ascii'),'expires_in':45,'center':x['center_name']}
 def punch(r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');x=identity(c,r)
