@@ -33,3 +33,7 @@ Las fases Beta existentes son hitos de trabajo del CRM y su integración con la 
 ## Fuera de alcance de Local
 
 PostgreSQL, migración de bases de clientes a otro motor, alta disponibilidad distribuida y soporte dual. No abrir una rama Enterprise antes del cierre de Local salvo nueva decisión explícita de producto.
+
+## Preparación de Beta 5: recuperación aislada
+
+El comando de administración instalado admite `recover --target <instalación> --source <copia> --output <nuevo-fichero.sqlite3>`. Requiere detener el servidor administrado, disponer de una copia del mismo esquema que la versión instalada y un destino inexistente. Crea una copia SQLite consistente, ejecuta integridad y verificación de recuperación de RRHH con la clave externa cuando exista material cifrado. Rechaza la base activa como origen o destino, destinos existentes, esquema incompatible y bloqueo de instalación. El fichero de recuperación se elimina si falla la comprobación posterior. No se sustituye automáticamente la base activa ni se restaura una clave perdida. Mantener la clave de RRHH y otros secretos externos en copias separadas protegidas; la verificación de RRHH no equivale a validar todos los certificados o secretos de la instalación. Las pruebas de instalación se amplían para comprobar recuperación, conservación de datos y rechazos en Windows y Linux. Pendiente CI. La auditoría Beta 4 continúa abierta.

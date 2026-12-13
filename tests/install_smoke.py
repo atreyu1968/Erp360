@@ -30,4 +30,30 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     assert list((target/'backups').glob('*.sqlite3'))
     run(target/'deploy.py','check',target)
     run(target/'deploy.py','backup',target)
-    print('Installation, version isolation, update, lock and backup verified')
+    backup=sorted((target/'backups').glob('*.sqlite3'))[-1]
+    recovered=Path(tmp)/'Recuperación verificada'/'erp.sqlite3'
+    def recover(source,output,check=True):
+        return subprocess.run([sys.executable,str(target/'deploy.py'),'recover','--target',str(target),'--source',str(source),'--output',str(output)],check=check,cwd=ROOT)
+    recover(backup,recovered)
+    with sqlite3.connect(recovered) as c:
+        assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'
+        assert c.execute('PRAGMA user_version').fetchone()[0]==second['schema']
+    c.close()
+    original=recovered.read_bytes()
+    assert recover(backup,recovered,False).returncode!=0
+    assert recovered.read_bytes()==original
+    assert recover(backup,database(target),False).returncode!=0
+    assert recover(database(target),Path(tmp)/'live-copy.sqlite3',False).returncode!=0
+    incompatible=Path(tmp)/'old.sqlite3'
+    with sqlite3.connect(incompatible) as c:
+        c.execute('PRAGMA user_version=1')
+    c.close()
+    assert recover(incompatible,Path(tmp)/'incompatible.sqlite3',False).returncode!=0
+    assert not (Path(tmp)/'incompatible.sqlite3').exists()
+    with locked(target):
+        assert recover(backup,Path(tmp)/'locked.sqlite3',False).returncode!=0
+    assert not (Path(tmp)/'locked.sqlite3').exists()
+    with sqlite3.connect(database(target)) as c:
+        assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'
+    c.close()
+    print('Installation, version isolation, update, lock, backup and isolated recovery verified')

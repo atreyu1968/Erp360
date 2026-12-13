@@ -56,6 +56,34 @@ def backup(root):
     dest=root/'backups'/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
     snapshot(src,dest);print('Copia verificada:',dest,flush=True);return dest
 
+def recover(root,source,output):
+    """Verify a recovery copy without replacing the active database."""
+    release,m=active(root)
+    source=source.expanduser().resolve()
+    output=output.expanduser().resolve()
+    live=database(root).resolve()
+    if not source.is_file():raise RuntimeError('No existe la copia de origen')
+    if source==live or (live.exists() and os.path.samefile(source,live)):
+        raise RuntimeError('Selecciona una copia de seguridad, no la base activa')
+    if output==live or output.exists() or output.is_symlink():
+        raise RuntimeError('El destino debe ser un fichero nuevo, distinto de la base activa')
+    if output.suffix.lower() not in ('.sqlite3','.db'):
+        raise RuntimeError('El destino debe terminar en .sqlite3 o .db')
+    if schema(source)!=m['schema']:
+        raise RuntimeError('Esquema de copia incompatible con la versión instalada')
+    # Exclusive creation by snapshot: no overwrite, even if a file appears concurrently.
+    snapshot(source,output)
+    try:
+        if schema(output)!=m['schema']:raise RuntimeError('Esquema de recuperación incompatible')
+        subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(output)],cwd=release,check=True)
+        subprocess.run([str(py(release)),str(release/'hr_recovery.py'),str(output)],cwd=release,check=True)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    print('Recuperación verificada en fichero independiente:',output,flush=True)
+    print('Base activa intacta. No se ha realizado una sustitución automática.',flush=True)
+    return output
+
 def py(release):
     return release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
@@ -118,12 +146,18 @@ def start(root,host,port,secure):
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
+    parser.add_argument('--source',type=Path,help='Copia de origen para recover')
+    parser.add_argument('--output',type=Path,help='Nuevo fichero de recuperación para recover')
     args=parser.parse_args();root=args.target.expanduser().resolve()
+    if args.action=='recover' and (args.source is None or args.output is None):
+        parser.error('recover requiere --source y --output')
+    if args.action!='recover' and (args.source is not None or args.output is not None):
+        parser.error('--source y --output se utilizan solo con recover')
     if not 1<=args.port<=65535:parser.error('Puerto inválido')
     try:
         with locked(root):
@@ -133,11 +167,12 @@ def main():
             elif args.action=='start':start(root,args.host,args.port,args.secure_cookie)
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
+            elif args.action=='recover':recover(root,args.source,args.output)
             else:
                 release,_=active(root)
                 subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(database(root))],check=True)
     except KeyboardInterrupt:return 130
-    except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+    except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.CalledProcessError) as e:
         print('ERP360:',e,file=sys.stderr);return 1
     return 0
 
