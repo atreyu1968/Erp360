@@ -49,6 +49,9 @@ jobs:
             if (-not (Test-Path $runtime)) { throw 'No existe entorno autónomo' }
             if (-not $runtime.StartsWith((Join-Path $target 'runtimes'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Runtime fuera de la instalación' }
           }
+          $components = Get-Content (Join-Path $distribution 'COMPONENTS.json') -Raw | ConvertFrom-Json
+          if ($components.edition -ne '${{ matrix.edition }}' -or $components.commercial_clearance -ne $false -or -not $components.review_required) { throw 'Inventario de distribución inválido' }
+          if ('${{ matrix.edition }}' -eq 'offline' -and (-not $components.private_runtime -or $components.wheel_components.Count -lt 10)) { throw 'Inventario Offline incompleto' }
           $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
           $release = Join-Path (Join-Path $target 'releases') $first.release
           $python = Join-Path $release '.venv\Scripts\python.exe'
