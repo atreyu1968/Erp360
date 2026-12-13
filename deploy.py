@@ -3,7 +3,7 @@ import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess
 from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
-SCHEMA=99
+SCHEMA=100
 
 def write_json(path, data):
     tmp=path.with_suffix('.tmp')
