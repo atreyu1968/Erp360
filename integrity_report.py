@@ -200,6 +200,17 @@ def inspect(path):
         for r in c.execute('SELECT id,company_id FROM treasury_forecast_snapshots'):
             try:saved_snapshot(c,r['company_id'],r['id'])
             except (HTTPException,ValueError,TypeError,KeyError):results['treasury_forecast_integrity'].append({'snapshot_id':r['id']})
+        results['hr_assignment_scope']=[dict(x) for x in c.execute("""SELECT w.id FROM hr_workers w
+          LEFT JOIN centers z ON z.id=w.center_id AND z.company_id=w.company_id
+          LEFT JOIN hr_positions p ON p.id=w.position_id AND p.company_id=w.company_id
+          LEFT JOIN hr_departments d ON d.id=p.department_id AND d.company_id=p.company_id
+          WHERE z.id IS NULL OR p.id IS NULL OR d.id IS NULL OR (w.active=1 AND (z.active<>1 OR p.active<>1 OR d.active<>1))""")]
+        results['hr_active_positions']=[dict(x) for x in c.execute("""SELECT p.id FROM hr_positions p JOIN hr_departments d ON d.id=p.department_id AND d.company_id=p.company_id WHERE p.active=1 AND d.active<>1""")]
+        results['hr_assignment_history']=[dict(x) for x in c.execute("""SELECT w.id FROM hr_workers w WHERE
+          (SELECT COUNT(*) FROM hr_assignment_events e WHERE e.company_id=w.company_id AND e.worker_id=w.id)<>w.revision+1
+          OR NOT EXISTS(SELECT 1 FROM hr_assignment_events e WHERE e.company_id=w.company_id AND e.worker_id=w.id AND e.revision=w.revision
+            AND e.center_id=w.center_id AND e.position_id=w.position_id AND e.active=w.active)
+          OR EXISTS(SELECT 1 FROM hr_assignment_events e WHERE e.worker_id=w.id AND (e.revision<0 OR e.revision>w.revision OR NOT EXISTS(SELECT 1 FROM centers z WHERE z.id=e.center_id AND z.company_id=e.company_id)))""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
