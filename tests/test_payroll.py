@@ -199,12 +199,41 @@ class Payroll(base.V03):
   with base.erp.db() as c:
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_contribution_simulations')
 
+  st=path+'/'+str(i)+'/settlement-estimates'
+  amounts={'salary_cents':50000,'extra_cents':30000,'other_cents':2500,'vacation_days_x100':125,'vacation_daily_cents':5001,'deductions_cents':10000,'indemnity_cents':200000}
+  sd9={'revision':0,'termination_ordinal':1,'inputs':amounts,'confirm_no_double_count':True}
+  self.assertFalse(q(a,'GET',st)['editable'])
+  q(a,'POST',st,sd9,409)
+  q(a,'POST',ep+'/contracts/'+str(k)+'/lifecycle',{'ordinal':0,'kind':'termination','effective':'2025-03-31','reason':'Extinción ficticia'})
+  self.assertTrue(q(a,'GET',st)['editable'])
+  q(a,'POST',st,{**sd9,'termination_ordinal':0},409)
+  q(a,'POST',st,{**sd9,'confirm_no_double_count':False},422)
+  q(a,'POST',st,{**sd9,'inputs':{**amounts,'vacation_days_x100':36601}},422)
+  q(a,'POST',st,{**sd9,'inputs':{**amounts,'salary_cents':True}},422)
+  q(b,'POST',st,sd9,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   sr9=list(pool.map(lambda _:a.post(st,json=sd9),range(2)))
+  self.assertEqual(sorted(r.status_code for r in sr9),[200,409])
+  saved_st=q(a,'GET',st)['estimate']
+  self.assertEqual(saved_st['vacation_cents'],6251)
+  self.assertEqual(saved_st['settlement_gross_cents'],88751)
+  self.assertEqual(saved_st['settlement_balance_cents'],78751)
+  self.assertEqual(saved_st['combined_estimate_cents'],278751)
+  self.assertFalse(saved_st['included_in_payroll'])
+  q(a,'POST',st,{**sd9,'revision':1,'inputs':{**amounts,'deductions_cents':100000}})
+  self.assertTrue(q(a,'GET',st)['estimate']['negative_settlement'])
+  self.assertEqual(q(a,'GET',st+'?revision=1')['estimate'],saved_st)
+  q(b,'GET',pb+'/payroll/'+str(i)+'/settlement-estimates',status=404)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_settlement_estimates')
   q(b,'GET',inputs,status=403)
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
   q(a,'POST',adj,{'revision':2,'items':[]},409)
   self.assertTrue(q(a,'GET',adj)['outdated'])
   q(a,'POST',inc,{'revision':2,'items':[]},409)
   self.assertTrue(q(a,'GET',inc)['outdated'])
+  q(a,'POST',st,{**sd9,'revision':2},409)
+  self.assertTrue(q(a,'GET',st)['outdated'])
   q(a,'PUT',inputs,{'revision':3,'items':[]},409)
   q(a,'POST',sim,{**sd,'revision':1,'input_revision':3},409)
   q(a,'POST',wh,{**wd,'revision':2,'input_revision':3},409)
