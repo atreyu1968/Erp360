@@ -1,5 +1,6 @@
 """CRM team directory and opportunity responsibility; no row-level ACL changes."""
 import json,re
+from datetime import date
 from fastapi import Request,HTTPException
 from crm_opportunities import access, get as opportunity, latest as opportunity_latest, OPEN
 
@@ -12,7 +13,7 @@ def register_teams(g):
         c.execute('PRAGMA user_version=98')
     g['migrate']=migrate
     root='/api/c/{co}/crm'
-    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams',listing),
+    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams/workload',workload),('GET','/teams',listing),
         ('POST','/teams',create),('GET','/teams/{i}',detail),('PUT','/teams/{i}',edit),
         ('GET','/opportunities/{i}/assignment',assignment),('PUT','/opportunities/{i}/assignment',assign)]:
         app.add_api_route(root+suffix,fn,methods=[method])
@@ -186,3 +187,58 @@ def assign(co:int,i:int,r:Request,d:dict):
             (co,i,rev,d['team_id'],d['owner_id'],d['reason'].strip(),u['id']))
         audit(c,u,co,'crm.opportunity.assignment',f'{i}/{rev}')
         return {'id':i,'revision':rev}
+
+
+def workload(co:int,r:Request,team_id:int|None=None,owner_id:int|None=None,
+             scope:str='effective',offset:int=0):
+    """Current ownership of open opportunities, not historical sales attribution."""
+    if scope not in ('effective','review','all') or not 0<=offset<=10000:
+        raise HTTPException(422,'Filtro inválido')
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co)
+        if team_id is not None:team(c,co,team_id)
+        # Cache eligibility by team; latest assignment and opportunity revisions only.
+        ts={}
+        for h in rows(c,'SELECT id FROM crm_teams WHERE company_id=?',(co,)):
+            t=team(c,co,h['id'])
+            center_ok=t['center_id'] is None or c.execute('SELECT 1 FROM centers WHERE company_id=? AND id=? AND active=1',(co,t['center_id'])).fetchone() is not None
+            ts[t['id']]={**t,'available':bool(t['active'] and center_ok and t['leader_id'] in t['eligible_members'])}
+        users=rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=? ORDER BY u.email,u.id',(co,))
+        names={v['id']:v['email'] for v in users}
+        if owner_id is not None and owner_id not in names and not any(owner_id in t['members'] for t in ts.values()):
+            raise HTTPException(404,'Comercial no encontrado')
+        today=date.today().isoformat()
+        items=rows(c,"""SELECT o.id,o.contact_id,o.prospect_id,e.title,e.stage,e.amount_cents,e.probability_bp,e.expected_close,a.team_id,a.owner_id
+          FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
+          AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=o.company_id AND x.opportunity_id=o.id)
+          LEFT JOIN crm_assignment_events a ON a.company_id=o.company_id AND a.opportunity_id=o.id
+          AND a.revision=(SELECT MAX(y.revision) FROM crm_assignment_events y WHERE y.company_id=o.company_id AND y.opportunity_id=o.id)
+          WHERE o.company_id=? AND e.stage IN ('deteccion','propuesta','negociacion')
+          ORDER BY e.expected_close,o.id""",(co,))
+        out=[]
+        for x in items:
+            t=ts.get(x['team_id'])
+            effective=bool(t and t['available'] and x['owner_id'] in t['eligible_members'])
+            if team_id is not None and x['team_id']!=team_id:continue
+            if owner_id is not None and x['owner_id']!=owner_id:continue
+            if (scope=='effective' and not effective) or (scope=='review' and effective):continue
+            x.update(effective=effective,team_name=t['name'] if t else None,
+                     owner_name=names.get(x['owner_id']),
+                     weighted_cents=(x['amount_cents']*x['probability_bp']+5000)//10000)
+            out.append(x)
+        ids={x['id'] for x in out}
+        activity_rows=rows(c,"""SELECT a.id,a.opportunity_id,e.title,e.kind,e.due_date
+            FROM crm_activities a JOIN crm_activity_events e ON e.company_id=a.company_id AND e.activity_id=a.id
+            AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=a.company_id AND x.activity_id=a.id)
+            WHERE a.company_id=? AND e.state='pendiente' ORDER BY e.due_date,a.id""",(co,))
+        pending=[a for a in activity_rows if a['opportunity_id'] in ids]
+        for a in pending:a['overdue']=a['due_date']<today
+        clients=len({('c',x['contact_id']) if x['contact_id'] is not None else ('p',x['prospect_id']) for x in out})
+        return {'count':len(out),'offset':offset,'items':out[offset:offset+100],
+                'pending_count':len(pending),'overdue_count':sum(a['overdue'] for a in pending),
+                'activities':pending[:100],'origin_count':clients,
+                'amount_cents':sum(x['amount_cents'] for x in out),
+                'weighted_cents':sum(x['weighted_cents'] for x in out),
+                'teams':[{'id':t['id'],'name':t['name'],'active':t['active']} for t in ts.values()],
+                'owners':users,'today':today,
+                'note':'Cartera derivada de oportunidades abiertas y asignación actual; importes estimados, no ventas realizadas. Actividades pendientes de esas oportunidades, no citas asignadas individualmente.'}
