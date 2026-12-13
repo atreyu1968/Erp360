@@ -211,6 +211,13 @@ def inspect(path):
           OR NOT EXISTS(SELECT 1 FROM hr_assignment_events e WHERE e.company_id=w.company_id AND e.worker_id=w.id AND e.revision=w.revision
             AND e.center_id=w.center_id AND e.position_id=w.position_id AND e.active=w.active)
           OR EXISTS(SELECT 1 FROM hr_assignment_events e WHERE e.worker_id=w.id AND (e.revision<0 OR e.revision>w.revision OR NOT EXISTS(SELECT 1 FROM centers z WHERE z.id=e.center_id AND z.company_id=e.company_id)))""")]
+        results['hr_contract_history']=[dict(x) for x in c.execute("""SELECT h.id FROM hr_contracts h WHERE
+          (SELECT COUNT(*) FROM hr_contract_events e WHERE e.company_id=h.company_id AND e.contract_id=h.id)<>h.revision+1
+          OR NOT EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.company_id=h.company_id AND e.contract_id=h.id
+            AND e.revision=h.revision AND e.state=h.state)
+          OR NOT EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.company_id=h.company_id AND e.contract_id=h.id
+            AND e.revision=0 AND e.state='draft')
+          OR EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.contract_id=h.id AND (e.revision<0 OR e.revision>h.revision))""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
