@@ -223,6 +223,22 @@ class Payroll(base.V03):
   q(a,'POST',st,{**sd9,'revision':1,'inputs':{**amounts,'deductions_cents':100000}})
   self.assertTrue(q(a,'GET',st)['estimate']['negative_settlement'])
   self.assertEqual(q(a,'GET',st+'?revision=1')['estimate'],saved_st)
+  pdfpath=path+'/'+str(i)+'/documents'
+  for kind in ('salary','settlement'):
+   url=pdfpath+'/'+kind+'?revision=1'
+   res=a.get(url)
+   self.assertEqual(res.status_code,200)
+   self.assertTrue(res.content.startswith(b'%PDF-'))
+   self.assertIn(b'%%EOF',res.content[-100:])
+   self.assertIn('application/pdf',res.headers['content-type'])
+   self.assertEqual(res.headers['cache-control'],'no-store')
+   self.assertIn('R1.pdf',res.headers['content-disposition'])
+   q(b,'GET',url,status=403)
+   q(b,'GET',url.replace(pa,pb,1),status=404)
+   q(a,'GET',pdfpath+'/'+kind+'?revision=999',status=404)
+  q(a,'GET',pdfpath+'/unknown?revision=1',status=422)
+  q(a,'GET',pdfpath+'/salary?revision=0',status=422)
+
   q(b,'GET',pb+'/payroll/'+str(i)+'/settlement-estimates',status=404)
   with base.erp.db() as c:
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_settlement_estimates')
@@ -247,7 +263,9 @@ class Payroll(base.V03):
   q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
   q(self.v,'GET',path+'/'+str(i));q(self.v,'POST',path+'/'+str(i)+'/cancel',{'revision':0},403)
   q(self.v,'GET',wh);q(self.v,'POST',wh,wd,403)
+  self.assertEqual(self.v.get(pdfpath+'/salary?revision=1').status_code,200)
   q(a,'POST',path+'/'+str(i)+'/cancel',{'revision':0})
+  self.assertEqual(a.get(pdfpath+'/settlement?revision=1').status_code,200)
   q(a,'POST',period+'/close',{'revision':2,'zone':'UTC','reason':'Prueba'})
   j=q(a,'POST',path,{**d,'period_revision':3})['id']
   self.assertNotEqual(i,j)
