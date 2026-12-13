@@ -1,6 +1,6 @@
 # CRM Alfa 6 — Marketing y campañas
 
-Versión 0.11.0-alpha.6, esquema 107. Rama experimental sobre Alfa 5 integrada en main.
+Versión 0.11.0-alpha.6, esquema 108. Rama experimental sobre Alfa 5 integrada en main.
 
 ## Registro inicial
 - Campañas por empresa, código único, nombre, objetivo, canal, fechas, presupuesto previsto en céntimos, centro y responsable.
@@ -29,3 +29,7 @@ Preparación manual desde segmentos activos para campañas en borrador o planifi
 ## Acciones y respuestas de campaña (esquema 107)
 
 Registro manual e inmutable de acciones salientes ya realizadas y respuestas entrantes, con fecha, resultado, nota, actor, revisión de campaña y clave de idempotencia. Las salientes requieren campaña activa, fecha dentro del periodo, destinatario no excluido, evidencia actual documentada, destino coincidente y declaración expresa de revisión. No demuestra que la acción histórica fuera legal; los bloqueos actuales impiden registrar salientes por esta vía y requieren revisión administrativa separada. Las respuestas pueden registrarse incluso tras finalizar o cancelar una campaña iniciada. La oposición registra exclusión y bloqueo conservador por identidad/canal (sin borrar registros); si ya existía otro bloqueo se conserva. La fecha no puede ser futura. Indicadores por fila/canal, no personas únicas. No realiza llamadas, envíos ni comunicaciones externas. Pendientes costes, conversiones, rectificaciones del registro, protección de datos y auditoría integral. Pruebas API añadidas. En la revisión 53ca3000ba39 se superaron instalación Windows/Linux, navegador y dependencias; regresión general pendiente al consultar.
+
+## Control económico de campañas (esquema 108)
+
+Registro interno de costes declarados en euros, en céntimos enteros, por categoría, fecha, concepto y referencia justificativa opcional. Admite costes preparatorios y tardíos; no equivale a período fiscal, factura verificada, pago ni asiento contable. Revisión optimista de campaña y clave de idempotencia. Rectificaciones íntegras con motivo mediante contrapartida negativa vinculada al coste positivo original, no modificable y no repetible; ambas filas quedan en el historial. Totales de toda la campaña, presupuesto de última revisión, importe bruto, rectificaciones, coste neto, saldo disponible, desviación y consumo porcentual (indeterminado si presupuesto cero). Administración registra y rectifica; lectura bajo política global CRM. Filtros y paginación en la interfaz. Pruebas API añadidas. Esquema 106 validado por CI 259; esquema 107 supera instalaciones, navegador y dependencias, regresión general pendiente al consultar. No integra compras/contabilidad, no verifica justificantes ni calcula aún ROI o márgenes.
