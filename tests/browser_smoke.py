@@ -1619,7 +1619,9 @@ with tempfile.TemporaryDirectory() as tmp:
             cash=post(pb+'/accounting/accounts',{'code':'572','name':'Bancos'})['id']
             draft=post(pb+'/management/budgets',{'year_id':year_id,'code':'CRM-BROWSER','name':'Presupuesto CRM navegador','reason':'Prueba integral','items':[{'period_id':period,'account_id':income,'center_id':None,'planned_cents':100000}]})
             reviewer=post(pb+'/users',{'email':'budget-browser-review@example.org','password':PW,'role':'consulta'})['id']
-            perm=ctx.request.put(url+'/api'+pb+'/users/'+str(reviewer),data={'role':'consulta','permissions':{'contabilidad':'read','gestion':'read','gestion_aprobacion':'write'}},headers={'X-ERP-Request':'1'})
+            modules=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas','nominas_aprobacion','nominas_intercambio','gestion','gestion_aprobacion','analitica','analitica_aprobacion','crm')
+            rights={k:'none' for k in modules};rights.update(contabilidad='read',gestion='read',gestion_aprobacion='write')
+            perm=ctx.request.put(url+'/api'+pb+'/users/'+str(reviewer),data={'role':'consulta','permissions':rights},headers={'X-ERP-Request':'1'})
             assert perm.ok,perm.text()
             approver=browser.new_context()
             login=approver.request.post(url+'/api/login',data={'email':'budget-browser-review@example.org','password':PW},headers={'X-ERP-Request':'1'})
