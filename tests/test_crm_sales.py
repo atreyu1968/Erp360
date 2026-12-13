@@ -53,6 +53,33 @@ class SalesTrace(base.V03):
   self.assertEqual([x['kind'] for x in trace],['presupuesto','pedido','albaran','factura_borrador'])
   self.assertEqual([x['id'] for x in trace],ids)
   self.assertTrue(all(x['base_cents']==20000 for x in trace))
+  # A commercial draft is not fiscal issuance; preparation must actually exist.
+  from datetime import date
+  self.assertEqual(q(a,'GET',root)['items'][0]['finance']['state'],'sin_preparar')
+  series=q(a,'POST',pa+'/billing/series',dict(code='CRM',label='Serie CRM',kind='ordinaria',year=date.today().year,first_number=1))['id']
+  prep=q(a,'POST',pa+'/billing/preparations',dict(source_id=ids[-1],series_id=series))['id']
+  fin=q(a,'GET',root)['items'][0]['finance']
+  self.assertEqual(fin['state'],'preparada_no_fiscal')
+  self.assertEqual(fin['preparation']['id'],prep)
+  self.assertEqual(fin['preparation']['totals']['total'],21400)
+  self.assertIsNone(fin['external'])
+  self.assertIsNone(fin['treasury'])
+  # Group two independent draft sources: no full-invoice amount attributed to each.
+  group_roots=[];group_sources=[]
+  for n in range(2):
+   g=q(a,'POST',pa+'/documents',doc)['id'];group_roots.append(g)
+   q(a,'POST',root2,dict(quotation_id=g,revision=0,reason='Presupuesto agrupado'))
+   for k in ('pedido','albaran','factura_borrador'):
+    g=q(a,'POST',pa+'/documents/'+str(g)+'/convert',{})['id']
+   group_sources.append(g)
+  gp=q(a,'POST',pa+'/billing/group',dict(source_ids=group_sources,series_id=series))['id']
+  group=q(a,'GET',root2)['items']
+  self.assertEqual(len(group),2)
+  for chain in group:
+   p=chain['finance']['preparation']
+   self.assertEqual(p['id'],gp)
+   self.assertTrue(p['shared'])
+   self.assertIsNone(p['totals'])
   q(a,'POST',root,{**d,'quotation_id':ids[1]},status=409)
   uid=q(a,'POST',pa+'/users',{'email':'crm-sales@example.org','password':base.PW,'role':'consulta'})['id']
   per={k:'none' for k in base.erp.MODULES};per['crm']='read';per['clientes']='read'
@@ -64,6 +91,12 @@ class SalesTrace(base.V03):
   self.assertEqual(read['count'],1)
   self.assertFalse(read['logistics_access'])
   self.assertIsNone(read['items'][0]['logistics'])
+  self.assertIsNone(read['items'][0]['finance'])
+  per['facturacion']='read';q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
+  limited=q(v,'GET',root)
+  self.assertEqual(limited['items'][0]['finance']['preparation']['id'],prep)
+  self.assertFalse(limited['financial_permissions']['contabilidad'])
+  self.assertIsNone(limited['items'][0]['finance']['external'])
   q(v,'POST',root2,d,status=403)
   q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
   q(v,'GET',root,status=404)
@@ -72,7 +105,7 @@ class SalesTrace(base.V03):
   self.assertEqual(q(a,'GET',root)['count'],0)
   self.assertEqual(len(q(a,'GET',root+'/history')['items']),2)
   q(a,'POST',root2,{**d,'revision':2})
-  self.assertEqual(q(a,'GET',root2)['count'],1)
+  self.assertEqual(q(a,'GET',root2)['count'],3)
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_sales_links WHERE quotation_id=?',(j,))
