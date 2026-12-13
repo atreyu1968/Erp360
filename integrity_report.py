@@ -444,20 +444,20 @@ def inspect(path):
             except Exception:
                 results['payroll_settlement_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_settlement_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_settlement_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
-        from payroll_accounting import build as payroll_accounting_build
+        from payroll_accounting import build as payroll_accounting_build, build_detailed, historical_items
         results['payroll_accounting_integrity']=[]
         for x in c.execute('SELECT * FROM payroll_accounting_proposals'):
             try:
                 d=json.loads(x['snapshot'])
                 h=c.execute('SELECT month FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
                 calc=c.execute('SELECT * FROM payroll_calculations WHERE company_id=? AND draft_id=? AND revision=?',(x['company_id'],x['draft_id'],x['calculation_revision'])).fetchone()
-                if not h or not calc or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest'] or d['month']!=h['month'] or d['calculation_revision']!=x['calculation_revision'] or d['calculation_digest']!=calc['digest'] or d['posted'] is not False or d['legal_validated'] is not False or d['confirm_mapping'] is not True or d['method']!='synthetic_accounting_v1':raise ValueError()
+                if not h or not calc or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest'] or d['month']!=h['month'] or d['calculation_revision']!=x['calculation_revision'] or d['calculation_digest']!=calc['digest'] or d['posted'] is not False or d['legal_validated'] is not False or d['confirm_mapping'] is not True or d['method'] not in ('synthetic_accounting_v1','synthetic_accounting_v2'):raise ValueError()
                 accounts={}
                 for v in d['lines']:
                     a=c.execute('SELECT code,revision FROM accounting_accounts WHERE company_id=? AND id=?',(x['company_id'],v['account_id'])).fetchone()
                     if not a or a['code']!=v['account_code'] or not 0<=v['account_revision']<=a['revision'] or v['role'] in accounts:raise ValueError()
                     accounts[v['role']]={'id':v['account_id'],'code':v['account_code'],'name':v['account_name'],'revision':v['account_revision']}
-                expected=payroll_accounting_build(json.loads(calc['snapshot'])['totals'],accounts)
+                expected=(build_detailed(historical_items(c,x['company_id'],x['draft_id'],calc,json.loads(calc['snapshot'])),accounts) if d['method']=='synthetic_accounting_v2' else payroll_accounting_build(json.loads(calc['snapshot'])['totals'],accounts))
                 if any(d[k]!=expected[k] for k in expected):raise ValueError()
             except Exception:
                 results['payroll_accounting_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
