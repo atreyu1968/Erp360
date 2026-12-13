@@ -24,6 +24,34 @@ class Payroll(base.V03):
   i=next(r.json()['id'] for r in rs if r.status_code==200)
   detail=q(a,'GET',path+'/'+str(i));self.assertIsNone(detail['inputs']['calculation']);self.assertFalse(detail['stale'])
   q(b,'GET',pb+'/payroll/'+str(i),status=404)
+  ap=path+'/agreements/catalog'
+  ag={'code':'SIM','label':'Convenio ficticio','scope':'provincial'}
+  aid=q(a,'POST',ap,ag)['id']
+  foreign_aid=q(b,'POST',pb+'/payroll/agreements/catalog',ag)['id']
+  q(a,'POST',ap,ag,409)
+  tab=path+'/agreements/'+str(aid)+'/tables'
+  data={'group_code':'G1','label':'Grupo ficticio','effective':'2025-01-01','base_cents':140025,'annual_minutes':105600,'payments':14,'source':'Fuente sintética, no oficial'}
+  tid=q(a,'POST',tab,data)['id']
+  q(a,'POST',tab,data,409)
+  q(a,'POST',tab,{**data,'effective':'2025-02-15'},422)
+  q(a,'POST',tab,{**data,'effective':'2025-02-01','base_cents':True},422)
+  future=q(a,'POST',tab,{**data,'effective':'2025-04-01','base_cents':150000})['id']
+  assign=path+'/contracts/'+str(k)+'/agreement'
+  ref=path+'/'+str(i)+'/agreement-reference'
+  self.assertIsNone(q(a,'GET',ref)['reference'])
+  ass={'agreement_id':aid,'group_code':'G1','effective':'2025-01-01'}
+  q(a,'POST',assign,{**ass,'agreement_id':foreign_aid},404)
+  q(a,'POST',assign,{**ass,'group_code':'G2'},409)
+  q(a,'POST',assign,ass)
+  q(a,'POST',assign,ass,409)
+  q(b,'GET',ref,status=403)
+  rr=q(a,'GET',ref)
+  self.assertFalse(rr['verified']);self.assertEqual(rr['reference']['table']['id'],tid)
+  self.assertEqual(rr['reference']['table']['base_cents'],140025)
+  self.assertNotEqual(rr['reference']['table']['id'],future)
+  self.assertEqual(q(a,'GET',path+'/'+str(i))['digest'],detail['digest'])
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_salary_tables')
   cat=path+'/concepts/catalog';inputs=path+'/'+str(i)+'/inputs'
   concept={'code':'BASE','label':'Salario base ficticio','kind':'salary','effective':'2025-01-01','active':True}
   cid=q(a,'POST',cat,concept)['id']
