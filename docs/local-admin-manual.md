@@ -143,3 +143,17 @@ El lanzador autónomo registra también errores de configuración y arranque con
 Abrir **Asistente de implantación empresarial…** en el Centro de Administración. Sus cinco pasos son preparación de la instalación, administrador y empresa, red y terminales, copias y recuperación y validación. El asistente consulta indicadores booleanos de existencia de administrador de plataforma, empresa y centro activo sin extraer nombres ni credenciales. Son indicadores globales, no validan por sí mismos las pertenencias, permisos, ni que cada empresa tenga centros. Para dar de alta los datos se reutiliza el asistente web y la administración autenticada de ERP360; no se duplican datos ni contraseñas.
 
 La modalidad Desktop guarda escucha en loopback; la modalidad Server del asistente exige instalación convencional, administrador y empresa existentes, certificado y clave TLS cargables y confirmación de revisión del firewall. La comprobación no valida confianza en cada terminal, vigencia de certificados ni ACL. No abre puertos, registra servicios, ni impone límites de licencia. Los cambios requieren bloqueo libre y se aplican al próximo arranque. Portable mantiene sus controles propios; este asistente no habilita Server en Portable. La política de copias se guarda por separado, con confirmación; se propone revisar 24 horas y 14 copias, sin alterar los valores existentes automáticamente. El último paso no certifica aptitud comercial: completar pruebas de restauración, seguridad, permisos, normativa y aceptación real antes de uso comercial. Pendiente CI y comprobación visual en Windows.
+
+## 15. Protección obligatoria del acceso de red
+
+La configuración de red convencional y el asistente de implantación utilizan ahora la misma validación. Para guardar Server se requiere una instalación convencional, administrador de plataforma y empresa existentes, certificado y clave privada PEM cargables y CA cargable si se ha indicado. Para retirar HTTPS se debe guardar primero Desktop (127.0.0.1). El cambio se realiza con el servidor detenido; no modifica automáticamente certificados, firewall ni servicios.
+
+El lanzador deploy.py rechaza cualquier dirección de escucha distinta de loopback sin HTTPS directo, incluso si se proporciona --secure-cookie. También rechaza la escucha de red en Portable y una instalación sin administrador de plataforma y empresa. Estas restricciones se aplican al arranque manual, gestionado y autónomo. Si existe una configuración LAN antigua sin TLS, arrancar en Desktop y configurar HTTPS antes de volver a Server. HTTP solo para pruebas locales; un proxy HTTPS local, si se utiliza, deberá conectar a loopback y protegerse separadamente. No se autoriza exponer el servicio a Internet.
+
+Ejemplo de arranque convencional LAN, con rutas ficticias y certificado válido:
+
+```powershell
+python deploy.py start --target "C:\ERP360" --host 0.0.0.0 --port 8443 --ssl-certfile "C:\certs\erp.pem" --ssl-keyfile "C:\certs\erp-key.pem"
+```
+
+La carga de PEM no demuestra confianza, vigencia o identidad del servidor desde otro terminal. Mantener revisión de ACL de la clave privada, SAN, cadena de confianza, firewall y pruebas reales de conexión. El cambio no certifica seguridad ni cumplimiento legal. Se incorpora `tests/test_lan_security.py`; pruebas de guardas con lanzamiento y certificados simulados, pendientes de ejecución consolidada.
