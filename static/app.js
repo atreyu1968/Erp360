@@ -1980,7 +1980,7 @@ async function payrollAccounting(base,allow,i,revision=null){
  const x=d.proposal;
  modal('Propuesta contable de ensayo · '+d.month,'<p class="notice">No contabilizada. No genera asientos en el diario, deudas ni pagos. '+(d.outdated?'Propuesta histórica desactualizada.':'')+'</p>'+
  (d.problems.length?table(['Requisitos pendientes'],d.problems.map(v=>[esc(v)])):'<p>Cálculo de origen R'+d.calculation_revision+'</p>')+
- (x?table(['Partida','Cuenta','Debe','Haber'],x.lines.map(v=>[esc(payrollAccountRoles[v.role]),esc(v.account_code+' · '+v.account_name),payrollEuro(v.debit_cents),payrollEuro(v.credit_cents)]).concat([['TOTAL','',payrollEuro(x.debit_cents),payrollEuro(x.credit_cents)]])):'<p>Sin propuesta guardada.</p>')+
+ (x?table(['Partida','Cuenta','Debe','Haber'],x.lines.map(v=>[esc(v.label||payrollAccountRoles[v.role]),esc(v.account_code+' · '+v.account_name),payrollEuro(v.debit_cents),payrollEuro(v.credit_cents)]).concat([['TOTAL','',payrollEuro(x.debit_cents),payrollEuro(x.credit_cents)]])):'<p>Sin propuesta guardada.</p>')+
  (allow&&d.editable?'<button type="button" class="primary" id="paccountnew">Preparar propuesta</button>':'')+
  '<h3>Historial</h3>'+table(['Revisión','Cálculo','Fecha','Acción'],d.history.map(v=>[v.revision,v.calculation_revision,esc(v.created),'<button type="button" class="mini" data-account-rev="'+v.revision+'">Consultar</button>']))+
  (revision!==null?'<button type="button" class="mini" id="paccountlatest">Última revisión</button>':'')+'<button type="button" class="mini" id="paccountback">Volver al cálculo</button>',null);
@@ -1988,11 +1988,11 @@ async function payrollAccounting(base,allow,i,revision=null){
  if($('paccountlatest'))$('paccountlatest').onclick=()=>payrollAccounting(base,allow,i);
  $('fields').querySelectorAll('[data-account-rev]').forEach(b=>b.onclick=()=>payrollAccounting(base,allow,i,Number(b.dataset.accountRev)));
  if($('paccountnew')){$('paccountnew').disabled=!d.accounts.length;$('paccountnew').onclick=()=>{
- const roles=d.required_roles;
- modal('Seleccionar cuentas contables','<p class="notice">Revisa la naturaleza de cada partida. Las deducciones manuales y los conceptos extrasalariales están agrupados: no se presupone una cuenta legal correcta.</p>'+
- roles.map(k=>select(k,payrollAccountRoles[k],[['','Seleccionar cuenta'],...d.accounts.map(a=>[a.id,a.code+' · '+a.name])])).join('')+
+ const items=d.required_items,roles=items.map(v=>v.role);
+ modal('Seleccionar cuentas contables','<p class="notice">Revisa la naturaleza de cada partida. Cada concepto se asigna individualmente. No se presupone una cuenta legal correcta.</p>'+
+ items.map(v=>select(v.role,(v.label||payrollAccountRoles[v.role])+' · '+payrollEuro(v.debit_cents||v.credit_cents),[['','Seleccionar cuenta'],...d.accounts.map(a=>[a.id,a.code+' · '+a.name])])).join('')+
  '<label><input id="paccountconfirm" type="checkbox" required> Confirmo la asignación de cuentas para esta simulación.</label>',
- v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>{const a=d.accounts.find(a=>a.id===Number(v[k]));return [k,{id:a.id,revision:a.revision}]})),confirm_mapping:true})});
+ v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>{const a=d.accounts.find(a=>a.id===Number(v[k]));return [k,{id:a.id,revision:a.revision}]})),confirm_mapping:true,method:'synthetic_accounting_v2'})});
  }};
  }catch(e){if(base===p())toast(e.message)}
 }
