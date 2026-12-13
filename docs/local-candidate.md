@@ -27,3 +27,17 @@ python installer/release_bundle.py --verify C:\\ERP360-Candidate --source-sha SH
 ```
 
 Sustituir el marcador por el SHA real; extraer primero el ZIP de artefactos en una carpeta nueva. El verificador no ejecuta los EXE, no extrae el Portable ni modifica datos. Contrasta los tres nombres, tamaños, sumas SHA-256, esquema de manifiesto, revisión y ausencia de archivos adicionales. Un fallo obliga a rechazar el conjunto. El gate utiliza también esta validación tras ensamblar los paquetes. No se debe ejecutar un verificador obtenido del propio paquete sin verificar su procedencia. Una coincidencia de hashes y revisión no prueba autenticidad frente a la sustitución coordinada de todos los archivos: seguir exigiendo procedencia de confianza y firma de código para comercialización. Las pruebas de regresión incluyen corrupción, discrepancias de revisión, duplicados JSON, rutas no admitidas y contenido extra. Pendiente comprobar la ejecución CI de esta revisión.
+
+## Inventario de componentes de distribución
+
+Cada paquete incorpora COMPONENTS.json, generado en compilación por installer/component_inventory.py. En el instalador convencional se conserva en %LOCALAPPDATA%\\ERP360 Distribution; en Portable se encuentra en la raíz extraída. El inventario Online recoge requisitos directos fijados; no representa las dependencias transitivas que se resolverán en el equipo destino. Offline y Portable añaden identidad, versión, SHA-256 de ruedas de entrada, declaración de licencia y rutas de avisos encontradas en sus METADATA y dist-info, así como versión de CPython y SHA-256 de LICENSE.txt del runtime. El compilador rechaza dependencias directas no fijadas, ruedas duplicadas, falta de requisitos directos o ausencia de licencia del runtime. Las pruebas CI comprueban que el inventario llega al paquete instalado o extraído. No se declaran derechos de redistribución por el mero hecho de encontrar un identificador de licencia.
+
+### Pendientes de revisión antes de distribución comercial
+
+- Contrastar cada componente y versión con sus términos originales, incluidas dependencias nativas de las ruedas, CPython, Tcl/Tk, SQLite, OpenSSL, pip/ensurepip y runtime de Microsoft.
+- Revisar Inno Setup, fuentes y recursos gráficos, incluidas las condiciones de uso comercial y avisos que deban entregarse.
+- Verificar las licencias y avisos efectivos dentro de cada distribución final, no solo en las ruedas originales; conservar copias de los textos requeridos y documentar las obligaciones de código fuente cuando sean aplicables.
+- Inventariar el entorno realmente instalado en modalidad Online, cuya resolución transitiva no es fija, y revisar las licencias correspondientes.
+- Completar un SBOM de la distribución final y firmar los ejecutables cuando exista certificado autorizado. COMPONENTS.json es un inventario preliminar de evidencia, no un SBOM completo, ni aprobación jurídica ni firma digital.
+
+Estado: implementación y pruebas publicadas; pendiente confirmar las ejecuciones CI de esta revisión y completar la revisión de redistribución. No cambiar esquema SQLite ni política comercial en esta fase.
