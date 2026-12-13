@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1287,9 +1287,11 @@ async function hrContractDetail(base,w,id,allow){
  modal('Contrato · '+x.code,'<p class="notice">Registro interno, no comunicación a organismos públicos.</p>'+
  table(['Dato','Valor'],[['Modalidad',esc(x.kind)],['Inicio',esc(x.start_date)],['Fin',esc(x.end_date||'—')],['Minutos semanales',x.weekly_minutes],['Estado',esc(states[x.state])]])+
  '<h3>Historial</h3>'+table(['Revisión','Estado','Motivo','Fecha'],d.history.map(e=>[e.revision,esc(states[e.state]),esc(e.reason),esc(e.created)]))+
+ (x.state==='recorded'?'<button type="button" class="primary" id="hrlifecycle">Ciclo de vida contractual</button>':'')+
  (write?select('state','Operación',[['recorded','Registrar internamente'],['cancelled','Descartar borrador']])+field('reason','Motivo','text',true,'maxlength="200"'):''),
  write?f=>api(base+'/hr/contracts/'+id+'/transition','POST',{...f,revision:x.revision}):null);
  if(!write)$('save').classList.add('hidden');
+ if($('hrlifecycle'))$('hrlifecycle').onclick=()=>hrLifecycle(base,id,allow);
  }catch(e){if(base===p())toast(e.message)}
 }
 
@@ -1308,5 +1310,47 @@ async function hrPrivate(base,w,allow){
  field('iban','Cuenta bancaria','text',false,'maxlength="40" autocomplete="off"')+'</div>',
  allow?f=>api(path,'PUT',{revision:d.revision,data:f}):null);
  prefill(d.data);if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function hrLifecycle(base,id,allow,cutoff=''){
+ const token=++modalGeneration;
+ try{
+ const d=await api(base+'/hr/contracts/'+id+'/lifecycle'+(cutoff?'?as_of='+encodeURIComponent(cutoff):''));
+ if(base!==p()||token!==modalGeneration)return;
+ const x=d.contract,z=d.planned,v=d.current,labels={extension:'Prórroga',hours:'Jornada',category:'Categoría',termination:'Finalización'};
+ modal('Ciclo de vida · '+x.code,'<p class="notice">Registro interno de ensayo; sin comunicación oficial. Los cambios se conservan de forma inmutable.</p>'+
+ field('as_of','Consultar a fecha','date')+'<button type="button" class="mini" id="hrliferefresh">Consultar</button>'+
+ '<h3>Condiciones a la fecha consultada</h3>'+(v?table(['Fin','Horas/semana','Categoría','Situación'],[[esc(v.end_date||'Indefinido'),(v.weekly_minutes/60).toLocaleString('es-ES'),esc(v.category||'Sin informar'),v.terminated?'Finalización registrada':v.end_date&&d.as_of>v.end_date?'Fin previsto superado':'Sin finalización registrada']]):'<p>Anterior al inicio del contrato.</p>')+
+ '<h3>Últimas condiciones planificadas</h3>'+table(['Fin','Horas/semana','Categoría'],[[esc(z.end_date||'Indefinido'),(z.weekly_minutes/60).toLocaleString('es-ES'),esc(z.category||'Sin informar')]])+
+ '<h3>Historial de modificaciones</h3>'+table(['N.º','Fecha efectos','Tipo','Fin resultante','Horas/semana','Categoría','Motivo'],d.history.map(e=>[e.ordinal,esc(e.effective),esc(labels[e.kind]),esc(e.end_date||'—'),(e.weekly_minutes/60).toLocaleString('es-ES'),esc(e.category||'—'),esc(e.reason)]))+
+ (allow&&!z.terminated&&x.state==='recorded'?'<button type="button" class="primary" id="hrchange">Registrar modificación</button>':''),null);
+ $('save').classList.add('hidden');prefill({as_of:d.as_of});$('hrliferefresh').onclick=()=>hrLifecycle(base,id,allow,$('f_as_of').value);
+ if($('hrchange'))$('hrchange').onclick=()=>hrChange(base,id,z);
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrChange(base,id,z){
+ modal('Registrar modificación contractual','<p class="notice">El evento será inmutable. Comprueba los datos antes de guardar. No tiene validez oficial.</p>'+
+ select('kind','Operación',[...(z.end_date?[['extension','Prórroga']]:[]),['hours','Cambio de jornada'],['category','Cambio de categoría'],['termination','Finalización']])+
+ field('effective','Fecha de efectos','date')+
+ '<div id="changeend">'+field('end_date','Nuevo fin','date',false)+'</div><div id="changehours">'+field('weekly_minutes','Nueva jornada semanal en minutos','number',false,'min="1" max="10080" step="1"')+'</div><div id="changecategory">'+field('category','Categoría descriptiva','text',false,'maxlength="150"')+'</div>'+
+ field('reason','Motivo','text',true,'maxlength="200"'),
+ f=>api(base+'/hr/contracts/'+id+'/lifecycle','POST',{kind:f.kind,effective:f.effective,ordinal:z.ordinal,reason:f.reason,...(f.kind==='extension'?{end_date:f.end_date}:f.kind==='hours'?{weekly_minutes:Number(f.weekly_minutes)}:f.kind==='category'?{category:f.category}:{})}));
+ const toggle=()=>{for(const [id,k,n] of [['changeend','extension','end_date'],['changehours','hours','weekly_minutes'],['changecategory','category','category']]){const show=$('f_kind').value===k;$(id).classList.toggle('hidden',!show);$('f_'+n).disabled=!show;$('f_'+n).required=show}};
+ $('f_kind').onchange=toggle;toggle();$('f_effective').min=z.effective;if(z.end_date)$('f_effective').max=z.end_date;
+}
+async function hrExpirations(base,offset=0,cutoff='',days=30){
+ const token=++modalGeneration;
+ try{
+ const query=new URLSearchParams({offset:String(offset),limit:'50',days:String(days)});if(cutoff)query.set('as_of',cutoff);
+ const d=await api(base+'/hr/contract-expirations?'+query);if(base!==p()||token!==modalGeneration)return;
+ modal('Vencimientos contractuales','<p class="notice">Previsión interna según las últimas condiciones registradas; incluye finalizaciones planificadas.</p>'+
+ field('as_of','Desde','date')+field('days','Días de horizonte','number',true,'min="1" max="365"')+
+ '<button type="button" class="mini" id="hrexprefresh">Actualizar</button>'+
+ table(['Contrato','Trabajador','Fin previsto','Tipo'],d.items.map(x=>[esc(x.code),esc(x.worker_code+' · '+x.given_name+' '+x.surnames),esc(x.end_date),x.terminated?'Finalización registrada':'Fin previsto']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrexpprev">Anterior</button><button type="button" class="mini" id="hrexpnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');prefill({as_of:d.as_of,days});$('hrexprefresh').onclick=()=>{if($('form').reportValidity())hrExpirations(base,0,$('f_as_of').value,Number($('f_days').value))};
+ $('hrexpprev').disabled=offset===0;$('hrexpnext').disabled=offset+50>=d.total;
+ $('hrexpprev').onclick=()=>hrExpirations(base,Math.max(0,offset-50),d.as_of,days);$('hrexpnext').onclick=()=>hrExpirations(base,offset+50,d.as_of,days);
  }catch(e){if(base===p())toast(e.message)}
 }
