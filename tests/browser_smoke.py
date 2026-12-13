@@ -848,6 +848,12 @@ with tempfile.TemporaryDirectory() as tmp:
             with portal.expect_download() as downloaded_pdf:
                 portal.get_by_role('button',name='Descargar PDF',exact=True).click()
             assert Path(downloaded_pdf.value.path()).read_bytes()==sample.read_bytes()
+            portal.get_by_role('button',name='Seguridad',exact=True).click()
+            expect(portal.locator('#view')).to_contain_text('Doble factor desactivado')
+            portal.get_by_role('button',name='Cerrar todas las sesiones',exact=True).click()
+            expect(portal.locator('#login')).to_be_visible()
+            portal.reload()
+            expect(portal.locator('#login')).to_be_visible()
             tablet.close()
             mobile.close()
             page.locator('#content').get_by_role('button',name='Informes de RRHH',exact=True).click()
