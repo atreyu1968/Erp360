@@ -59,6 +59,9 @@ class Portal(base.V03):
    saved=[tuple(x) for x in c.execute('SELECT * FROM hr_attendance_events')]
    sql=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='hr_attendance_events'").fetchone()[0]
    triggers=[x[0] for x in c.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='hr_attendance_events'")]
+   c.execute('DROP TABLE hr_qr_redemptions')
+   c.execute('DROP TABLE hr_qr_challenges')
+   c.execute('DROP TABLE hr_qr_terminals')
    c.execute('DROP VIEW hr_effective_attendance')
    c.execute('DROP TABLE hr_applied_corrections')
    c.execute('DROP TABLE hr_correction_requests')
@@ -69,7 +72,7 @@ class Portal(base.V03):
    c.execute('PRAGMA user_version=65')
   base.erp.init();base.erp.init()
   with base.erp.db() as c:
-   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],69)
+   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],70)
    self.assertIn("CHECK(source IN ('supervisor','worker'))",c.execute("SELECT sql FROM sqlite_master WHERE name='hr_attendance_events'").fetchone()[0])
 
   self.assertEqual(q(a,'GET',p)['items'][0],original)
