@@ -14,7 +14,7 @@ def register_teams(g):
         c.execute('PRAGMA user_version=99')
     g['migrate']=migrate
     root='/api/c/{co}/crm'
-    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams/workload',workload),('GET','/teams/goals',goals),('PUT','/teams/goals',save_goal),('GET','/teams',listing),
+    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams/workload',workload),('GET','/teams/goals',goals),('PUT','/teams/goals',save_goal),('GET','/teams/goals/history',goal_history),('GET','/teams',listing),
         ('POST','/teams',create),('GET','/teams/{i}',detail),('PUT','/teams/{i}',edit),
         ('GET','/opportunities/{i}/assignment',assignment),('PUT','/opportunities/{i}/assignment',assign)]:
         app.add_api_route(root+suffix,fn,methods=[method])
@@ -251,7 +251,7 @@ def migrate_goals(c):
       company_id INTEGER NOT NULL,team_id INTEGER NOT NULL,owner_key INTEGER NOT NULL CHECK(owner_key>=0),
       month TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),
       target_count INTEGER NOT NULL CHECK(target_count BETWEEN 0 AND 10000),
-      target_cents INTEGER NOT NULL CHECK(target_cents BETWEEN 0 AND 10000000000000000),
+      target_cents INTEGER NOT NULL CHECK(target_cents BETWEEN 0 AND 100000000000000),
       reason TEXT NOT NULL,actor INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY(company_id,team_id,owner_key,month,revision),
       FOREIGN KEY(company_id,team_id) REFERENCES crm_teams(company_id,id),
@@ -309,7 +309,7 @@ def save_goal(co:int,r:Request,d:dict):
     validate_month(d['month'])
     if any(type(d[k]) is not int for k in fields-{'month','reason'}):
         raise HTTPException(422,'Campos numéricos inválidos')
-    if not (d['team_id']>0 and d['owner_key']>=0 and d['revision']>=0 and 0<=d['target_count']<=10000 and 0<=d['target_cents']<=10**16 and (d['target_count'] or d['target_cents'])):
+    if not (d['team_id']>0 and d['owner_key']>=0 and d['revision']>=0 and 0<=d['target_count']<=10000 and 0<=d['target_cents']<=10**14 and (d['target_count'] or d['target_cents'])):
         raise HTTPException(422,'Objetivo inválido')
     if not isinstance(d['reason'],str) or not 1<=len(d['reason'].strip())<=500:
         raise HTTPException(422,'Motivo obligatorio')
@@ -330,3 +330,13 @@ def save_goal(co:int,r:Request,d:dict):
           VALUES(?,?,?,?,?,?,?,?,?)""",(*key,rev+1,d['target_count'],d['target_cents'],d['reason'].strip(),u['id']))
         audit(c,u,co,'crm.goal.revision',f"{d['team_id']}/{d['owner_key']}/{d['month']}/{rev+1}")
         return {'revision':rev+1}
+
+
+def goal_history(co:int,r:Request,month:str,team_id:int,owner_key:int=0):
+    validate_month(month)
+    if owner_key<0:raise HTTPException(422,'Comercial inválido')
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co);team(c,co,team_id)
+        return {'history':rows(c,"""SELECT revision,target_count,target_cents,reason,actor,created
+          FROM crm_goal_events WHERE company_id=? AND team_id=? AND owner_key=? AND month=?
+          ORDER BY revision DESC LIMIT 100""",(co,team_id,owner_key,month))}
