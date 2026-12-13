@@ -2601,7 +2601,7 @@ async function managementDashboard(base,o,filters){
  modal('Cuadro de mando de dirección','<p class="notice">'+esc(d.note)+'</p>'+
  '<div class="recordgrid">'+field('start','Desde','date')+field('end','Hasta','date')+
  (o.years.length?select('year','Ejercicio',[['none','Sin ejercicio'],...o.years.map(v=>[v.id,v.label])])+select('budget','Presupuesto aprobado',[['none','Sin presupuesto'],...o.budgets.filter(v=>v.year_id===Number(filters.year_id)).map(v=>[v.id,v.code+' · '+v.name])])+field('cut','Corte contable (opcional)','number',false,'min="0" step="1"'):'')+'</div>'+
- link('mdrun','Actualizar cuadro de mando')+link('mdkpi','Indicadores y objetivos KPI')+
+ link('mdrun','Actualizar cuadro de mando')+link('mdkpi','Indicadores y objetivos KPI')+(access('contabilidad')&&access('analitica')?link('mdreview','Diagnóstico de gestión'):'')+
  formatSection('economics','Resultados económicos',v=>cards([['Ingresos contabilizados',money(v.income_cents)],['Gastos contabilizados',money(v.expense_cents)],['Resultado grupos 6/7',money(v.margin_cents)],['Margen',pct(v.margin_bp)]])+link('mdaccount','Contabilidad'))+
  formatSection('budget','Ejecución presupuestaria',v=>cards([['Resultado previsto',money(v.totals.planned_margin_cents)],['Resultado realizado',money(v.totals.actual_margin_cents)],['Desviación',money(v.totals.margin_variance_cents)],['Alertas',Object.values(v.alerts).reduce((a,b)=>a+b,0)]])+link('mdbudget','Ver ejecución presupuestaria'))+
  formatSection('sales','Actividad comercial',v=>table(['Tipo de documento','Cantidad'],v.documents.map(x=>[esc(x.kind),x.n])))+
@@ -2617,6 +2617,7 @@ async function managementDashboard(base,o,filters){
  $('f_budget').replaceChildren(new Option('Sin presupuesto','none'),...o.budgets.filter(v=>v.year_id===y?.id).map(v=>new Option(v.code+' · '+v.name,v.id)));
  if(y){$('f_start').value=y.start_date;$('f_end').value=y.start_date<=today&&today<y.end_date?today:y.end_date}$('f_cut').value='';
  };
+ if($('mdreview'))$('mdreview').onclick=()=>managementReview(base,filters.year_id);
  $('mdkpi').onclick=()=>managementKpis(base,o,{start:d.start,end:d.end,...(filters.year_id?{year_id:filters.year_id}:{}),...(filters.as_of!==undefined?{as_of:filters.as_of}:{})});
  $('mdrun').onclick=()=>{if(!$('form').reportValidity())return;const next={start:$('f_start').value,end:$('f_end').value};
  if($('f_year')&&$('f_year').value!=='none')next.year_id=$('f_year').value;
@@ -2676,5 +2677,25 @@ async function kpiGoal(base,o,params,v){
  can?f=>{const target=Math.round(Number(f.target)*scale),tolerance=Math.round(Number(f.tolerance)*scale);if(!Number.isSafeInteger(target)||!Number.isSafeInteger(tolerance))throw Error('Importe inválido');return api(path,'PUT',{revision:latest?.revision||0,goal:{target,tolerance,direction:f.direction,active:f.active==='true'},reason:f.reason})}:null);
  if(can)prefill({target:(latest?.target??0)/scale,tolerance:(latest?.tolerance??0)/scale,direction:latest?.direction||v.default_direction,active:String(latest?.active??true)});else $('save').classList.add('hidden');
  $('kpigoalback').onclick=()=>managementKpis(base,o,params);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function managementReview(base,year=null,dim=null){
+ const g=++modalGeneration,path=base+'/management/review';
+ try{const o=await api(path+'/options');if(base!==p()||g!==modalGeneration)return;
+ const y=o.years.find(v=>v.id===Number(year))||o.years[0],z=o.dimensions.find(v=>v.id===Number(dim))||o.dimensions[0];
+ const d=await api(path+(y&&z?'?'+new URLSearchParams({year_id:y.id,dimension_id:z.id}):''));if(base!==p()||g!==modalGeneration)return;
+ const names={budgets:'Revisiones presupuestarias',allocations:'Imputaciones analíticas',rules:'Reglas de reparto',batches:'Lotes de reparto',projects:'Presupuestos por proyecto',goals:'Objetivos KPI autorizados'};
+ const states={ok:'Sin incidencias detectadas',issues:'Incidencias',partial:'Muestra parcial',incomplete:'Comprobación incompleta',restricted:'Restringido',unavailable:'No disponible',selection_required:'Selecciona ejercicio y dimensión'};
+ const x=d.reconciliation;
+ modal('Diagnóstico de gestión','<p class="notice">'+esc(d.note)+'</p><h3>'+esc(states[d.status])+'</h3>'+
+ table(['Comprobación','Registros','Revisados','Incidencias','Estado'],Object.entries(d.checks).filter(([k,v])=>v.status!=='restricted').map(([k,v])=>[names[k],v.total,v.checked,v.errors,esc(states[v.status])]))+
+ '<h3>Conciliación con el diario</h3>'+
+ (o.years.length&&o.dimensions.length?select('year','Ejercicio',o.years.map(v=>[v.id,v.label]))+select('dim','Dimensión',o.dimensions.map(v=>[v.id,v.code+' · '+v.name]))+'<button type="button" class="mini" id="mvrun">Verificar conciliación</button>':'<p>Crea un ejercicio y una dimensión analítica para comprobar la conciliación.</p>')+
+ '<p>'+esc(states[x.status])+'</p>'+
+ (x.analytic_difference?table(['Concepto','Diferencia analítica','Diferencia presupuesto'],[['Ingresos',eur(x.analytic_difference.income_cents),x.budget_difference?eur(x.budget_difference.income_cents):'Sin presupuesto aprobado'],['Gastos',eur(x.analytic_difference.expense_cents),x.budget_difference?eur(x.budget_difference.expense_cents):'—'],['Resultado',eur(x.analytic_difference.margin_cents),x.budget_difference?eur(x.budget_difference.margin_cents):'—']])+'<p>Partidas: '+x.lines+' · Completamente imputadas: '+x.fully_allocated_lines+' · Corte diario: '+x.scope.as_of+' · Corte analítico: '+x.allocation_cut+'</p>':'')+
+ '<p class="notice">No certifica la preparación comercial del ERP. El diagnóstico no modifica registros.</p>',null);
+ $('save').classList.add('hidden');
+ if($('mvrun')){prefill({year:y.id,dim:z.id});$('mvrun').onclick=()=>managementReview(base,$('f_year').value,$('f_dim').value)}
  }catch(e){if(base===p())toast(e.message)}
 }
