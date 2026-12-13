@@ -207,15 +207,21 @@ def create_document(co:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True)
         return {'id':insert_document(c,u,co,document_plan(c,co,d))}
+def convert_document(c,u,co,i):
+    from datetime import date
+    d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
+    if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
+    if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
+    j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid
+    c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) SELECT ?,product_id,description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=?',(j,i))
+    audit(c,u,co,'document.convert',f'{i}>{j}')
+    return j
+
 @app.post('/api/c/{co}/documents/{i}/convert')
 def convert(co:int,i:int,r:Request):
-    from datetime import date
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
-        if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
-        if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
-        j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid
-        c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) SELECT ?,product_id,description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=?',(j,i));audit(c,u,co,'document.convert',f'{i}>{j}');return {'id':j}
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True)
+        return {'id':convert_document(c,u,co,i)}
 @app.get('/api/c/{co}/audit')
 def logs(co:int,r:Request):
     with db() as c:u=auth(c,r);role(c,u,co,{'admin'});return rows(c,'SELECT a.*,u.email FROM audit a JOIN users u ON a.user_id=u.id WHERE a.company_id=? ORDER BY a.id DESC LIMIT 200',(co,))
