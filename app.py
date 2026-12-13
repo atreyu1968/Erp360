@@ -220,12 +220,6 @@ from valuation import register_valuation
 register_valuation(globals())
 from planning import register_planning
 register_planning(globals())
-from crm_campaigns import register_campaigns
-register_campaigns(globals())
-from crm_segments import register_segments
-register_segments(globals())
-from crm_communications import register_communications
-register_communications(globals())
 from procurement import register_procurement
 register_procurement(globals())
 from catalogue_transfer import register_transfer
@@ -442,4 +436,10 @@ from crm_acl import register_acl
 register_acl(globals())
 from crm_activity_planning import register_planning
 register_planning(globals())
+from crm_campaigns import register_campaigns
+register_campaigns(globals())
+from crm_segments import register_segments
+register_segments(globals())
+from crm_communications import register_communications
+register_communications(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
