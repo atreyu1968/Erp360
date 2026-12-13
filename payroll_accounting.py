@@ -81,12 +81,13 @@ def detail(co:int,i:int,r:Request,revision:int|None=None):
           'editable':revision is None and not problems,'required_roles':[k for k,v in amounts(d['totals']).items() if any(v)] if not problems else [],
           'accounts':accounts,'history':rows(c,'SELECT revision,calculation_revision,digest,actor,created FROM payroll_accounting_proposals WHERE company_id=? AND draft_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
 def save(co:int,i:int,r:Request,d:dict):
-    if set(d)!={'revision','calculation_revision','accounts','confirm_mapping'} or type(d['revision']) is not int or type(d['calculation_revision']) is not int or d['confirm_mapping'] is not True or not isinstance(d['accounts'],dict) or not set(d['accounts'])<=set(ROLES) or any(type(v) is not int for v in d['accounts'].values()):raise HTTPException(422,'Datos inválidos o falta revisión de cuentas')
+    if set(d)!={'revision','calculation_revision','accounts','confirm_mapping'} or type(d['revision']) is not int or type(d['calculation_revision']) is not int or d['confirm_mapping'] is not True or not isinstance(d['accounts'],dict) or not set(d['accounts'])<=set(ROLES) or any(not isinstance(v,dict) or set(v)!={'id','revision'} or any(type(n) is not int for n in v.values()) for v in d['accounts'].values()):raise HTTPException(422,'Datos inválidos o falta revisión de cuentas')
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=authorize(c,r,co,True);h=draft(c,co,i);x=latest(c,co,i);calc,data,problems=ready(c,co,i,h)
         if problems:raise HTTPException(409,'; '.join(problems))
         if d['revision']!=(x['revision'] if x else 0) or d['calculation_revision']!=calc['revision']:raise HTTPException(409,'Revisión modificada')
-        accounts={k:dict(one(c,'SELECT id,code,name,revision FROM accounting_accounts WHERE company_id=? AND id=? AND active=1',(co,v))) for k,v in d['accounts'].items()}
+        accounts={k:dict(one(c,'SELECT id,code,name,revision FROM accounting_accounts WHERE company_id=? AND id=? AND active=1',(co,v['id']))) for k,v in d['accounts'].items()}
+        if any(accounts[k]['revision']!=v['revision'] for k,v in d['accounts'].items()):raise HTTPException(409,'Cuenta modificada; revisa la asignación')
         result=build(data['totals'],accounts)
         result.update({'month':h['month'],'calculation_revision':calc['revision'],'calculation_digest':calc['digest'],'method':'synthetic_accounting_v1','posted':False,'legal_validated':False,'confirm_mapping':True})
         if result==verified(x):raise HTTPException(409,'Sin cambios')
