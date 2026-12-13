@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1516,5 +1516,25 @@ async function hrPortalAccount(base,w,allow){
  allow?f=>api(path,'PUT',{username:f.username,enabled:f.enabled==='1',password:f.password||'',revision:d.revision}):null);
  prefill({username:d.username,enabled:d.enabled?'1':'0'});
  if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function hrReports(base,centers,start='',end='',zone='Atlantic/Canary',center=''){
+ if(!start||!end)[start,end]=hrMonth();
+ const token=++modalGeneration;
+ try{
+ const q=new URLSearchParams({start,end,zone});if(center)q.set('center_id',center);
+ const d=await api(base+'/hr/reports?'+q);if(base!==p()||token!==modalGeneration)return;
+ const t=d.totals,h=n=>(n/3600).toLocaleString('es-ES',{maximumFractionDigits:2})+' h';
+ modal('Informes de RRHH','<p class="notice">Informe interno de ensayo. Plantilla y filtro por centro según asignación actual, no histórica. Ausencias aprobadas en días naturales. Las diferencias no son horas extraordinarias.</p>'+
+ field('start','Desde','date')+field('end','Hasta','date')+select('zone','Zona horaria',[['Atlantic/Canary','Canarias'],['Europe/Madrid','Península'],['UTC','UTC']])+
+ select('center','Centro actual',[['','Todos'],...centers.map(z=>[z.id,z.code+' · '+z.name])]).replace(' required','')+
+ '<div class="actionbar"><button type="button" class="mini" id="hrreportrefresh">Actualizar informe</button><button type="button" class="mini" id="hrreportxlsx">Descargar Excel</button></div>'+
+ '<h3>Indicadores</h3>'+table(['Indicador','Valor'],[['Plantilla total',t.workers],['Activos actuales',t.active_workers],['Horas previstas',h(t.planned_minutes*60)],['Horas registradas cerradas',h(t.worked_seconds_closed)],['Diferencia',h(t.difference_seconds)],['Sesiones abiertas al corte',t.incomplete_workers],['Vacaciones aprobadas (días)',t.vacation_days],['Permisos aprobados (días)',t.permission_days],['Ausencias genéricas aprobadas (días)',t.absence_days],['Solicitudes pendientes',t.pending_requests],['Contratos registrados acumulados',t.recorded_contracts],['Fines previstos en período',t.ends_in_period]])+
+ '<h3>Detalle por trabajador</h3>'+table(['Código','Trabajador','Centro actual','Previstas','Registradas','Diferencia','Vac.','Perm.','Aus.','Sesión abierta'],d.workers.map(w=>[esc(w.code),esc(w.given_name+' '+w.surnames),esc(w.center),h(w.planned_minutes*60),h(w.worked_seconds_closed),h(w.difference_seconds),w.vacation_days,w.permission_days,w.absence_days,w.incomplete_at_cutoff?'Sí':'No']))+
+ '<h3>Vencimientos previstos</h3>'+table(['Trabajador','Contrato','Fecha','Tipo'],d.expirations.map(e=>[esc(e.worker_code),esc(e.code),esc(e.end_date),e.terminated?'Finalización registrada':'Fin previsto'])),null);
+ $('save').classList.add('hidden');prefill({start,end,zone,center});
+ $('hrreportrefresh').onclick=()=>{if($('form').reportValidity())hrReports(base,centers,$('f_start').value,$('f_end').value,$('f_zone').value,$('f_center').value)};
+ $('hrreportxlsx').onclick=async()=>{try{const generation=modalGeneration;const r=await fetch('/api'+base+'/hr/reports/export?'+q,{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.detail||'Exportación no disponible')}const blob=await r.blob();if(base!==p()||generation!==modalGeneration)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-RRHH-INTERNO.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){toast(e.message)}};
  }catch(e){if(base===p())toast(e.message)}
 }
