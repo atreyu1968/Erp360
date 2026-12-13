@@ -308,16 +308,21 @@ def tls_pair(cert,key):
 
 def start(root,host,port,secure,managed=False,unattended=False,cert=None,key=None):
     ssl_args=tls_pair(cert,key)
+    remote=host not in ('127.0.0.1','localhost','::1')
+    if remote:
+        if not ssl_args:raise ValueError('El acceso de red requiere HTTPS directo; usa loopback para HTTP o proxy local')
+        if (root/'portable.json').is_file():raise ValueError('Portable solo admite escucha local')
+        if not database(root).is_file():raise RuntimeError('Inicializa ERP360 primero en modo local')
     secure=secure or bool(ssl_args)
     release,m=active(root);db=database(root)
     old=schema(db)
     if old is not None and old>m['schema']:raise RuntimeError('La base pertenece a una versión posterior; arranque rechazado')
     if old is not None and old<m['schema']:backup(root)
     verify(release,db)
-    if host not in ('127.0.0.1','localhost','::1'):
+    if remote:
         with contextlib.closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True)) as c:
-            if not c.execute('SELECT 1 FROM users LIMIT 1').fetchone():raise RuntimeError('Configura primero ERP360 en modo local')
-    if host not in ('127.0.0.1','localhost','::1'):
+            if not c.execute('SELECT 1 FROM users WHERE platform=1 LIMIT 1').fetchone() or not c.execute('SELECT 1 FROM companies LIMIT 1').fetchone():
+                raise RuntimeError('Configura primero el administrador y la empresa en modo local')
         print('AVISO: limita el acceso a la LAN de confianza; no expongas el puerto a Internet.',flush=True)
     if ssl_args:print('HTTPS directo; cookies seguras habilitadas.',flush=True)
     print(f'ERP360 {m["version"]} · {host}:{port}',flush=True)
