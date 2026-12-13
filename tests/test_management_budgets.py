@@ -38,6 +38,20 @@ class ManagementBudgets(base.V03):
   q(v,'POST',url+'/approve',{**approval,'digest':'0'*64},409)
   self.assertEqual(q(v,'POST',url+'/approve',approval)['revision'],2)
   self.assertEqual(q(a,'GET',url+'/comparison')['revision'],2)
+  # CRM compares only approved budgets and natural-month sales accounts.
+  crm=pa+'/crm/forecast/budgets'
+  self.assertEqual(q(a,'GET',crm)['items'][0]['revision'],2)
+  compare=crm+'/'+str(i)+'?start=2025-01&months=2'
+  forecast=q(a,'GET',compare)
+  self.assertEqual(forecast['revision'],2)
+  self.assertEqual(forecast['monthly'][0]['budget_cents'],20000)
+  self.assertEqual(forecast['monthly'][0]['posted_sales_cents'],0)
+  self.assertEqual(forecast['monthly'][0]['forecast_gap_cents'],-20000)
+  self.assertIsNone(forecast['monthly'][1]['budget_cents'])
+  q(a,'GET',compare+'&revision=1',status=422)
+  q(b,'GET',compare,status=403)
+  q(v,'GET',compare,status=403)
+
   new=[{**plan[0],'planned_cents':11000},plan[1]]
   with ThreadPoolExecutor(max_workers=2) as pool:
    results=list(pool.map(lambda _:a.put(url,json={'revision':2,'items':new,'reason':'Revisión'}),range(2)))
@@ -49,6 +63,14 @@ class ManagementBudgets(base.V03):
   with base.erp.db() as c:
    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],0)
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM management_budget_revisions')
+  cash=q(a,'POST',pa+'/accounting/accounts',{'code':'572','name':'Bancos'})['id']
+  for n,account in enumerate((income,expense)):
+   lines=[dict(account_id=cash,debit=25000,credit=0),dict(account_id=income,debit=0,credit=25000)] if n==0 else [dict(account_id=expense,debit=9000,credit=0),dict(account_id=cash,debit=0,credit=9000)]
+   j=q(a,'POST',pa+'/accounting/journal',dict(request_key='crm-budget-create-%04d'%n,date='2025-01-05',description='Prueba',lines=lines))['id']
+   q(a,'POST',pa+'/accounting/journal/'+str(j)+'/post',dict(request_key='crm-budget-post-%04d'%n,revision=0))
+  actual=q(a,'GET',compare)['monthly'][0]
+  self.assertEqual(actual['posted_sales_cents'],25000)
+  self.assertEqual(actual['posted_gap_cents'],5000)
   from integrity_report import inspect
   result=inspect(base.erp.DB)
   self.assertTrue(result['ok'],result)
