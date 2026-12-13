@@ -32,6 +32,15 @@ class Teams(base.V03):
   q(a,'PUT',ass,{**x,'owner_id':foreign},status=409)
   q(a,'PUT',ass,x)
   self.assertTrue(q(v,'GET',ass)['assignment']['effective'])
+  from crm_teams import bulk_assignments,current_assignment
+  co=int(pa.rsplit('/',1)[1])
+  def compare_bulk():
+   with base.erp.db() as db:
+    db.execute('BEGIN')
+    expected={key:current_assignment(db,co,key) for key in (o,99999999)}
+    self.assertEqual(bulk_assignments(db,co,[o,o,99999999]),expected)
+    self.assertFalse(bulk_assignments(db,int(pb.rsplit('/',1)[1]),[o])[o]['effective'])
+  compare_bulk()
   q(a,'PUT',ass,{**x,'owner_id':admin},status=409)
   work=pa+'/crm/teams/workload'
   q(a,'POST',pa+'/crm/activities',dict(opportunity_id=o,kind='tarea',title='Seguimiento interno',due_date='2000-01-01',state='pendiente',note=''))
@@ -44,6 +53,7 @@ class Teams(base.V03):
   self.assertEqual(q(a,'GET',work)['count'],0)
   self.assertEqual(q(a,'GET',work+'?scope=review')['count'],1)
   self.assertFalse(q(a,'GET',ass)['assignment']['effective'])
+  compare_bulk()
   revised={k:v for k,v in d.items() if k!='code'}
   q(a,'PUT',url,{**revised,'revision':1,'active':False,'reason':'Cierre equipo'})
   self.assertFalse(q(a,'GET',url)['team']['active'])
@@ -51,6 +61,7 @@ class Teams(base.V03):
   q(a,'PUT',ass,dict(team_id=None,owner_id=None,revision=1,reason='Reasignación pendiente'))
   self.assertEqual(len(q(a,'GET',ass)['history']),2)
   self.assertEqual(len(q(a,'GET',url)['history']),2)
+  compare_bulk()
   from integrity_report import inspect
   clean=inspect(base.erp.DB)
   self.assertTrue(clean['ok'],clean)
@@ -99,3 +110,26 @@ class Teams(base.V03):
   result=inspect(base.erp.DB)
   self.assertFalse(result['ok'])
   self.assertTrue(result['checks']['crm_goal_history'])
+
+ def test_bulk_assignment_query_budget(self):
+  from crm_teams import bulk_assignments,current_assignment
+  from datetime import date
+  q=self.req;a=self.a;pa=self.pa;co=int(pa.rsplit('/',1)[1])
+  uid=q(a,'GET',pa+'/users')[0]['id']
+  tid=q(a,'POST',pa+'/crm/teams',dict(code='BULK',name='Equipo consulta',center_id=None,leader_id=uid,members=[uid],active=True,reason='Alta'))['id']
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente consulta'))['id']
+  ids=[]
+  for n in range(25):
+   o=q(a,'POST',pa+'/crm/opportunities',dict(title='Consulta '+str(n),amount_cents=100,probability_bp=5000,expected_close=date.today().isoformat(),stage='deteccion',reason='Alta',prospect_id=None,contact_id=cid))['id']
+   q(a,'PUT',pa+'/crm/opportunities/'+str(o)+'/assignment',dict(team_id=tid,owner_id=uid,revision=0,reason='Asignar'))
+   ids.append(o)
+  with base.erp.db() as db:
+   db.execute('BEGIN')
+   statements=[];db.set_trace_callback(statements.append)
+   expected={i:current_assignment(db,co,i) for i in ids}
+   old_count=len(statements);statements.clear()
+   actual=bulk_assignments(db,co,ids)
+   new_count=len(statements);db.set_trace_callback(None)
+   self.assertEqual(actual,expected)
+   self.assertLessEqual(new_count,6)
+   self.assertLess(new_count*5,old_count)

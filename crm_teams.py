@@ -163,6 +163,27 @@ def current_assignment(c,co,i):
         v['effective']=bool(t['active'] and center_ok and t['leader_id'] in t['eligible_members'] and v['owner_id'] in t['eligible_members'])
     return v
 
+def bulk_assignments(c,co,opportunity_ids,teams=None):
+    """Latest assignments within one read transaction; no cache across requests."""
+    ids=list(dict.fromkeys(opportunity_ids))
+    result={i:{'revision':0,'team_id':None,'owner_id':None,'effective':False} for i in ids}
+    if not ids:return result
+    events=c.execute("""SELECT a.* FROM crm_assignment_events a
+        WHERE a.company_id=? AND a.opportunity_id IN (SELECT value FROM json_each(?))
+        AND a.revision=(SELECT MAX(x.revision) FROM crm_assignment_events x
+            WHERE x.company_id=a.company_id AND x.opportunity_id=a.opportunity_id)""",(co,json.dumps(ids))).fetchall()
+    active_centers={v[0] for v in c.execute('SELECT id FROM centers WHERE company_id=? AND active=1',(co,))}
+    cached={} if teams is None else dict(teams)
+    for row in events:
+        v=dict(row);v['effective']=False;tid=v['team_id']
+        if tid is not None:
+            if tid not in cached:cached[tid]=team(c,co,tid)
+            t=cached[tid]
+            v['effective']=bool(t['active'] and (t['center_id'] is None or t['center_id'] in active_centers)
+                and t['leader_id'] in t['eligible_members'] and v['owner_id'] in t['eligible_members'])
+        result[v['opportunity_id']]=v
+    return result
+
 def assignment(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN');u=access(c,r,co);require_opportunity(c,u,co,i);opportunity(c,co,i)

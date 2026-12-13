@@ -5,7 +5,7 @@ from fractions import Fraction
 from fastapi import Request,HTTPException
 from crm_opportunities import access,get as opportunity
 from crm_acl import require_global
-from crm_teams import current_assignment
+from crm_teams import bulk_assignments
 from crm_campaigns import get as campaign
 from crm_campaign_costs import totals as campaign_costs
 from crm_sales_finance import trace_finance
@@ -73,11 +73,12 @@ def build(c,co,group_by='cliente',campaign_id=None):
     campaigns={v['id']:v['code'] for v in rows(c,'SELECT id,code FROM crm_campaigns WHERE company_id=?',(co,))}
     labels={'cliente':clients,'comercial':users,'centro':centers,'campana':campaigns}
     groups={};total=empty();details=[];represented=set()
+    assignments=bulk_assignments(c,co,(l['opportunity_id'] for l in links))
     for l in links:
         h=opportunity(c,co,l['opportunity_id'])
         docs,ok=trace(c,co,l['quotation_id'])
         client=resolved(c,co,h)['resolved_contact_id'];represented.add(l['opportunity_id'])
-        assignment=current_assignment(c,co,l['opportunity_id'])
+        assignment=assignments[l['opportunity_id']]
         owner=assignment['owner_id'] if assignment['effective'] else None
         center=docs[0]['center_id'] if docs else None
         key={'cliente':client,'comercial':owner,'centro':center,'campana':l['campaign_id']}[group_by]

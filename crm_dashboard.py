@@ -6,7 +6,7 @@ from crm_forecast_snapshots import canonical,digest
 from accounting_periods import parse_date
 from crm_opportunities import access,weighted,OPEN,STAGES
 from crm_acl import require_global
-from crm_teams import current_assignment,team
+from crm_teams import bulk_assignments,team
 
 LIMIT=20000
 DIMENSIONS=('team','owner','center')
@@ -97,8 +97,9 @@ def build(c,co,start=None,end=None,group_by='team',goal_month=None,goal_scope='t
     while cursor<=z:
         monthly[cursor.isoformat()[:7]]=bucket()
         cursor=(cursor.replace(day=28)+timedelta(days=4)).replace(day=1)
+    assignments=bulk_assignments(c,co,(v['id'] for v in data),teams)
     for v in data:
-        assignment=current_assignment(c,co,v['id'])
+        assignment=assignments[v['id']]
         tid=assignment['team_id'] if assignment['effective'] else None
         owner=assignment['owner_id'] if assignment['effective'] else None
         center=teams[tid]['center_id'] if tid is not None else None
