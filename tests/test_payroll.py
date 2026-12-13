@@ -306,6 +306,9 @@ class Payroll(base.V03):
    snapshot(base.erp.DB,backup)
    report=inspect(backup)
    self.assertTrue(report['ok'],report)
+   import subprocess,sys
+   cli=subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/'integrity_report.py'),str(backup)],capture_output=True,text=True)
+   self.assertEqual(cli.returncode,0,cli.stdout+cli.stderr)
    original=base.erp.DB
    try:
     base.erp.DB=backup
