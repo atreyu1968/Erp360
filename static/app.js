@@ -3538,6 +3538,7 @@ async function crmSalesList(base,opp,offset=0){
  '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button> <button type="button" class="mini" id="salesquotenew">Generar presupuesto</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
  d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
  table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
+ crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+
  (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
  '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
  $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
@@ -3545,6 +3546,9 @@ async function crmSalesList(base,opp,offset=0){
  $('saleslinkprev').disabled=offset===0;$('saleslinknext').disabled=offset+d.page_size>=d.count;
  $('saleslinkprev').onclick=()=>crmSalesList(base,opp,Math.max(0,offset-d.page_size));$('saleslinknext').onclick=()=>crmSalesList(base,opp,offset+d.page_size);
  $('fields').querySelectorAll('[data-crm-sale-doc]').forEach(b=>b.onclick=()=>details(Number(b.dataset.crmSaleDoc)));
+ $('fields').querySelectorAll('[data-sales-convert]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesConvert));if(v)crmSalesConvert(base,opp,v)});
+ $('fields').querySelectorAll('[data-crm-reserve]').forEach(b=>b.onclick=()=>reserveSale(Number(b.dataset.crmReserve)));
+ $('fields').querySelectorAll('[data-crm-dispatch]').forEach(b=>b.onclick=()=>dispatchSale(Number(b.dataset.crmDispatch)));
  $('fields').querySelectorAll('[data-sales-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesRevoke));if(v)modal('Revocar vínculo documental','<p class="notice">No elimina ni modifica documentos de venta.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales/'+v.quotation_id+'/revoke','POST',{revision:v.revision,reason:f.reason}))});
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
@@ -3607,4 +3611,31 @@ async function crmQuotePreview(base,opp,draft,rev){
  f=>api(base+'/crm/opportunities/'+opp.id+'/sales/quotation','POST',{...x,fingerprint:d.fingerprint,request_key:key,reason:f.reason}));
  $('quoteedit').onclick=()=>crmQuoteEditor(base,opp,draft);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmSalesChainActions(opp,v){
+ const last=v.documents.at(-1),next={presupuesto:'pedido',pedido:'albaran',albaran:'factura_borrador'}[last?.kind];
+ return v.consistent&&next&&opp.stage!=='perdida'&&crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-convert="'+v.quotation_id+'">Generar '+esc(kinds[next])+'</button>':'';
+}
+function crmSalesConvert(base,opp,v){
+ const last=v.documents.at(-1),next={presupuesto:'pedido',pedido:'albaran',albaran:'factura_borrador'}[last.kind];if(!next)return;
+ modal('Confirmar conversión comercial','<p class="notice">Se copiarán las líneas y los importes del documento original al siguiente documento. No se realizará reserva, expedición ni emisión fiscal automática.</p>'+
+ table(['Origen','Destino'],[[esc(kinds[last.kind])+' #'+last.id,esc(kinds[next])]])+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales/'+v.quotation_id+'/convert','POST',{revision:v.revision,source_id:last.id,reason:f.reason}));
+}
+function crmSalesLogistics(l,allowed){
+ if(!allowed)return '<p class="muted">Información logística no disponible con tus permisos.</p>';
+ if(!l)return '';
+ const canWrite=crmTeamAdmin()&&access('ventas',true)&&access('almacen',true);
+ let html='<h4>Seguimiento logístico</h4>';
+ if(!l.order_id)return html+'<p class="muted">Todavía no existe pedido.</p>';
+ html+='<p>Reserva: '+(l.active_reservation?'Activa':l.reservations.length?'Sin reserva activa':'Sin reserva registrada')+'</p>'+
+ table(['Reserva','Almacén','Estado','Fecha'],l.reservations.map(r=>[r.id,esc(r.warehouse),esc(r.status),esc(r.created)]));
+ if(canWrite&&!l.active_reservation&&!l.dispatch)html+='<button type="button" class="mini" data-crm-reserve="'+l.order_id+'">Reservar pedido</button>';
+ if(l.dispatch){
+   html+='<p>Expedición registrada #'+l.dispatch.id+' · '+esc(l.dispatch.created)+'</p>'+table(['Artículo','Almacén','Cantidad expedida','Devuelta'],l.dispatch.movements.map(m=>[esc(m.product),esc(m.warehouse),units(m.dispatched_qty),units(m.returned_qty)]));
+ }else if(l.delivery_id){
+   html+='<p>Albarán creado, sin expedición registrada.</p>';
+   if(canWrite)html+='<button type="button" class="mini" data-crm-dispatch="'+l.delivery_id+'">Expedir albarán</button>';
+ }else html+='<p>Todavía no existe albarán.</p>';
+ return html;
 }
