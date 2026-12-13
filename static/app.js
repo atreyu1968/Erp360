@@ -3005,11 +3005,11 @@ async function crmTeamsList(base,offset=0){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/teams?'+new URLSearchParams({offset}));if(base!==p()||g!==modalGeneration)return;
  modal('Equipos comerciales','<p class="notice">Organización de equipos por centro y responsables. La pertenencia no concede permisos adicionales.</p>'+
- (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
+ '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
  table(['Código','Equipo','Centro','Miembros disponibles','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),v.center_id??'General',v.eligible_members.length+' / '+v.members.length,v.active?'Activo':'Inactivo','<button type="button" class="mini" data-team="'+v.id+'">Ver equipo</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="teamprev">Anterior</button><span>'+d.count+' equipos</span><button type="button" class="mini" id="teamnext">Siguiente</button></div>',null);
  $('save').classList.add('hidden');
- if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
+ $('teamworkload').onclick=()=>crmWorkload(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
  $('teamprev').disabled=offset===0;$('teamnext').disabled=offset+100>=d.count;
  $('teamprev').onclick=()=>crmTeamsList(base,Math.max(0,offset-100));$('teamnext').onclick=()=>crmTeamsList(base,offset+100);
  $('fields').querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>crmTeamDetail(base,Number(b.dataset.team),offset));
@@ -3081,5 +3081,26 @@ async function crmAssignmentForm(base,v,a){
  if(teams.some(t=>t.id===a.team_id))$('f_team_id').value=String(a.team_id);
  fillOwners();if([...$('f_owner_id').options].some(o=>o.value===String(a.owner_id)))$('f_owner_id').value=String(a.owner_id);
  $('f_team_id').onchange=fillOwners;
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmWorkload(base,filters={scope:'effective'},offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/teams/workload?'+new URLSearchParams({...filters,offset}));if(base!==p()||g!==modalGeneration)return;
+ const cards=[['Oportunidades abiertas',d.count],['Orígenes distintos',d.origin_count],['Importe estimado',eur(d.amount_cents)],['Valor ponderado',eur(d.weighted_cents)],['Actividades pendientes',d.pending_count],['Actividades vencidas',d.overdue_count]];
+ modal('Cartera y actividad comercial','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<div class="crm-filter card">'+select('workteam','Equipo',[['all','Todos'],...d.teams.map(t=>[t.id,t.name+(t.active?'':' (inactivo)')])])+select('workowner','Comercial',[['all','Todos'],...d.owners.map(u=>[u.id,u.email])])+select('workscope','Asignación',[['effective','Vigente'],['review','Sin asignar o requiere revisión'],['all','Todas']])+
+ '<button type="button" class="mini" id="workfilter">Aplicar filtros</button></div>'+
+ '<h3>Oportunidades abiertas</h3>'+table(['Oportunidad','Equipo','Responsable','Asignación','Importe estimado','Cierre previsto','Ficha'],d.items.map(v=>[esc(v.title),esc(v.team_name||'—'),esc(v.owner_name||'—'),v.effective?'Vigente':'Revisar',eur(v.amount_cents),esc(v.expected_close),'<button type="button" class="mini" data-workopp="'+v.id+'">Ver oportunidad</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="workprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="worknext">Siguiente</button></div>'+
+ '<h3>Actividades pendientes de la cartera</h3><p class="muted">Primeras '+d.activities.length+' de '+d.pending_count+' por fecha.</p>'+table(['Actividad','Fecha','Vencida','Ficha'],d.activities.map(v=>[esc(v.title),esc(v.due_date),v.overdue?'Sí':'No','<button type="button" class="mini" data-workactivity="'+v.id+'">Ver actividad</button>']))+
+ '<button type="button" class="mini" id="workback">Volver a equipos</button>',null);
+ $('save').classList.add('hidden');prefill({workteam:filters.team_id||'all',workowner:filters.owner_id||'all',workscope:filters.scope||'effective'});
+ $('workfilter').onclick=()=>{const t=$('f_workteam').value,u=$('f_workowner').value;crmWorkload(base,{scope:$('f_workscope').value,...(t==='all'?{}:{team_id:t}),...(u==='all'?{}:{owner_id:u})})};
+ $('workprev').disabled=offset===0;$('worknext').disabled=offset+100>=d.count;
+ $('workprev').onclick=()=>crmWorkload(base,filters,Math.max(0,offset-100));$('worknext').onclick=()=>crmWorkload(base,filters,offset+100);
+ $('workback').onclick=()=>crmTeamsList(base);
+ $('fields').querySelectorAll('[data-workopp]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.workopp)));
+ $('fields').querySelectorAll('[data-workactivity]').forEach(b=>b.onclick=()=>crmActivityDetail(base,Number(b.dataset.workactivity)));
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
