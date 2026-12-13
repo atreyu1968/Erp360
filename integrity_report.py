@@ -462,6 +462,32 @@ def inspect(path):
             except Exception:
                 results['payroll_accounting_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_accounting_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_accounting_proposals GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        results['payroll_approval_integrity']=[]
+        from payroll_approval import verified as approval_verified
+        for e in c.execute('SELECT * FROM payroll_approval_events ORDER BY company_id,draft_id,revision'):
+            try:
+                co,i,rev=e['company_id'],e['draft_id'],e['revision']
+                data=approval_verified(e)
+                h=c.execute('SELECT * FROM payroll_drafts WHERE company_id=? AND id=?',(co,i)).fetchone()
+                calc=c.execute('SELECT * FROM payroll_calculations WHERE company_id=? AND draft_id=? AND revision=?',(co,i,e['calculation_revision'])).fetchone()
+                proposal=c.execute('SELECT * FROM payroll_accounting_proposals WHERE company_id=? AND draft_id=? AND revision=?',(co,i,e['proposal_revision'])).fetchone()
+                prev=c.execute('SELECT * FROM payroll_approval_events WHERE company_id=? AND draft_id=? AND revision=?',(co,i,rev-1)).fetchone()
+                if not h or not calc or not proposal or not 1<=len(e['reason'].strip())<=500:raise ValueError()
+                pd=json.loads(proposal['snapshot']);cd=json.loads(calc['snapshot'])
+                expected={'calculation_revision':calc['revision'],'calculation_digest':calc['digest'],'calculation_actor':calc['actor'],
+                    'proposal_revision':proposal['revision'],'proposal_digest':proposal['digest'],'proposal_actor':proposal['actor'],
+                    'draft_digest':h['input_digest'],'period_revision':h['period_revision'],'month':h['month'],
+                    'totals':cd['totals'],'legal_validated':False,'posted':False}
+                if data!=expected or pd['method']!='synthetic_accounting_v2' or pd['calculation_digest']!=calc['digest'] or proposal['calculation_revision']!=calc['revision']:raise ValueError()
+                if e['state']=='pending':
+                    if e['actor']!=e['submitter'] or (rev>1 and (not prev or prev['state']!='returned')):raise ValueError()
+                else:
+                    if not prev or e['actor']==e['submitter'] or prev['submitter']!=e['submitter'] or prev['snapshot']!=e['snapshot']:raise ValueError()
+                    if e['state'] not in {'pending':('approved','returned'),'approved':('closed','returned')}.get(prev['state'],()):raise ValueError()
+                    if e['state'] in ('approved','closed') and e['actor'] in (calc['actor'],proposal['actor']):raise ValueError()
+            except Exception:
+                results['payroll_approval_integrity'].append({'draft_id':e['draft_id'],'revision':e['revision']})
+        results['payroll_approval_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_approval_events GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
