@@ -3811,10 +3811,18 @@ async function crmExecutiveDashboard(base,filters={}){
  '<div class="cards">'+[['Importe objetivo',goal.items.length?eur(gt.target_cents):'Sin objetivos'],['Importe ganado con objetivo',goal.items.length?eur(gt.actual_cents):'Sin objetivos'],['Cumplimiento de importe',progress(gt.amount_bp)],['Cumplimiento de operaciones',progress(gt.count_bp)]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
  table(['Equipo','Comercial','Objetivo operaciones','Ganadas','Cumplimiento','Objetivo importe','Importe ganado','Cumplimiento importe'],goal.items.map(v=>[esc(v.team_name),esc(v.owner_name||'Equipo'),v.target_count,v.actual_count,progress(v.count_bp),eur(v.target_cents),eur(v.actual_cents),progress(v.amount_bp)]))+
  '<h3>Prioridades de seguimiento ('+d.priority_count+')</h3>'+table(['Oportunidad','Fecha prevista','Grupo','Cartera ponderada','Estado'],d.priorities.map(v=>[esc(v.title),esc(v.expected_close),esc(v.group),eur(v.weighted_cents),v.overdue?'Vencida':'Próxima']))+
- '<button type="button" class="mini" id="crmdback">Volver a CRM</button>',null);
+ '<div class="actionbar"><button type="button" class="mini" id="crmdpdf">Exportar PDF</button><button type="button" class="mini" id="crmdxlsx">Exportar Excel</button>'+
+ (access('gestion')&&access('contabilidad')&&goal.month>='2000-01'?'<button type="button" class="mini" id="crmdbudget">Contraste presupuestario del mes</button>':'')+
+ (crmProfitAccess()?'<button type="button" class="mini" id="crmdprofit">Rentabilidad comercial</button>':'')+
+ '<button type="button" class="mini" id="crmdback">Volver a CRM</button></div><p class="muted">Exportación de los filtros consultados: recalcula los datos al descargar. Rentabilidad y presupuesto son consultas independientes con su propio alcance y permisos.</p>',null);
  $('save').classList.add('hidden');prefill({crmdstart:d.start,crmdend:d.end,crmdgroup:d.group_by,crmdgoalmonth:goal.month,crmdgoalscope:goal.scope});
  const refresh=()=>crmExecutiveDashboard(base,{start:$('f_crmdstart').value,end:$('f_crmdend').value,group_by:$('f_crmdgroup').value,goal_month:$('f_crmdgoalmonth').value,goal_scope:$('f_crmdgoalscope').value});
  $('crmdapply').onclick=refresh;$('crmdgoalapply').onclick=refresh;
+ const params={start:d.start,end:d.end,group_by:d.group_by,goal_month:goal.month,goal_scope:goal.scope};
+ $('crmdpdf').onclick=()=>crmForecastDownload(base,'/crm/dashboard/export',params,'pdf','ERP360-direccion-comercial');
+ $('crmdxlsx').onclick=()=>crmForecastDownload(base,'/crm/dashboard/export',params,'xlsx','ERP360-direccion-comercial');
+ if($('crmdbudget'))$('crmdbudget').onclick=()=>crmForecastBudgets(base,{start:goal.month,months:1});
+ if($('crmdprofit'))$('crmdprofit').onclick=()=>crmProfitReport(base,d.group_by==='owner'?'comercial':d.group_by==='center'?'centro':'cliente');
  $('crmdback').onclick=()=>{$('close').click();crmList(base)};
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }

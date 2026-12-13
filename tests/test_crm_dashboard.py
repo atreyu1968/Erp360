@@ -37,6 +37,22 @@ class CommercialDashboard(base.V03):
   self.assertEqual(individual['totals']['target_cents'],5000)
   self.assertEqual(individual['totals']['actual_cents'],10000)
   self.assertEqual(individual['totals']['amount_bp'],20000)
+  from io import BytesIO
+  from openpyxl import load_workbook
+  export=root+'/export?group_by=center&goal_scope=owner&format='
+  for fmt in ('pdf','xlsx'):
+   response=a.get(export+fmt)
+   self.assertEqual(response.status_code,200)
+   self.assertTrue(response.content.startswith(b'%PDF' if fmt=='pdf' else b'PK'))
+   self.assertEqual(response.headers['cache-control'],'no-store')
+   self.assertEqual(self.b.get(export+fmt).status_code,403)
+   if fmt=='xlsx':
+    wb=load_workbook(BytesIO(response.content))
+    self.assertEqual(wb['Resumen']['B2'].value,100)
+    self.assertEqual(wb['Resumen objetivos']['D2'].value,50)
+    self.assertEqual(wb['Resumen objetivos']['F2'].value,200)
+    self.assertEqual(wb['Objetivos']['G2'].value,50)
+  q(a,'GET',export+'csv',status=422)
   q(a,'GET',root+'?goal_scope=invalid',status=422)
   past=(today-timedelta(days=1)).isoformat()
   r=q(a,'GET',root+'?start='+past+'&end='+past)
@@ -51,3 +67,4 @@ class CommercialDashboard(base.V03):
   q(self.v,'POST','/api/login',dict(email='dash-seller@example.org',password=base.PW))
   q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
   q(self.v,'GET',root,status=403)
+  q(self.v,'GET',export+'xlsx',status=403)

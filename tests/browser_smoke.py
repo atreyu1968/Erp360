@@ -246,6 +246,13 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#f_crmdgroup')).to_have_value('center')
             expect(page.locator('#f_crmdgoalscope')).to_have_value('owner')
             expect(page.locator('#fields')).to_contain_text('Objetivos comerciales mensuales')
+            for selector,extension,signature in [('#crmdpdf','.pdf',b'%PDF'),('#crmdxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                assert downloaded.value.suggested_filename.endswith(extension)
+                assert downloaded.value.path().read_bytes().startswith(signature)
+            page.locator('#crmdbudget').click()
+            expect(page.locator('#mt')).to_have_text('Presupuestos económicos aprobados')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
             # End-to-end marketing workflow: actual forms and persisted results.

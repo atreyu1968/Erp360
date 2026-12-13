@@ -1,6 +1,8 @@
 """Read-only commercial executive dashboard: current pipeline and period closures."""
 from datetime import date,timedelta
-from fastapi import Request,HTTPException
+from fastapi import Request,HTTPException,Response
+from accounting_reports import sheet,xlsx,pdf
+from crm_forecast_snapshots import canonical,digest
 from accounting_periods import parse_date
 from crm_opportunities import access,weighted,OPEN,STAGES
 from crm_acl import require_global
@@ -10,8 +12,9 @@ LIMIT=20000
 DIMENSIONS=('team','owner','center')
 
 def register_crm_dashboard(g):
-    globals().update({k:g[k] for k in ('app','db','rows')})
+    globals().update({k:g[k] for k in ('app','db','rows','one','audit')})
     app.add_api_route('/api/c/{co}/crm/dashboard',report,methods=['GET'])
+    app.add_api_route('/api/c/{co}/crm/dashboard/export',export,methods=['GET'])
 
 def bucket():
     return dict(open_count=0,open_cents=0,weighted_cents=0,overdue_count=0,overdue_cents=0,
@@ -64,7 +67,7 @@ def goal_progress(c,co,month,scope,teams,users):
         'amount_bp':completion(total['actual_cents'],total['target_cents'])},
         'note':'Objetivos declarados del mes completo; cierres CRM por última asignación registrada (no necesariamente vigente), solo grupos con objetivo. No se combinan objetivos de equipo e individuales; no representa ventas facturadas ni ingresos contables.'}
 
-def report(co:int,r:Request,start:str|None=None,end:str|None=None,group_by:str='team',goal_month:str|None=None,goal_scope:str='team'):
+def build(c,co,start=None,end=None,group_by='team',goal_month=None,goal_scope='team'):
     today=date.today()
     a=parse_date(start) if start is not None else today.replace(day=1)
     z=parse_date(end) if end is not None else today
@@ -75,42 +78,86 @@ def report(co:int,r:Request,start:str|None=None,end:str|None=None,group_by:str='
     if month>today.isoformat()[:7] or goal_scope not in ('team','owner'):
         raise HTTPException(422,'Mes de objetivos o ámbito inválido')
     day=today.isoformat();first=a.isoformat();last=z.isoformat()
+    data=rows(c,"""SELECT o.id,e.stage,e.title,e.amount_cents,e.probability_bp,e.expected_close,e.closed_date
+        FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
+        AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=e.company_id AND x.opportunity_id=e.opportunity_id)
+        WHERE o.company_id=? AND (e.stage IN ('deteccion','propuesta','negociacion') OR e.closed_date BETWEEN ? AND ?)
+        ORDER BY o.id LIMIT ?""",(co,first,last,LIMIT+1))
+    if len(data)>LIMIT:raise HTTPException(422,'Demasiadas oportunidades para el cuadro de mando')
+    teams={v['id']:team(c,co,v['id']) for v in rows(c,'SELECT id FROM crm_teams WHERE company_id=?',(co,))}
+    labels={'team':{i:v['name'] for i,v in teams.items()},
+            'owner':{v['id']:v['email'] for v in rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=?',(co,))},
+            'center':{v['id']:v['name'] for v in rows(c,'SELECT id,name FROM centers WHERE company_id=?',(co,))}}
+    groups={};total=bucket();monthly={};priorities=[];stages={k:0 for k in STAGES}
+    cursor=a.replace(day=1)
+    while cursor<=z:
+        monthly[cursor.isoformat()[:7]]=bucket()
+        cursor=(cursor.replace(day=28)+timedelta(days=4)).replace(day=1)
+    for v in data:
+        assignment=current_assignment(c,co,v['id'])
+        tid=assignment['team_id'] if assignment['effective'] else None
+        owner=assignment['owner_id'] if assignment['effective'] else None
+        center=teams[tid]['center_id'] if tid is not None else None
+        key={'team':tid,'owner':owner,'center':center}[group_by]
+        g=groups.setdefault(key,bucket())
+        add(g,v,day);add(total,v,day);stages[v['stage']]+=1
+        if v['stage'] in OPEN:
+            if v['expected_close']<=(today+timedelta(days=7)).isoformat():
+                priorities.append({'id':v['id'],'title':v['title'],'expected_close':v['expected_close'],
+                  'amount_cents':v['amount_cents'],'weighted_cents':weighted(v['amount_cents'],v['probability_bp']),
+                  'overdue':v['expected_close']<day,'group':labels[group_by].get(key,'Sin asignación efectiva / general')})
+        else:add(monthly[v['closed_date'][:7]],v,day)
+    priorities.sort(key=lambda v:(not v['overdue'],v['expected_close'],-v['weighted_cents'],v['id']))
+    return {'start':first,'end':last,'today':day,'group_by':group_by,'totals':finish(total),'stages':stages,
+      'groups':[{'id':k,'label':labels[group_by].get(k,'Sin asignación efectiva / general'),**finish(v)}
+         for k,v in sorted(groups.items(),key=lambda kv:(-kv[1]['open_cents'],kv[0] or 0))],
+      'monthly':[{'month':k,**finish(v)} for k,v in monthly.items()],
+      'priority_count':len(priorities),'priorities':priorities[:20],
+      'goals':goal_progress(c,co,month,goal_scope,teams,labels['owner']),
+      'note':'Cartera abierta actual, independiente del intervalo de cierres. Ganadas y perdidas por fecha real de cierre CRM. Tasa de éxito por número de cierres, no por prospectos. Agrupación según asignación efectiva actual y centro del equipo, no histórico ni centro de facturación. Prioridades: vencidas y con cierre previsto en los próximos siete días, máximo 20. Importes estimados sin impuestos; no son ingresos contables.'}
+
+def authorize(c,r,co):
+    u=access(c,r,co);require_global(c,u,co);return u
+
+def report(co:int,r:Request,start:str|None=None,end:str|None=None,group_by:str='team',goal_month:str|None=None,goal_scope:str='team'):
     with db() as c:
-        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
-        data=rows(c,"""SELECT o.id,e.stage,e.title,e.amount_cents,e.probability_bp,e.expected_close,e.closed_date
-            FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
-            AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=e.company_id AND x.opportunity_id=e.opportunity_id)
-            WHERE o.company_id=? AND (e.stage IN ('deteccion','propuesta','negociacion') OR e.closed_date BETWEEN ? AND ?)
-            ORDER BY o.id LIMIT ?""",(co,first,last,LIMIT+1))
-        if len(data)>LIMIT:raise HTTPException(422,'Demasiadas oportunidades para el cuadro de mando')
-        teams={v['id']:team(c,co,v['id']) for v in rows(c,'SELECT id FROM crm_teams WHERE company_id=?',(co,))}
-        labels={'team':{i:v['name'] for i,v in teams.items()},
-                'owner':{v['id']:v['email'] for v in rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=?',(co,))},
-                'center':{v['id']:v['name'] for v in rows(c,'SELECT id,name FROM centers WHERE company_id=?',(co,))}}
-        groups={};total=bucket();monthly={};priorities=[];stages={k:0 for k in STAGES}
-        cursor=a.replace(day=1)
-        while cursor<=z:
-            monthly[cursor.isoformat()[:7]]=bucket()
-            cursor=(cursor.replace(day=28)+timedelta(days=4)).replace(day=1)
-        for v in data:
-            assignment=current_assignment(c,co,v['id'])
-            tid=assignment['team_id'] if assignment['effective'] else None
-            owner=assignment['owner_id'] if assignment['effective'] else None
-            center=teams[tid]['center_id'] if tid is not None else None
-            key={'team':tid,'owner':owner,'center':center}[group_by]
-            g=groups.setdefault(key,bucket())
-            add(g,v,day);add(total,v,day);stages[v['stage']]+=1
-            if v['stage'] in OPEN:
-                if v['expected_close']<=(today+timedelta(days=7)).isoformat():
-                    priorities.append({'id':v['id'],'title':v['title'],'expected_close':v['expected_close'],
-                      'amount_cents':v['amount_cents'],'weighted_cents':weighted(v['amount_cents'],v['probability_bp']),
-                      'overdue':v['expected_close']<day,'group':labels[group_by].get(key,'Sin asignación efectiva / general')})
-            else:add(monthly[v['closed_date'][:7]],v,day)
-        priorities.sort(key=lambda v:(not v['overdue'],v['expected_close'],-v['weighted_cents'],v['id']))
-        return {'start':first,'end':last,'today':day,'group_by':group_by,'totals':finish(total),'stages':stages,
-          'groups':[{'id':k,'label':labels[group_by].get(k,'Sin asignación efectiva / general'),**finish(v)}
-             for k,v in sorted(groups.items(),key=lambda kv:(-kv[1]['open_cents'],kv[0] or 0))],
-          'monthly':[{'month':k,**finish(v)} for k,v in monthly.items()],
-          'priority_count':len(priorities),'priorities':priorities[:20],
-          'goals':goal_progress(c,co,month,goal_scope,teams,labels['owner']),
-          'note':'Cartera abierta actual, independiente del intervalo de cierres. Ganadas y perdidas por fecha real de cierre CRM. Tasa de éxito por número de cierres, no por prospectos. Agrupación según asignación efectiva actual y centro del equipo, no histórico ni centro de facturación. Prioridades: vencidas y con cierre previsto en los próximos siete días, máximo 20. Importes estimados sin impuestos; no son ingresos contables.'}
+        c.execute('BEGIN');authorize(c,r,co)
+        return build(c,co,start,end,group_by,goal_month,goal_scope)
+
+def percent(bp):
+    return None if bp is None else bp/100
+
+def sheets(d):
+    t=d['totals'];g=d['goals'];gt=g['totals']
+    heads=['Abiertas','Cartera (EUR)','Ponderada (EUR)','Vencidas','Vencidas (EUR)','Ganadas','Ganadas (EUR)','Perdidas','Perdidas (EUR)','Tasa éxito (%)']
+    def vals(v):
+        return [v['open_count'],v['open_cents'],v['weighted_cents'],v['overdue_count'],v['overdue_cents'],v['won_count'],v['won_cents'],v['lost_count'],v['lost_cents'],percent(v['win_rate_bp'])]
+    def goalvals(v):
+        return [v['target_count'],v['actual_count'],percent(v['count_bp']),v['target_cents'],v['actual_cents'],percent(v['amount_bp'])]
+    gh=['Objetivo operaciones','Ganadas','Cumplimiento operaciones (%)','Objetivo (EUR)','Ganadas (EUR)','Cumplimiento importe (%)']
+    return [sheet('Resumen',heads,[vals(t)]),
+        sheet('Comparativa',['Grupo']+heads,[[v['label'],*vals(v)] for v in d['groups']]),
+        sheet('Cierres mensuales',['Mes','Ganadas','Ganadas (EUR)','Perdidas','Perdidas (EUR)','Tasa éxito (%)'],
+            [[v['month'],v['won_count'],v['won_cents'],v['lost_count'],v['lost_cents'],percent(v['win_rate_bp'])] for v in d['monthly']]),
+        sheet('Resumen objetivos',gh,[goalvals(gt)] if g['items'] else []),
+        sheet('Objetivos',['Equipo','Comercial','Revisión']+gh,
+            [[v['team_name'],v['owner_name'] or 'Equipo',v['revision'],*goalvals(v)] for v in g['items']]),
+        sheet('Prioridades',['ID','Oportunidad','Fecha prevista','Grupo','Importe (EUR)','Ponderada (EUR)','Estado'],
+            [[v['id'],v['title'],v['expected_close'],v['group'],v['amount_cents'],v['weighted_cents'],'Vencida' if v['overdue'] else 'Próxima'] for v in d['priorities']])]
+
+def export(co:int,r:Request,format:str,start:str|None=None,end:str|None=None,group_by:str='team',goal_month:str|None=None,goal_scope:str='team'):
+    if format not in ('pdf','xlsx'):raise HTTPException(422,'Formato inválido')
+    with db() as c:
+        c.execute('BEGIN');authorize(c,r,co)
+        d=build(c,co,start,end,group_by,goal_month,goal_scope)
+        meta={'informe':'Cuadro de mando comercial','empresa':one(c,'SELECT name FROM companies WHERE id=?',(co,))['name'],
+            'ejercicio':d['start']+' / '+d['end'],'fecha_consulta':d['today'],'agrupación':d['group_by'],
+            'mes_objetivos':d['goals']['month'],'ámbito_objetivos':d['goals']['scope'],'alcance':d['note'],
+            'alcance_objetivos':d['goals']['note'],'prioridades_totales':d['priority_count'],
+            'huella_informe':digest(canonical(d))}
+        docs=sheets(d)
+    raw=xlsx(meta,docs) if format=='xlsx' else pdf(meta,docs,footer='ERP360 · Dirección comercial · No equivale a facturación')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=authorize(c,r,co);audit(c,u,co,'crm.dashboard.export',meta['huella_informe'])
+    return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format=='xlsx' else 'application/pdf',
+        headers={'Content-Disposition':f'attachment; filename="ERP360-direccion-comercial.{format}"','Cache-Control':'no-store'})
