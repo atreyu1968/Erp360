@@ -1,0 +1,63 @@
+name: ERP360 Windows installer
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Locate Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Join-Path "${env:ProgramFiles(x86)}" 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar Inno Setup' }
+          }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe no encontrado' }
+      - name: Compile installer and checksum
+        shell: pwsh
+        run: ./installer/build.ps1
+      - name: Install, update and uninstall on disposable runner
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem ./dist/windows/ERP360-Local-Setup-*.exe | Select-Object -First 1).FullName
+          $target = Join-Path $env:LOCALAPPDATA 'ERP360'
+          $distribution = Join-Path $env:LOCALAPPDATA 'ERP360 Distribution'
+          if ((Test-Path $target) -or (Test-Path $distribution)) { throw 'El runner no está limpio' }
+          $log = Join-Path $env:RUNNER_TEMP 'erp360-setup.log'
+          $p = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 100; throw "Instalación fallida: $($p.ExitCode)" }
+          $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
+          $release = Join-Path (Join-Path $target 'releases') $first.release
+          $python = Join-Path $release '.venv\Scripts\python.exe'
+          $env:ERP_DB = Join-Path $target 'data\erp.sqlite3'
+          Push-Location $release
+          try {
+            & $python -c "import app; app.init(); c=app.sqlite3.connect(app.DB); c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',('Conservar','CI','IGIC')); c.commit(); c.close()"
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear dato de ensayo' }
+          } finally { Pop-Location }
+          $p = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Actualización fallida: $($p.ExitCode)" }
+          $second = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
+          if ($second.release -eq $first.release) { throw 'No se activó una nueva versión instalada' }
+          $uninstaller = (Get-ChildItem -LiteralPath $distribution -Filter 'unins*.exe' | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Desinstalación fallida' }
+          & python -c "import sqlite3,os; c=sqlite3.connect(os.environ['ERP_DB']); assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'; c.close()"
+          if ($LASTEXITCODE -ne 0) { throw 'No se conservaron los datos' }
+          if (-not (Get-ChildItem (Join-Path $target 'backups') -Filter '*.sqlite3')) { throw 'No se conserva copia preventiva' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERP360-Local-Windows-Setup-unsigned
+          path: dist/windows/*
+          if-no-files-found: error

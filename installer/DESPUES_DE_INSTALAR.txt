@@ -1,0 +1,10 @@
+ERP360 Local — instalación preparada
+
+Abra el Centro de Administración desde el menú Inicio. Inicie el servidor local y abra ERP360 para configurar el primer usuario.
+
+Para preparar un servidor de red, configure HTTPS y el nombre del servidor, revise los permisos de acceso y utilice una red de confianza.
+
+La distribución del instalador se guarda en %LOCALAPPDATA%\ERP360 Distribution.
+La instalación versionada, los datos y las copias se conservan en %LOCALAPPDATA%\ERP360.
+
+La desinstalación de la distribución elimina sus accesos directos y sus propios archivos; no elimina la instalación versionada, los datos ni las copias. Para volver a administrar una instalación conservada, ejecute ADMINISTRAR_WINDOWS.bat en el directorio ERP360.
