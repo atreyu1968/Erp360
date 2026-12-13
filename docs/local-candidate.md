@@ -17,3 +17,13 @@ Los paquetes de f06dab8a1097 superaron instalación/actualización/desinstalaci�
 - Aprobación de salida a RC y posterior Local 1.0; Enterprise queda fuera de esta fase.
 
 SHA-256 detecta corrupción frente al manifiesto de confianza, no acredita por sí sola el origen frente a una modificación maliciosa. No introducir datos empresariales reales en paquetes de ensayo.
+
+## Comprobación independiente antes de instalar
+
+Descargar el paquete consolidado de una ejecución aprobada. Obtener del checkout de esa ejecución el SHA completo de 40 caracteres (no necesariamente el HEAD de la rama). Desde una copia de confianza del código de verificación, con Python 3.11 o posterior, ejecutar:
+
+```powershell
+python installer/release_bundle.py --verify C:\\ERP360-Candidate --source-sha SHA_COMPLETO_DE_LA_EJECUCION
+```
+
+Sustituir el marcador por el SHA real; extraer primero el ZIP de artefactos en una carpeta nueva. El verificador no ejecuta los EXE, no extrae el Portable ni modifica datos. Contrasta los tres nombres, tamaños, sumas SHA-256, esquema de manifiesto, revisión y ausencia de archivos adicionales. Un fallo obliga a rechazar el conjunto. El gate utiliza también esta validación tras ensamblar los paquetes. No se debe ejecutar un verificador obtenido del propio paquete sin verificar su procedencia. Una coincidencia de hashes y revisión no prueba autenticidad frente a la sustitución coordinada de todos los archivos: seguir exigiendo procedencia de confianza y firma de código para comercialización. Las pruebas de regresión incluyen corrupción, discrepancias de revisión, duplicados JSON, rutas no admitidas y contenido extra. Pendiente comprobar la ejecución CI de esta revisión.
