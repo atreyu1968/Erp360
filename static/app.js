@@ -1992,7 +1992,7 @@ async function payrollAccounting(base,allow,i,revision=null){
  modal('Seleccionar cuentas contables','<p class="notice">Revisa la naturaleza de cada partida. Las deducciones manuales y los conceptos extrasalariales están agrupados: no se presupone una cuenta legal correcta.</p>'+
  roles.map(k=>select(k,payrollAccountRoles[k],[['','Seleccionar cuenta'],...d.accounts.map(a=>[a.id,a.code+' · '+a.name])])).join('')+
  '<label><input id="paccountconfirm" type="checkbox" required> Confirmo la asignación de cuentas para esta simulación.</label>',
- v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>[k,Number(v[k])])),confirm_mapping:true})});
+ v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>{const a=d.accounts.find(a=>a.id===Number(v[k]));return [k,{id:a.id,revision:a.revision}]})),confirm_mapping:true})});
  }};
  }catch(e){if(base===p())toast(e.message)}
 }
