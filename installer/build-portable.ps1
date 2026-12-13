@@ -53,6 +53,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
     @{ release='portable'; version=$version; schema=$schema } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $package 'active.json')
     @{ mode='portable'; version=$version } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $package 'portable.json')
+    & python (Join-Path $PSScriptRoot 'component_inventory.py') --requirements (Join-Path $root 'requirements.txt') --edition portable --wheels $wheels --runtime $runtime --output (Join-Path $package 'COMPONENTS.json')
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo inventariar la distribución portable' }
     # zipfile includes .runtime even when a Windows shell marks it hidden.
     & python -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip',root_dir=sys.argv[2],base_dir='ERP360 Portable')" ([IO.Path]::Combine($OutputDirectory, [IO.Path]::GetFileNameWithoutExtension($zip))) $stage
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zip)) { throw 'No se generó el paquete' }
