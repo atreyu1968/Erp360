@@ -63,6 +63,14 @@ class ManagementBudgets(base.V03):
   with base.erp.db() as c:
    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],0)
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM management_budget_revisions')
+  cash=q(a,'POST',pa+'/accounting/accounts',{'code':'572','name':'Bancos'})['id']
+  for n,account in enumerate((income,expense)):
+   lines=[dict(account_id=cash,debit=25000,credit=0),dict(account_id=income,debit=0,credit=25000)] if n==0 else [dict(account_id=expense,debit=9000,credit=0),dict(account_id=cash,debit=0,credit=9000)]
+   j=q(a,'POST',pa+'/accounting/journal',dict(request_key='crm-budget-create-%04d'%n,date='2025-01-05',description='Prueba',lines=lines))['id']
+   q(a,'POST',pa+'/accounting/journal/'+str(j)+'/post',dict(request_key='crm-budget-post-%04d'%n,revision=0))
+  actual=q(a,'GET',compare)['monthly'][0]
+  self.assertEqual(actual['posted_sales_cents'],25000)
+  self.assertEqual(actual['posted_gap_cents'],5000)
   from integrity_report import inspect
   result=inspect(base.erp.DB)
   self.assertTrue(result['ok'],result)
