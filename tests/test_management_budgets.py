@@ -100,6 +100,17 @@ class ManagementBudgets(base.V03):
   self.assertEqual(actual['posted_gap_cents'],5000)
   self.assertEqual(actual['posted_execution_bp'],12500)
   self.assertEqual(actual['alerts'],[])
+  unified=pa+'/crm/dashboard/integrated?goal_month=2025-01&budget_id='+str(i)+'&revision=2'
+  combined=q(a,'GET',unified)
+  self.assertEqual(combined['budget']['monthly'][0]['posted_sales_cents'],25000)
+  self.assertEqual(combined['budget']['revision'],2)
+  response=a.get(pa+'/crm/dashboard/integrated/export?format=xlsx&goal_month=2025-01&budget_id='+str(i)+'&revision=2')
+  self.assertEqual(response.status_code,200)
+  wb=load_workbook(BytesIO(response.content))
+  self.assertEqual(wb['Contraste mensual']['F2'].value,250)
+  self.assertIn('Rentabilidad resumen',wb.sheetnames)
+  q(v,'GET',unified,status=403)
+  q(a,'GET',unified.replace('revision=2','revision=1'),status=422)
   from integrity_report import inspect
   result=inspect(base.erp.DB)
   self.assertTrue(result['ok'],result)

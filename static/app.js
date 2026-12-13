@@ -3821,7 +3821,7 @@ async function crmExecutiveDashboard(base,filters={}){
  '<h3>Prioridades de seguimiento ('+d.priority_count+')</h3>'+table(['Oportunidad','Fecha prevista','Grupo','Cartera ponderada','Estado'],d.priorities.map(v=>[esc(v.title),esc(v.expected_close),esc(v.group),eur(v.weighted_cents),v.overdue?'Vencida':'Próxima']))+
  '<div class="actionbar"><button type="button" class="mini" id="crmdpdf">Exportar PDF</button><button type="button" class="mini" id="crmdxlsx">Exportar Excel</button>'+
  (access('gestion')&&access('contabilidad')&&goal.month>='2000-01'?'<button type="button" class="mini" id="crmdbudget">Contraste presupuestario del mes</button>':'')+
- (crmProfitAccess()?'<button type="button" class="mini" id="crmdprofit">Rentabilidad comercial</button>':'')+
+ (crmProfitAccess()?'<button type="button" class="mini" id="crmdprofit">Rentabilidad comercial</button> <button type="button" class="mini" id="crmdintegrated">Informe económico-comercial</button>':'')+
  '<button type="button" class="mini" id="crmdback">Volver a CRM</button></div><p class="muted">Exportación de los filtros consultados: recalcula los datos al descargar. Rentabilidad y presupuesto son consultas independientes con su propio alcance y permisos.</p>',null);
  $('save').classList.add('hidden');prefill({crmdstart:d.start,crmdend:d.end,crmdgroup:d.group_by,crmdgoalmonth:goal.month,crmdgoalscope:goal.scope});
  const refresh=()=>crmExecutiveDashboard(base,{start:$('f_crmdstart').value,end:$('f_crmdend').value,group_by:$('f_crmdgroup').value,goal_month:$('f_crmdgoalmonth').value,goal_scope:$('f_crmdgoalscope').value});
@@ -3831,6 +3831,39 @@ async function crmExecutiveDashboard(base,filters={}){
  $('crmdxlsx').onclick=()=>crmForecastDownload(base,'/crm/dashboard/export',params,'xlsx','ERP360-direccion-comercial');
  if($('crmdbudget'))$('crmdbudget').onclick=()=>crmForecastBudgets(base,{start:goal.month,months:1});
  if($('crmdprofit'))$('crmdprofit').onclick=()=>crmProfitReport(base,d.group_by==='owner'?'comercial':d.group_by==='center'?'centro':'cliente');
+ if($('crmdintegrated'))$('crmdintegrated').onclick=()=>crmIntegratedDashboard(base,params);
  $('crmdback').onclick=()=>{$('close').click();crmList(base)};
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmIntegratedDashboard(base,filters,selection={},offset=0){
+ const g=++modalGeneration;try{
+ const params={...filters,...selection};
+ const [d,budgets]=await Promise.all([api(base+'/crm/dashboard/integrated?'+new URLSearchParams(params)),api(base+'/crm/forecast/budgets?offset='+offset)]);
+ if(base!==p()||g!==modalGeneration)return;
+ const t=d.dashboard.totals,goal=d.dashboard.goals,profit=d.profitability,b=d.budget;
+ const money=v=>v==null?'No disponible':eur(v),pct=v=>v==null?'No disponible':crmMetricPercent(v);
+ const options=[['none','Sin presupuesto seleccionado'],...budgets.items.map(v=>[v.id+':'+v.revision,v.code+' · '+v.name+' · R'+v.revision])];
+ const chosen=b?b.budget_id+':'+b.revision:'none';
+ if(b&&!options.some(v=>v[0]===chosen))options.push([chosen,b.code+' · R'+b.revision]);
+ const cards=[['Cartera CRM actual',money(t.open_cents)],['Ganadas CRM del intervalo',money(t.won_cents)],['Cumplimiento de objetivo mensual',pct(goal.totals.amount_bp)],['Cadenas vinculadas actuales',profit.totals.chains]];
+ const marginRows=v=>Object.entries(v.methods).map(([k,x])=>[esc(v.label||'Total'),k.toUpperCase(),v.chains,x.covered,pct(x.coverage_bp),money(x.base_cents),money(x.cost_cents),money(x.margin_cents),pct(x.margin_bp),x.complete?'Completa':'Parcial / no disponible']);
+ const heads=['Grupo','Método','Cadenas','Conciliadas','Cobertura','Base cubierta','Coste','Margen bruto','Margen %','Cobertura'];
+ const budgetSection=b?'<p>'+esc(b.code)+' · R'+b.revision+' · Corte contable '+b.as_of+'</p><p class="notice">'+esc(b.note)+'</p>'+
+ table(['Mes','Previsión CRM','Presupuesto','Ventas contabilizadas','Desv. prevista','Desv. contable','Alertas'],b.monthly.map(v=>[esc(v.month),money(v.forecast_cents),money(v.budget_cents),money(v.posted_sales_cents),money(v.forecast_gap_cents),money(v.posted_gap_cents),v.alerts.length])):'<p>Sin presupuesto seleccionado; no se ha calculado el contraste económico.</p>';
+ modal('Informe económico-comercial','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<h3>Rentabilidad de cadenas vinculadas</h3><p class="notice">'+esc(profit.note)+'</p>'+table(heads,marginRows(profit.totals))+table(heads,profit.groups.flatMap(marginRows))+
+ '<h3>Contraste presupuestario · '+esc(goal.month)+'</h3>'+select('integratedbudget','Presupuesto aprobado',options)+field('integratedthreshold','Umbral (%)','number',true,'min="0" max="100" step="0.01"')+
+ '<div class="actionbar"><button type="button" class="mini" id="integratedprev">Anterior</button><button type="button" class="mini" id="integratednext">Siguiente</button><button type="button" class="mini" id="integratedapply">Aplicar presupuesto</button></div>'+budgetSection+
+ '<div class="actionbar"><button type="button" class="mini" id="integratedpdf">Exportar PDF</button><button type="button" class="mini" id="integratedxlsx">Exportar Excel</button><button type="button" class="mini" id="integratedback">Volver a dirección comercial</button></div><p class="muted">El informe recalcula las tres secciones al descargar. Los importes de margen parcial no son el margen total de la empresa.</p>',null);
+ $('save').classList.add('hidden');prefill({integratedbudget:chosen,integratedthreshold:d.threshold_bp/100});
+ const effective={threshold_bp:d.threshold_bp,...(b?{budget_id:b.budget_id,revision:b.revision}:{})};
+ $('integratedprev').disabled=offset===0;$('integratednext').disabled=offset+budgets.page_size>=budgets.count;
+ $('integratedprev').onclick=()=>crmIntegratedDashboard(base,filters,effective,Math.max(0,offset-budgets.page_size));
+ $('integratednext').onclick=()=>crmIntegratedDashboard(base,filters,effective,offset+budgets.page_size);
+ $('integratedapply').onclick=()=>{const el=$('f_integratedthreshold');if(!el.checkValidity()){el.reportValidity();return}const v=$('f_integratedbudget').value,sel={threshold_bp:Math.round(Number(el.value)*100)};if(v!=='none'){const [id,rev]=v.split(':').map(Number);sel.budget_id=id;sel.revision=rev}crmIntegratedDashboard(base,filters,sel,offset)};
+ $('integratedpdf').onclick=()=>crmForecastDownload(base,'/crm/dashboard/integrated/export',{...filters,...effective},'pdf','ERP360-direccion-economico-comercial');
+ $('integratedxlsx').onclick=()=>crmForecastDownload(base,'/crm/dashboard/integrated/export',{...filters,...effective},'xlsx','ERP360-direccion-economico-comercial');
+ $('integratedback').onclick=()=>crmExecutiveDashboard(base,filters);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }

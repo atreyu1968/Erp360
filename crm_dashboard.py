@@ -15,6 +15,8 @@ def register_crm_dashboard(g):
     globals().update({k:g[k] for k in ('app','db','rows','one','audit')})
     app.add_api_route('/api/c/{co}/crm/dashboard',report,methods=['GET'])
     app.add_api_route('/api/c/{co}/crm/dashboard/export',export,methods=['GET'])
+    app.add_api_route('/api/c/{co}/crm/dashboard/integrated',integrated,methods=['GET'])
+    app.add_api_route('/api/c/{co}/crm/dashboard/integrated/export',integrated_export,methods=['GET'])
 
 def bucket():
     return dict(open_count=0,open_cents=0,weighted_cents=0,overdue_count=0,overdue_cents=0,
@@ -161,3 +163,62 @@ def export(co:int,r:Request,format:str,start:str|None=None,end:str|None=None,gro
         c.execute('BEGIN IMMEDIATE');u=authorize(c,r,co);audit(c,u,co,'crm.dashboard.export',meta['huella_informe'])
     return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format=='xlsx' else 'application/pdf',
         headers={'Content-Disposition':f'attachment; filename="ERP360-direccion-comercial.{format}"','Cache-Control':'no-store'})
+
+def integrated_authorize(c,r,co):
+    from crm_profitability import authorize as profit_authorize
+    return profit_authorize(c,r,co)
+
+def integrated_build(c,co,start,end,group_by,goal_month,goal_scope,budget_id,revision,threshold_bp):
+    from crm_profitability import build as profit_build
+    from crm_forecast_reports import build_budget_compare
+    if budget_id is not None and budget_id<=0 or revision is not None and (budget_id is None or revision<=0):
+        raise HTTPException(422,'Selección de presupuesto inválida')
+    if not 0<=threshold_bp<=10000:raise HTTPException(422,'Umbral entre 0 y 100 %')
+    d=build(c,co,start,end,group_by,goal_month,goal_scope)
+    # Profitability dimensions are intentionally independent of the dashboard's team dimension.
+    p=profit_build(c,co,{'owner':'comercial','center':'centro','team':'cliente'}[group_by])
+    p.pop('items')  # Executive aggregate only, no duplicate detail.
+    b=build_budget_compare(c,co,budget_id,d['goals']['month'],1,revision=revision,threshold_bp=threshold_bp) if budget_id is not None else None
+    return {'dashboard':d,'profitability':p,'budget':b,'threshold_bp':threshold_bp,
+      'note':'Consulta conjunta en una transacción de lectura. Cartera actual y cierres CRM del intervalo; objetivos del mes elegido; márgenes de cadenas vinculadas actuales sin filtro temporal, por centro de venta si se agrupa por centro, por cliente si se agrupa por equipo; presupuesto global del mes de objetivos si se selecciona una revisión aprobada. Magnitudes y alcances no equivalentes: no sumar ni calcular beneficio contable con estos bloques. Cobertura de margen solo sobre cadenas vinculadas, no sobre todas las ventas.'}
+
+def integrated(co:int,r:Request,start:str|None=None,end:str|None=None,group_by:str='team',goal_month:str|None=None,goal_scope:str='team',
+               budget_id:int|None=None,revision:int|None=None,threshold_bp:int=1000):
+    with db() as c:
+        c.execute('BEGIN');integrated_authorize(c,r,co)
+        return integrated_build(c,co,start,end,group_by,goal_month,goal_scope,budget_id,revision,threshold_bp)
+
+def profitability_sheets(p):
+    def records(v):
+        return [[v.get('label','Total cadenas vinculadas'),method.upper(),v['chains'],x['covered'],percent(x['coverage_bp']),
+             x['base_cents'],x['cost_cents'],x['margin_cents'],percent(x['margin_bp']),'Completa' if x['complete'] else 'Parcial / no disponible']
+             for method,x in v['methods'].items()]
+    heads=['Grupo','Método','Cadenas','Conciliadas','Cobertura (%)','Base cubierta (EUR)','Coste (EUR)','Margen bruto (EUR)','Margen (%)','Cobertura']
+    return [sheet('Rentabilidad resumen',heads,records(p['totals'])),
+            sheet('Rentabilidad grupos',heads,[row for g in p['groups'] for row in records(g)]),
+            sheet('Cobertura estados',['Estado','Cadenas'],[[k,v] for k,v in sorted(p['totals']['states'].items())])]
+
+def integrated_export(co:int,r:Request,format:str,start:str|None=None,end:str|None=None,group_by:str='team',goal_month:str|None=None,goal_scope:str='team',
+                      budget_id:int|None=None,revision:int|None=None,threshold_bp:int=1000):
+    if format not in ('pdf','xlsx'):raise HTTPException(422,'Formato inválido')
+    from crm_forecast_reports import budget_sheets
+    with db() as c:
+        c.execute('BEGIN');integrated_authorize(c,r,co)
+        x=integrated_build(c,co,start,end,group_by,goal_month,goal_scope,budget_id,revision,threshold_bp)
+        d=x['dashboard'];p=x['profitability'];b=x['budget']
+        meta={'informe':'Dirección económico-comercial','empresa':one(c,'SELECT name FROM companies WHERE id=?',(co,))['name'],
+            'ejercicio':d['start']+' / '+d['end'],'fecha_consulta':d['today'],'agrupación_CRM':d['group_by'],
+            'mes_objetivos':d['goals']['month'],'ámbito_objetivos':d['goals']['scope'],'alcance':x['note'],
+            'alcance_CRM':d['note'],'alcance_objetivos':d['goals']['note'],'alcance_margen':p['note'],
+            'agrupación_margen':p['group_by'],'prioridades_totales':d['priority_count'],
+            'presupuesto':b['code'] if b else 'No seleccionado','huella_informe':digest(canonical(x))}
+        docs=sheets(d)+profitability_sheets(p)
+        if b:
+            meta.update(revisión_presupuesto=b['revision'],huella_presupuesto=b['digest'],corte_contable=b['as_of'],
+              umbral_alerta_pct=b['threshold_bp']/100,alcance_presupuesto=b['note'])
+            docs+=budget_sheets(b)
+    raw=xlsx(meta,docs) if format=='xlsx' else pdf(meta,docs,footer='ERP360 · Dirección económico-comercial · Alcances independientes')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=integrated_authorize(c,r,co);audit(c,u,co,'crm.dashboard.integrated.export',meta['huella_informe'])
+    return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format=='xlsx' else 'application/pdf',
+        headers={'Content-Disposition':f'attachment; filename="ERP360-direccion-economico-comercial.{format}"','Cache-Control':'no-store'})

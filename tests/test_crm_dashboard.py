@@ -65,6 +65,12 @@ class CommercialDashboard(base.V03):
   per={k:'none' for k in base.erp.MODULES};per['crm']='write';per['clientes']='read'
   q(a,'PUT',pa+'/users/'+str(uid),dict(role='ventas',permissions=per))
   q(self.v,'POST','/api/login',dict(email='dash-seller@example.org',password=base.PW))
+  q(self.v,'GET',root+'/integrated',status=403)
+  q(self.v,'GET',root+'/integrated/export?format=pdf',status=403)
+  q(a,'GET',root+'/integrated?revision=1',status=422)
+  response=a.get(root+'/integrated/export?format=pdf')
+  self.assertEqual(response.status_code,200)
+  self.assertTrue(response.content.startswith(b'%PDF'))
   q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
   q(self.v,'GET',root,status=403)
   q(self.v,'GET',export+'xlsx',status=403)

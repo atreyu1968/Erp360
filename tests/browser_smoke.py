@@ -251,6 +251,17 @@ with tempfile.TemporaryDirectory() as tmp:
                     page.locator(selector).click()
                 assert downloaded.value.suggested_filename.endswith(extension)
                 assert downloaded.value.path().read_bytes().startswith(signature)
+            page.locator('#crmdintegrated').click()
+            expect(page.locator('#mt')).to_have_text('Informe económico-comercial')
+            expect(page.locator('#fields')).to_contain_text('Rentabilidad de cadenas vinculadas')
+            expect(page.locator('#f_integratedbudget')).to_have_value('none')
+            for selector,extension,signature in [('#integratedpdf','.pdf',b'%PDF'),('#integratedxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                assert downloaded.value.suggested_filename.endswith(extension)
+                assert downloaded.value.path().read_bytes().startswith(signature)
+            page.locator('#integratedback').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
             page.locator('#crmdbudget').click()
             expect(page.locator('#mt')).to_have_text('Presupuestos económicos aprobados')
             page.locator('#close').click()
