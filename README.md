@@ -408,3 +408,7 @@ Cuadro de mando de cartera y cierres, objetivos por equipo y comercial, exportac
 ## CRM 0.11.0 Beta 1 — seguridad e integridad
 
 Auditoría offline, matriz de permisos, controles de concurrencia y trazabilidad comercial/financiera. Candidato funcional validado con 545 pruebas. Esquema 112; pendiente validación del incremento de versión. Véase [CRM Beta 1](docs/crm-beta1.md). No apto todavía para producción.
+
+## CRM 0.11.0 Beta 2 — rendimiento Local
+
+Candidato funcional con 549 pruebas correctas y ensayo ampliado de 2.000 oportunidades, 6 usuarios, 2 empresas y 25 cadenas completas. SQLite sigue siendo el único motor de la edición Local. Véase [rendimiento](docs/crm-beta2.md) y [hoja de ruta](docs/local-release-roadmap.md). Pendiente regresión del incremento de versión; no constituye certificación comercial.

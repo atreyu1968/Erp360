@@ -49,3 +49,7 @@ Flujo manual/PR `CRM extended performance` con 1.000 oportunidades por empresa, 
 ## Resultados ampliados verificados y decisión Local
 
 [49150420402](https://github.com/atreyu1968/Erp360/actions/runs/49150420402): 548 pruebas, fase mixta correcta. [49150855589](https://github.com/atreyu1968/Erp360/actions/runs/49150855589): ambos trabajos correctos. 2 empresas, 2.000 oportunidades, 6 sesiones, 18 lecturas iniciales (mediana 551,146 ms, p95 633,288 ms; instrumentación tracemalloc), 18 escrituras correctas (mediana 15,1405 ms, p95 98,285 ms), 36 lecturas mixtas correctas (mediana 208,853 ms, p95 285,317 ms); cero BUSY/LOCKED y consistencia verificada. 25 cadenas completas, preparación 5,474 s, mediana rentabilidad 7,083 ms, margen 150.000 céntimos, integridad correcta. No extrapolar a 2.000 cadenas completas ni a servidor real. Decisión 13/12/2026: finalizar SQLite Local antes de plantear Enterprise. Véase [hoja de ruta](local-release-roadmap.md).
+
+## Candidato Beta 2
+
+El commit `8934cafd5bc82607e14d24228f375064ab7bf97b` superó los cinco trabajos de regresión, 549 pruebas ([49151200402](https://github.com/atreyu1968/Erp360/actions/runs/49151200402)), y ambos trabajos del ensayo ampliado ([49151200448](https://github.com/atreyu1968/Erp360/actions/runs/49151200448)). Se incrementa la versión a 0.11.0-beta.2, esquema 112. Pendiente validación del incremento antes de integrar. No se ha certificado capacidad máxima ni producción. PostgreSQL aplazado por decisión de producto.
