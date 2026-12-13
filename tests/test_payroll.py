@@ -223,6 +223,16 @@ class Payroll(base.V03):
   q(a,'POST',st,{**sd9,'revision':1,'inputs':{**amounts,'deductions_cents':100000}})
   self.assertTrue(q(a,'GET',st)['estimate']['negative_settlement'])
   self.assertEqual(q(a,'GET',st+'?revision=1')['estimate'],saved_st)
+  from payroll_pdf import collect,render
+  from billing_pdf import DEFAULT
+  import re
+  with base.erp.db() as c:
+   historical=collect(c,int(pa.rsplit('/',1)[1]),i,'salary',1)
+   settlement=collect(c,int(pa.rsplit('/',1)[1]),i,'settlement',1)
+   self.assertEqual(historical['groups'][1][2][-1],['Líquido simulado','1.312,73 EUR'])
+   self.assertEqual(settlement['groups'][1][2][-1],['Estimación conjunta','2.787,51 EUR'])
+  long_doc={**historical,'groups':[('Prueba de paginación',['Concepto','Importe'],[['Concepto ficticio '+str(n),'10,00 EUR'] for n in range(100)])]}
+  self.assertGreater(len(re.findall(rb'/Type\s*/Page\b',render(long_doc,DEFAULT))),1)
   pdfpath=path+'/'+str(i)+'/documents'
   for kind in ('salary','settlement'):
    url=pdfpath+'/'+kind+'?revision=1'
