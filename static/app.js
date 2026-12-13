@@ -1067,14 +1067,14 @@ async function bankStatements(base,accounts){const token=++modalGeneration;try{
 }catch(e){toast(e.message)}}
 function bankImport(base,accounts){
  const banks=accounts.filter(a=>a.kind==='banco');if(!banks.length){toast('Registra primero una cuenta bancaria');return}
- modal('Importar extracto bancario',select('treasury_id','Cuenta bancaria',banks.map(a=>[a.id,a.code+' · '+a.name]))+
- field('iban','IBAN que figura en el extracto','text',true,'maxlength="40" autocomplete="off"')+
- field('start_date','Inicio del periodo completo','date')+field('end_date','Fin del periodo completo','date')+
- field('opening','Saldo inicial EUR','number',true,'step="0.01"')+field('closing','Saldo final EUR','number',true,'step="0.01"')+
- select('format','Formato',[['csv','CSV'],['xlsx','Excel XLSX']])+
+ modal('Importar extracto bancario','<p class="record-intro">Paso 1 de 3 · Identificar el extracto</p>'+recordSection('Cuenta bancaria',select('treasury_id','Cuenta bancaria',banks.map(a=>[a.id,a.code+' · '+a.name]))+
+ field('iban','IBAN que figura en el extracto','text',true,'maxlength="40" autocomplete="off"'))+
+ recordSection('Periodo y saldos',field('start_date','Inicio del periodo completo','date')+field('end_date','Fin del periodo completo','date')+
+ field('opening','Saldo inicial EUR','number',true,'step="0.01"')+field('closing','Saldo final EUR','number',true,'step="0.01"'))+
+ recordSection('Formato del fichero',select('format','Formato',[['csv','CSV'],['xlsx','Excel XLSX']]))+
  '<div id="bankformatfields"></div><label>Fichero (hasta 2 MB)<input type="file" id="bankfile" accept=".csv,.xlsx" required></label>'+
  '<p class="notice">Primera fila con cabeceras únicas; importe firmado (abono positivo, cargo negativo). Sin separador de miles.</p>'+
- '<button type="button" class="primary" id="bankinspect">Leer columnas</button><button type="button" class="mini" id="bankback">Volver a extractos</button>',null);
+ '<button type="button" class="primary" id="bankinspect">Leer columnas</button><button type="button" class="mini" id="bankback">Volver a extractos</button>',null,'record');
  $('save').classList.add('hidden');
  function format(){ $('bankformatfields').innerHTML=$('f_format').value==='csv'?select('separator','Separador',[[';','Punto y coma'],[',','Coma'],['\t','Tabulador']])+select('encoding','Codificación',[['utf-8-sig','UTF-8'],['cp1252','Windows-1252']]):field('sheet','Nombre de hoja (vacío: primera)','text',false);}
  $('f_format').onchange=format;format();$('bankback').onclick=()=>bankStatements(base,accounts);
@@ -1089,11 +1089,11 @@ function bankImport(base,accounts){
 function bankCents(v){if(!/^[+-]?\d+(\.\d{1,2})?$/.test(String(v)))throw Error('Saldo inválido');const n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n))throw Error('Saldo fuera de rango');return n}
 function bankMapping(base,accounts,payload,d){
  const opts=d.headers.map(h=>[h,h]),optional=[['','Sin asignar'],...opts];
- modal('Asignar columnas del extracto','<p>'+esc(payload.filename)+' · '+d.row_count+' movimientos</p>'+
+ modal('Asignar columnas del extracto','<p class="record-intro">Paso 2 de 3 · Asignar columnas</p><p>'+esc(payload.filename)+' · '+d.row_count+' movimientos</p>'+
  table(d.headers,d.sample.map(r=>r.map(esc)))+
- select('booking_date','Fecha contable',opts)+select('amount','Importe firmado',opts)+select('description','Concepto',opts)+select('value_date','Fecha valor (opcional)',optional)+select('reference','Referencia (opcional)',optional)+
- select('date_format','Formato de fecha',[['%Y-%m-%d','AAAA-MM-DD'],['%d/%m/%Y','DD/MM/AAAA'],['%d-%m-%Y','DD-MM-AAAA']])+select('decimal','Separador decimal',[['.','Punto'],[',','Coma']])+
- '<button type="button" class="primary" id="bankpreview">Validar extracto</button>',null);
+ recordSection('Correspondencia de columnas',select('booking_date','Fecha contable',opts)+select('amount','Importe firmado',opts)+select('description','Concepto',opts)+select('value_date','Fecha valor (opcional)',optional)+select('reference','Referencia (opcional)',optional))+
+ recordSection('Interpretación de valores',select('date_format','Formato de fecha',[['%Y-%m-%d','AAAA-MM-DD'],['%d/%m/%Y','DD/MM/AAAA'],['%d-%m-%Y','DD-MM-AAAA']])+select('decimal','Separador decimal',[['.','Punto'],[',','Coma']]))+
+ '<button type="button" class="primary" id="bankpreview">Validar extracto</button>',null,'record');
  $('save').classList.add('hidden');$('f_value_date').required=false;$('f_reference').required=false;
  $('bankpreview').onclick=async()=>{if(!$('form').reportValidity())return;try{
  const token=++modalGeneration,f=Object.fromEntries(new FormData($('form'))),mapping={};for(const k of ['booking_date','amount','description','value_date','reference'])if(f[k])mapping[k]=f[k];
@@ -1102,12 +1102,12 @@ function bankMapping(base,accounts,payload,d){
 }
 function bankMovementTable(p0){return table(['Fecha contable','Fecha valor','Concepto','Referencia','Importe'],p0.movements.slice(0,200).map(m=>[esc(m.booking_date),esc(m.value_date||'—'),esc(m.description),esc(m.reference),eur(m.amount)]))+(p0.movements.length>200?'<p>Primeros 200 de '+p0.movements.length+' movimientos.</p>':'')}
 function bankSummary(p0){return '<div class="cards">'+[['Saldo inicial',p0.opening],['Abonos',p0.credits],['Cargos',p0.debits],['Saldo final',p0.closing]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+eur(v)+'</strong></div>').join('')+'</div>'}
-function bankConfirm(base,request,v){const p0=v.proposal,key=vfIssueKey();modal('Confirmar importación bancaria','<p class="notice">Cuadre correcto · '+p0.movements.length+' movimientos · '+esc(p0.start_date)+' a '+esc(p0.end_date)+'. No genera asientos.</p>'+bankSummary(p0)+bankMovementTable(p0)+'<label><input type="checkbox" name="confirm" required> Confirmo IBAN, periodo completo, movimientos y saldos del extracto original.</label>',f=>api(base+'/treasury/statements','POST',{...request,preview_hash:v.preview_hash,request_key:key,confirm:f.confirm==='on'}))}
+function bankConfirm(base,request,v){const p0=v.proposal,key=vfIssueKey();modal('Confirmar importación bancaria','<p class="record-intro">Paso 3 de 3 · Revisar y confirmar</p><p class="notice">Cuadre correcto · '+p0.movements.length+' movimientos · '+esc(p0.start_date)+' a '+esc(p0.end_date)+'. No genera asientos.</p>'+bankSummary(p0)+bankMovementTable(p0)+'<label><input type="checkbox" name="confirm" required> Confirmo IBAN, periodo completo, movimientos y saldos del extracto original.</label>',f=>api(base+'/treasury/statements','POST',{...request,preview_hash:v.preview_hash,request_key:key,confirm:f.confirm==='on'}),'report')}
 async function bankStatementDetail(base,accounts,id){const token=++modalGeneration;try{
  const x=await api(base+'/treasury/statements/'+id);if(base!==p()||token!==modalGeneration)return;const d=x.data;
  modal('Extracto bancario · '+d.end_date,'<p>'+esc(d.filename)+' · '+esc(d.start_date)+' a '+esc(d.end_date)+' · '+d.movements.length+' movimientos</p>'+bankSummary(d)+
  '<p>SHA-256 del fichero: '+esc(d.file_hash)+'</p><p>Huella de datos: '+esc(x.data_hash)+'</p><div id="bankmovementlist">'+bankMovementTable(d)+'</div>'+
- '<button type="button" class="mini" id="bankall">Mostrar todos los movimientos</button><button type="button" class="primary" id="reconcileopen">Conciliación bancaria</button><button type="button" class="mini" id="bankback">Volver a extractos</button>',null);
+ '<button type="button" class="mini" id="bankall">Mostrar todos los movimientos</button><button type="button" class="primary" id="reconcileopen">Conciliación bancaria</button><button type="button" class="mini" id="bankback">Volver a extractos</button>',null,'report');
  $('save').classList.add('hidden');$('reconcileopen').onclick=()=>reconciliationHome(base,accounts,id);$('bankall').onclick=()=>{$('bankmovementlist').innerHTML=table(['Fecha contable','Fecha valor','Concepto','Referencia','Importe'],d.movements.map(m=>[esc(m.booking_date),esc(m.value_date||'—'),esc(m.description),esc(m.reference),eur(m.amount)]));$('bankall').disabled=true};$('bankback').onclick=()=>bankStatements(base,accounts);
 }catch(e){toast(e.message)}}
 
@@ -1123,18 +1123,18 @@ async function reconciliationHome(base,accounts,id){const token=++modalGeneratio
  '<p>Selecciona partidas de ambos lados. Máximo 50 por lado, mismo signo y suma exacta.</p><div id="reconcilelists"></div>'+
  (allow?field('reason','Motivo de conciliación','text',true,'maxlength="250"')+'<button type="button" class="primary" id="reconcilepreview">Revisar grupo</button>':'')+
  '<h3>Historial de grupos</h3>'+table(['Grupo','Importe','Motivo','Estado','Acción'],d.history.map(x=>[x.id,eur(x.data.amount),esc(x.data.reason),x.cancellation?'Cancelado · '+esc(x.cancellation.reason):'Activo',allow&&!x.cancellation?'<button type="button" class="mini" data-cancel-match="'+x.id+'">Deshacer conciliación</button>':'—']))+
- d.warnings.map(x=>'<p class="notice">'+esc(x)+'</p>').join(''),null);
+ d.warnings.map(x=>'<p class="notice">'+esc(x)+'</p>').join(''),null,'report');
  $('save').classList.add('hidden');
  const chosenBank=new Set(),chosenLedger=new Set();
  function renderLists(){
- const filter=$('f_filter').value.toLowerCase(),pending=$('f_pending').value==='pending';
- const keep=x=>(!pending||!x.reconciliation_id)&&[x.booking_date,x.entry_date,x.description,x.concept,x.reference].some(v=>String(v||'').toLowerCase().includes(filter));
+ const filter=normalizeSearch($('f_filter').value.trim()),pending=$('f_pending').value==='pending';
+ const keep=x=>(!pending||!x.reconciliation_id)&&[x.booking_date,x.entry_date,x.description,x.concept,x.reference].some(v=>normalizeSearch(v).includes(filter));
  const b=d.bank.filter(keep),l=d.ledger.filter(keep);
  const check=(x,k,set)=>allow&&!x.reconciliation_id?'<input type="checkbox" aria-label="Seleccionar '+k+'" data-match-'+k+'="'+x.id+'" '+(set.has(x.id)?'checked':'')+'>':'';
- $('reconcilelists').innerHTML='<p id="reconcilechosen"></p><h4>Banco ('+b.length+')</h4>'+table(['Elegir','Fecha','Concepto','Importe','Estado'],b.slice(0,200).map(x=>[check(x,'bank',chosenBank),esc(x.booking_date),esc(x.description),eur(x.amount),fmt(x)]))+
+ $('reconcilelists').innerHTML='<div id="reconcilechosen" class="financial-preview" role="status" aria-live="polite"></div><h4>Banco ('+b.length+')</h4>'+table(['Elegir','Fecha','Concepto','Importe','Estado'],b.slice(0,200).map(x=>[check(x,'bank',chosenBank),esc(x.booking_date),esc(x.description),eur(x.amount),fmt(x)]))+
  '<h4>Diario ('+l.length+')</h4>'+table(['Elegir','Fecha','Asiento','Concepto','Importe','Estado'],l.slice(0,200).map(x=>[check(x,'ledger',chosenLedger),esc(x.entry_date),x.number,esc(x.concept),eur(x.amount),fmt(x)]))+
  '<p>Se muestran hasta 200 filas por lado; utiliza la búsqueda. La selección se mantiene al filtrar.</p>';
- function total(){const b=d.bank.filter(x=>chosenBank.has(x.id)).reduce((n,x)=>n+x.amount,0),l=d.ledger.filter(x=>chosenLedger.has(x.id)).reduce((n,x)=>n+x.amount,0);$('reconcilechosen').textContent='Seleccionado: banco '+eur(b)+' ('+chosenBank.size+') · diario '+eur(l)+' ('+chosenLedger.size+') · diferencia '+eur(b-l)}
+ function total(){const b=d.bank.filter(x=>chosenBank.has(x.id)).reduce((n,x)=>n+x.amount,0),l=d.ledger.filter(x=>chosenLedger.has(x.id)).reduce((n,x)=>n+x.amount,0);const panel=$('reconcilechosen'),selected=chosenBank.size>0&&chosenLedger.size>0,balanced=selected&&b===l&&b!==0;panel.dataset.state=!selected?'incomplete':balanced?'balanced':'difference';panel.innerHTML='<div class="financial-status">'+(!selected?'Selecciona partidas de ambos lados':balanced?'Totales coincidentes · pendiente revisión':'Revisa la diferencia y el signo')+'</div><div class="financial-metrics">'+[['Banco · '+chosenBank.size+' partidas',b],['Diario · '+chosenLedger.size+' partidas',l],['Diferencia',b-l]].map(([k,v])=>'<div><span>'+esc(k)+'</span><strong>'+esc(eur(v))+'</strong></div>').join('')+'</div>'}
  for(const [k,set] of [['bank',chosenBank],['ledger',chosenLedger]])$('reconcilelists').querySelectorAll('[data-match-'+k+']').forEach(e=>e.onchange=()=>{const id=Number(e.getAttribute('data-match-'+k));if(e.checked)set.add(id);else set.delete(id);total()});
  total();
  }
@@ -1325,14 +1325,14 @@ function hrWorkerEdit(base,o,x,h,allow){
  const centers=o.centers.filter(z=>z.active||z.id===x?.center_id),positions=o.positions.filter(z=>z.active||z.id===x?.position_id);
  if(!x&&(!centers.length||!positions.length)){toast('Crea primero un centro y un puesto activo');return}
  modal(x?'Trabajador · '+x.code:'Nuevo trabajador','<p class="notice">Directorio profesional; no implica alta laboral. No introduzcas información personal sensible.</p>'+
- (x?'<p>Código interno: '+esc(x.code)+'</p>':field('code','Código interno','text',true,'maxlength="40"'))+
- '<div class="recordgrid">'+field('given_name','Nombre','text',true,'maxlength="100"')+field('surnames','Apellidos','text',true,'maxlength="150"')+field('work_email','Correo profesional','email',false,'maxlength="254"')+field('work_phone','Teléfono profesional','tel',false,'maxlength="40"')+
- select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
+ (x?'<p>Código interno: '+esc(x.code)+'</p>':'')+recordSection('Identificación profesional',(x?'':field('code','Código interno','text',true,'maxlength="40"'))+field('given_name','Nombre','text',true,'maxlength="100"')+field('surnames','Apellidos','text',true,'maxlength="150"'))+
+ recordSection('Contacto profesional',field('work_email','Correo profesional','email',false,'maxlength="254"')+field('work_phone','Teléfono profesional','tel',false,'maxlength="40"'))+
+ recordSection('Asignación organizativa',select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
- select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
+ select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']]))+recordSection('Trazabilidad',field('reason','Motivo de la revisión','text',true,'maxlength="200"'))+
  (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button><button type="button" class="mini" id="hrattendance">Registro de jornada</button><button type="button" class="mini" id="hrportal">Cuenta del portal</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button><button type="button" class="mini" id="hrdocs">Documentación laboral</button>':'')+'</div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
- allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
+ allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null,'record');
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
  if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow);$('hrscheduleworker').onclick=()=>hrSchedules(base,x,o.centers,allow);$('hrattendance').onclick=()=>hrAttendance(base,x,allow);$('hrportal').onclick=()=>hrPortalAccount(base,x,allow)}
  if(x&&$('hrprivate')){$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));$('hrdocs').onclick=()=>hrDocuments(base,x,allow&&access('rrhh_privado',true))}
@@ -1358,11 +1358,11 @@ async function hrContracts(base,w,allow,offset=0){
 }
 function hrContractNew(base,w){
  modal('Nuevo borrador contractual','<p class="notice">Datos internos de prueba, sin validez legal. Los campos serán inmutables: descarta el borrador y crea otro si necesitas corregirlo.</p>'+
- field('code','Código interno','text',true,'maxlength="40"')+field('kind','Modalidad descriptiva (no código oficial)','text',true,'maxlength="80"')+
- field('start_date','Inicio','date')+field('end_date','Fin previsto','date',false)+
- field('weekly_minutes','Jornada semanal en minutos (40 h = 2400)','number',true,'min="1" max="10080" step="1"')+
- field('reason','Motivo del registro','text',true,'maxlength="200"'),
- f=>api(base+'/hr/contracts','POST',{...f,worker_id:w.id,weekly_minutes:Number(f.weekly_minutes)}));
+ recordSection('Identificación contractual',field('code','Código interno','text',true,'maxlength="40"')+field('kind','Modalidad descriptiva (no código oficial)','text',true,'maxlength="80"'))+
+ recordSection('Vigencia y jornada',field('start_date','Inicio','date')+field('end_date','Fin previsto','date',false)+
+ field('weekly_minutes','Jornada semanal en minutos (40 h = 2400)','number',true,'min="1" max="10080" step="1"'))+
+ recordSection('Trazabilidad',field('reason','Motivo del registro','text',true,'maxlength="200"')),
+ f=>api(base+'/hr/contracts','POST',{...f,worker_id:w.id,weekly_minutes:Number(f.weekly_minutes)}),'record');
 }
 async function hrContractDetail(base,w,id,allow){
  const token=++modalGeneration;

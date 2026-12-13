@@ -33,3 +33,7 @@ Se estructura la ficha de artículo, alta de almacén, pedido de compra y recepc
 ## Ventas y tesorería
 
 Alta de documentos comerciales con identificación agrupada, líneas numeradas y resumen de base, impuesto y total orientativos; se conserva el cálculo autorizado del servidor y no se modifica el contrato de la API. Se captura la empresa antes de obtener las opciones. Cuentas de tesorería, medios de pago y editores de cobros y pagos pasan a fichas estructuradas, preservando validación, previsualización y confirmación de servidor. Prueba de navegador de cantidades, líneas y total estimado en ventas y de los espacios de trabajo durante las operaciones financieras existentes. Pendiente regresión, sin migración.
+
+## Extractos, conciliación y recursos humanos
+
+Importación de extractos con tres etapas identificadas, secciones de cuenta, saldos y correspondencia de columnas y revisión ampliada antes de confirmar. Extractos y conciliación pasan al espacio de informes; selección manual con totales, diferencia, estado orientativo y búsqueda insensible a acentos. La coincidencia aritmética no certifica el grupo: la previsualización y validación del servidor siguen siendo obligatorias. Ficha profesional de trabajador y borrador contractual con secciones claras, sin ampliar permisos ni tocar datos confidenciales, registros laborales o contratos oficiales. Se amplían las pruebas de navegador del flujo bancario y de RRHH. Pendiente regresión, esquema 112.
