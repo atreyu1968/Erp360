@@ -103,3 +103,18 @@ El ensayo `tests/test_tax_regime_isolation.py` utiliza dos empresas ficticias in
 Se exige rechazo del régimen contrario al de la empresa y de la clasificación de tipo incoherente con la cuota, equilibrio de los asientos, idempotencia de revisión, separación de empresas y ausencia de incidencias antes de una reversión. Una reversión contable posterior en IGIC debe mantener el registro fiscal original, generar la advertencia de ausencia de rectificación fiscal y reducir la cuota repercutida contable a cero, sin alterar los informes IVA de la otra empresa. Se verifica integridad de SQLite.
 
 Limitaciones: el libro es interno, no una autoliquidación; no incorpora rectificativas fiscales, compensaciones, prorrata, importaciones, inversión del sujeto pasivo ni comprobación jurídica de deducibilidad. El ensayo no emite facturas ni presenta modelos oficiales. Se conserva la prueba existente de revisión fiscal y rectificación de nombre. Se requiere revisión específica de las subcuentas tributarias y tratamiento de fechas fiscales diferentes de las contables. Ejecutar `python -m unittest discover -s tests -p test_tax_regime_isolation.py -v`. Estado: código publicado, resultados esperados pendientes de CI.
+
+## FUN-03 — consolidación salarial de varios trabajadores y centros
+
+Se conserva la regresión extensa de `tests/test_payroll.py`, que cubre cálculo, incidencias, propuestas, aprobación independiente, remesas de laboratorio e informes. El nuevo ensayo `tests/test_payroll_multi_worker.py` añade tres trabajadores ficticios, dos centros y un cierre de jornada en Atlantic/Canary. Dos simulaciones salariales se cierran con revisión independiente y la tercera permanece en borrador. Los parámetros de cotización (5 % trabajador, 10 % empresa) y retención (5 %) son exclusivamente sintéticos, no corresponden a una determinación normativa.
+
+| Magnitud esperada | Central | Sucursal | Total cerrado |
+|---|---:|---:|---:|
+| Bruto (EUR) | 1.200,00 | 1.800,00 | 3.000,00 |
+| Cotización trabajador (EUR) | 60,00 | 90,00 | 150,00 |
+| Retención (EUR) | 60,00 | 90,00 | 150,00 |
+| Líquido (EUR) | 1.080,00 | 1.620,00 | 2.700,00 |
+| Cotización empresa (EUR) | 120,00 | 180,00 | 300,00 |
+| Coste empresarial (EUR) | 1.320,00 | 1.980,00 | 3.300,00 |
+
+Se exige exclusión del tercer borrador (999 EUR), conciliación de los agregados por centro, equilibrio de la propuesta contable individual, rechazo de autoaprobación, conservación de la adscripción histórica tras renombrar un centro, aislamiento de la otra empresa y ausencia de asientos reales derivados del cierre salarial. Comprobación final de integridad. No se acredita cálculo legal de nóminas, pago, cotización ni presentación de declaraciones oficiales. Ejecución: `python -m unittest discover -s tests -p test_payroll_multi_worker.py -v`. Estado: código publicado, resultados pendientes de CI.
