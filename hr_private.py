@@ -58,7 +58,7 @@ def check_key(c,key,initialize=False):
         try:
             if AESGCM(key).decrypt(x['nonce'],x['ciphertext'],CHECK_AAD)!=CHECK_VALUE:raise ValueError()
         except (InvalidTag,ValueError):raise HTTPException(503,'Clave de expediente no coincide con esta base')
-    elif c.execute('SELECT 1 FROM hr_private_records LIMIT 1').fetchone():
+    elif c.execute('SELECT 1 FROM hr_private_records LIMIT 1').fetchone() or (c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hr_document_versions'").fetchone() and c.execute('SELECT 1 FROM hr_document_versions LIMIT 1').fetchone()):
         # An interrupted or inconsistent deployment must never bind a new key.
         raise HTTPException(503,'Falta la comprobación de clave de esta base')
     elif initialize:
