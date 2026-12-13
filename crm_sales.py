@@ -4,12 +4,14 @@ from crm_opportunities import access,get as opportunity,latest,origin,OPEN
 from crm_acl import require_opportunity
 from crm_teams import admin
 from crm_sales_finance import register_financial_trace,capabilities,trace_finance,unknown_movements
+from crm_sales_margin import register_margin,margin
 
 PAGE=100
 KINDS=('presupuesto','pedido','albaran','factura_borrador')
 
 def register_crm_sales(g):
     register_financial_trace(g)
+    register_margin(g)
     globals().update({k:g[k] for k in ('app','db','permit','rows','one','audit','convert_document')})
     previous=g['migrate']
     def migrate(c):
@@ -40,7 +42,7 @@ def register_crm_sales(g):
     g['migrate']=migrate
     root='/api/c/{co}/crm/opportunities/{i}/sales'
     for method,suffix,fn in [('GET','',listing),('GET','/options',options),('GET','/history',history),
-      ('POST','',link),('POST','/{j}/revoke',revoke),('POST','/{j}/convert',convert_linked)]:
+      ('POST','',link),('POST','/{j}/revoke',revoke),('POST','/{j}/convert',convert_linked),('GET','/{j}/margin',margin_detail)]:
         app.add_api_route(root+suffix,fn,methods=[method])
 
 def allowed(c,r,co,i,write=False):
@@ -203,3 +205,16 @@ def logistics(c,co,docs):
     return {'order_id':order['id'] if order else None,'delivery_id':delivery['id'] if delivery else None,
             'reservations':reservations,'active_reservation':any(v['status']=='activa' for v in reservations),
             'dispatch':dispatch}
+
+
+def margin_detail(co:int,i:int,j:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');u,h=allowed(c,r,co,i)
+        for k in ('gestion','compras','almacen','facturacion','contabilidad'):permit(c,u,co,k)
+        l=current(c,co,j)
+        if l['state']!='linked' or l.get('opportunity_id')!=i:raise HTTPException(404,'Vínculo no encontrado')
+        docs,ok=trace(c,co,j)
+        if not ok or not docs or docs[0]['contact_id']!=resolved(c,co,h)['resolved_contact_id']:
+            raise HTTPException(409,'Cadena incompatible')
+        finance=trace_finance(c,co,docs,{'facturacion':True,'contabilidad':True,'tesoreria':False},{})
+        return margin(c,co,docs,finance)
