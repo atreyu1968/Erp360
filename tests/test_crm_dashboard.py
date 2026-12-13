@@ -15,8 +15,12 @@ class CommercialDashboard(base.V03):
   q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=tid,owner_id=owner,revision=0,reason='Asignación'))
   for stage,bp in [('ganada',10000),('perdida',0)]:
    oid=q(a,'POST',ep,{**d,'title':stage})['id']
+   if stage=='ganada':q(a,'PUT',ep+'/'+str(oid)+'/assignment',dict(team_id=tid,owner_id=owner,revision=0,reason='Asignación'))
    edit={k:v for k,v in d.items() if k not in ('prospect_id','contact_id')}
    q(a,'PUT',ep+'/'+str(oid),{**edit,'title':stage,'revision':1,'stage':stage,'probability_bp':bp,'reason':'Cierre'})
+  goal=dict(month=day[:7],team_id=tid,owner_key=0,revision=0,target_count=2,target_cents=20000,reason='Objetivo de equipo')
+  q(a,'PUT',pa+'/crm/teams/goals',goal)
+  q(a,'PUT',pa+'/crm/teams/goals',{**goal,'owner_key':owner,'target_count':1,'target_cents':5000})
   root=pa+'/crm/dashboard'
   r=q(a,'GET',root+'?group_by=center')
   self.assertEqual(r['totals']['open_count'],1)
@@ -25,7 +29,15 @@ class CommercialDashboard(base.V03):
   self.assertEqual(r['totals']['win_rate_bp'],5000)
   self.assertEqual(r['priorities'][0]['id'],o)
   self.assertEqual(next(x for x in r['groups'] if x['id']==center)['open_cents'],10000)
-  self.assertEqual(next(x for x in r['groups'] if x['id'] is None)['closed_count'],2)
+  self.assertEqual(next(x for x in r['groups'] if x['id'] is None)['closed_count'],1)
+  self.assertEqual(r['goals']['totals']['target_cents'],20000)
+  self.assertEqual(r['goals']['totals']['actual_cents'],10000)
+  self.assertEqual(r['goals']['totals']['amount_bp'],5000)
+  individual=q(a,'GET',root+'?goal_scope=owner')['goals']
+  self.assertEqual(individual['totals']['target_cents'],5000)
+  self.assertEqual(individual['totals']['actual_cents'],10000)
+  self.assertEqual(individual['totals']['amount_bp'],20000)
+  q(a,'GET',root+'?goal_scope=invalid',status=422)
   past=(today-timedelta(days=1)).isoformat()
   r=q(a,'GET',root+'?start='+past+'&end='+past)
   self.assertEqual(r['totals']['closed_count'],0)

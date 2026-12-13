@@ -3785,19 +3785,36 @@ async function crmForecastBudgetCompare(base,params,v){
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 
+
+function crmClosureChart(monthly){
+ const width=760,h=180,base=140,step=(width-70)/Math.max(1,monthly.length),max=Math.max(1,...monthly.flatMap(v=>[v.won_count,v.lost_count]));
+ const bars=monthly.map((v,i)=>{
+  const x=48+i*step,bw=Math.min(22,step*.34),w=v.won_count*112/max,l=v.lost_count*112/max;
+  return '<rect x="'+x+'" y="'+(base-w)+'" width="'+bw+'" height="'+w+'" rx="2" fill="#14866d"><title>'+esc(v.month)+' · Ganadas: '+v.won_count+'</title></rect>'+
+   '<rect x="'+(x+bw+3)+'" y="'+(base-l)+'" width="'+bw+'" height="'+l+'" rx="2" fill="#b45335"><title>'+esc(v.month)+' · Perdidas: '+v.lost_count+'</title></rect>'+
+   '<text x="'+(x+bw)+'" y="158" font-size="10" text-anchor="middle" fill="currentColor">'+esc(v.month.slice(2))+'</text>';
+ }).join('');
+ return '<div id="crmclosurechart"><p class="muted">Ganadas (verde) · Perdidas (ocre). Detalle numérico en la tabla.</p><svg role="img" aria-label="Evolución mensual de oportunidades ganadas y perdidas" viewBox="0 0 '+width+' '+h+'" width="100%" xmlns="http://www.w3.org/2000/svg"><line x1="30" x2="745" y1="'+base+'" y2="'+base+'" stroke="currentColor" opacity=".3"/>'+bars+'</svg></div>';
+}
+
 async function crmExecutiveDashboard(base,filters={}){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/dashboard?'+new URLSearchParams(filters));if(base!==p()||g!==modalGeneration)return;
  const t=d.totals,rate=v=>v==null?'Sin cierres':(v/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %';
+ const goal=d.goals,progress=v=>v==null?'No definido':rate(v),gt=goal.totals;
  const cards=[['Cartera actual',eur(t.open_cents)],['Cartera ponderada',eur(t.weighted_cents)],['Oportunidades abiertas',t.open_count],['Vencidas',t.overdue_count],['Ganadas en el período',eur(t.won_cents)],['Tasa de éxito',rate(t.win_rate_bp)]];
  modal('Cuadro de mando comercial','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmdstart','Cierres desde','date',true)+field('crmdend','Cierres hasta','date',true)+select('crmdgroup','Agrupar por',[['team','Equipo'],['owner','Comercial'],['center','Centro del equipo']])+'</div><button type="button" class="mini" id="crmdapply">Actualizar indicadores</button>'+
  '<h3>Comparativa comercial</h3>'+table(['Grupo','Abiertas','Cartera','Ponderada','Vencidas','Ganadas','Perdidas','Tasa de éxito'],d.groups.map(v=>[esc(v.label),v.open_count,eur(v.open_cents),eur(v.weighted_cents),v.overdue_count,v.won_count,v.lost_count,rate(v.win_rate_bp)]))+
- '<h3>Evolución de cierres CRM</h3>'+table(['Mes','Ganadas','Importe ganado','Perdidas','Importe perdido','Tasa de éxito'],d.monthly.map(v=>[esc(v.month),v.won_count,eur(v.won_cents),v.lost_count,eur(v.lost_cents),rate(v.win_rate_bp)]))+
+ '<h3>Evolución de cierres CRM</h3>'+crmClosureChart(d.monthly)+table(['Mes','Ganadas','Importe ganado','Perdidas','Importe perdido','Tasa de éxito'],d.monthly.map(v=>[esc(v.month),v.won_count,eur(v.won_cents),v.lost_count,eur(v.lost_cents),rate(v.win_rate_bp)]))+
+ '<h3>Objetivos comerciales mensuales</h3><p class="notice">'+esc(goal.note)+'</p><div class="recordgrid">'+field('crmdgoalmonth','Mes de objetivos','month',true)+select('crmdgoalscope','Ámbito',[['team','Equipos'],['owner','Individuales']])+'</div><button type="button" class="mini" id="crmdgoalapply">Consultar objetivos</button>'+
+ '<div class="cards">'+[['Importe objetivo',goal.items.length?eur(gt.target_cents):'Sin objetivos'],['Importe ganado con objetivo',goal.items.length?eur(gt.actual_cents):'Sin objetivos'],['Cumplimiento de importe',progress(gt.amount_bp)],['Cumplimiento de operaciones',progress(gt.count_bp)]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ table(['Equipo','Comercial','Objetivo operaciones','Ganadas','Cumplimiento','Objetivo importe','Importe ganado','Cumplimiento importe'],goal.items.map(v=>[esc(v.team_name),esc(v.owner_name||'Equipo'),v.target_count,v.actual_count,progress(v.count_bp),eur(v.target_cents),eur(v.actual_cents),progress(v.amount_bp)]))+
  '<h3>Prioridades de seguimiento ('+d.priority_count+')</h3>'+table(['Oportunidad','Fecha prevista','Grupo','Cartera ponderada','Estado'],d.priorities.map(v=>[esc(v.title),esc(v.expected_close),esc(v.group),eur(v.weighted_cents),v.overdue?'Vencida':'Próxima']))+
  '<button type="button" class="mini" id="crmdback">Volver a CRM</button>',null);
- $('save').classList.add('hidden');prefill({crmdstart:d.start,crmdend:d.end,crmdgroup:d.group_by});
- $('crmdapply').onclick=()=>crmExecutiveDashboard(base,{start:$('f_crmdstart').value,end:$('f_crmdend').value,group_by:$('f_crmdgroup').value});
+ $('save').classList.add('hidden');prefill({crmdstart:d.start,crmdend:d.end,crmdgroup:d.group_by,crmdgoalmonth:goal.month,crmdgoalscope:goal.scope});
+ const refresh=()=>crmExecutiveDashboard(base,{start:$('f_crmdstart').value,end:$('f_crmdend').value,group_by:$('f_crmdgroup').value,goal_month:$('f_crmdgoalmonth').value,goal_scope:$('f_crmdgoalscope').value});
+ $('crmdapply').onclick=refresh;$('crmdgoalapply').onclick=refresh;
  $('crmdback').onclick=()=>{$('close').click();crmList(base)};
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }

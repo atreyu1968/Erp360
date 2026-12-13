@@ -236,6 +236,18 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#mt')).to_have_text('Previsiones comerciales')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Commercial executive dashboard: live charts and independent goal scope.
+            page.locator('#crmdashboardopen').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
+            expect(page.locator('#crmclosurechart svg')).to_be_visible()
+            page.locator('#f_crmdgroup').select_option('center')
+            page.locator('#f_crmdgoalscope').select_option('owner')
+            page.locator('#crmdapply').click()
+            expect(page.locator('#f_crmdgroup')).to_have_value('center')
+            expect(page.locator('#f_crmdgoalscope')).to_have_value('owner')
+            expect(page.locator('#fields')).to_contain_text('Objetivos comerciales mensuales')
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             # End-to-end marketing workflow: actual forms and persisted results.
             marketing_customer=post(f'/c/{co}/contacts',{'kind':'cliente','name':'Cliente marketing navegador','email':'marketing-browser@example.org'})['id']
             marketing_opp=post(f'/c/{co}/crm/opportunities',{'title':'Oportunidad marketing navegador','amount_cents':100000,'probability_bp':5000,'expected_close':'2099-12-31','stage':'deteccion','reason':'Prueba navegador','prospect_id':None,'contact_id':marketing_customer})['id']
