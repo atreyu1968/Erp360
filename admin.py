@@ -56,10 +56,8 @@ def network(root):
     return d
 
 def save_network(root,host,port):
-    if host not in ('127.0.0.1','0.0.0.0') or type(port) is not int or not 1<=port<=65535:raise ValueError('Dirección o puerto inválidos')
-    with deploy.locked(root):
-        deploy.active(root)
-        deploy.write_json(Path(root)/'server-config.json',{'host':host,'port':port})
+    if host not in ('127.0.0.1','0.0.0.0'):raise ValueError('Dirección inválida')
+    apply_implantation_network(root,'server' if host=='0.0.0.0' else 'desktop',port)
 
 def tls_config(root):
     path=Path(root)/'tls-config.json'
@@ -74,6 +72,8 @@ def save_tls(root,certificate,key,hostname,ca=''):
     with deploy.locked(root):
         deploy.active(root)
         if not certificate and not key:
+            if network(root)['host']!='127.0.0.1':
+                raise ValueError('Selecciona primero Desktop para desactivar HTTPS')
             (Path(root)/'tls-config.json').unlink(missing_ok=True)
             return
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',hostname):raise ValueError('Nombre DNS o IPv4 inválido')
@@ -421,7 +421,7 @@ def main():
         if not s or s['occupied'] or busy or (server is not None and server.poll() is None):return
         try:
             cfg=network(root)
-            if cfg['host']=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se habilitará acceso en todas las interfaces. Solo red de confianza, firewall y configuración inicial ya realizada. Usa HTTPS de confianza para datos reales. ¿Continuar?',default='no'):return
+            if cfg['host']=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se habilitará acceso en todas las interfaces. Solo red de confianza, firewall y configuración inicial ya realizada. Se exige HTTPS directo y confianza del certificado. ¿Continuar?',default='no'):return
             if cfg['host']=='0.0.0.0' and not s['database_exists']:
                 raise ValueError('Inicializa el sistema primero en modo local')
             if probe(cfg['port'],tls_config(root)):raise ValueError('El puerto ya responde como un ERP; no se iniciará otro')
@@ -444,7 +444,7 @@ def main():
         except OSError as e:messagebox.showerror('ERP360',str(e))
     def save_config():
         try:
-            if host.get()=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Configura firewall y HTTPS antes de utilizar datos reales. ¿Guardar modo LAN?',default='no'):return
+            if host.get()=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se exige HTTPS directo y revisión del firewall. ¿Guardar modo LAN?',default='no'):return
             save_network(root,host.get(),int(port.get()))
             append('Configuración guardada; se aplicará en el siguiente arranque.')
         except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
