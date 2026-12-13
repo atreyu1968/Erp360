@@ -138,6 +138,6 @@ def export(co:int,month:str,r:Request,revision:int,format:str='xlsx',worker_id:i
       [[w['code'],w['given_name']+' '+w['surnames'],w['planned_minutes'],w['worked_seconds_closed'],w['difference_seconds']] for w in workers]),
       sheet('Fichajes',['Código','N.º','Evento','Original UTC','Efectiva UTC','Origen','QR'],
       [[codes[e['worker_id']],e['ordinal'],e['kind'],e['occurred'],e['effective_at'],e['source'],e['qr']] for e in events])]
-    raw=pdf(meta,sheets) if format=='pdf' else xlsx(meta,sheets)
+    raw=pdf(meta,sheets,footer='Registro interno de ensayo · No es nómina ni documento oficial') if format=='pdf' else xlsx(meta,sheets)
     return Response(raw,media_type='application/pdf' if format=='pdf' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       headers={'Content-Disposition':f'attachment; filename="ERP360-jornada-{month}-R{revision}.{format}"','Cache-Control':'no-store'})
