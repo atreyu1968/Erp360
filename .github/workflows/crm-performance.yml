@@ -1,0 +1,74 @@
+name: CRM extended performance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/crm-performance.yml'
+  workflow_dispatch:
+    inputs:
+      opportunities:
+        description: Opportunities per company
+        type: choice
+        options: ['1000','5000','10000','20000']
+        default: '1000'
+      companies:
+        description: Synthetic companies
+        type: choice
+        options: ['2','3','5']
+        default: '2'
+      users:
+        description: Concurrent users
+        type: choice
+        options: ['6','15','25']
+        default: '6'
+      chains:
+        description: Complete accounting chains
+        type: choice
+        options: ['25','225','500','1000','2000']
+        default: '25'
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Synthetic mixed workload
+        env:
+          SIZE: ${{ inputs.opportunities || '1000' }}
+          COMPANIES: ${{ inputs.companies || '2' }}
+          USERS: ${{ inputs.users || '6' }}
+        run: |
+          set -o pipefail
+          python crm_benchmark.py --size "$SIZE" --companies "$COMPANIES" --users "$USERS" --requests-per-user 3 --repeats 3 --mixed | tee crm-mixed.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crm-mixed-results
+          path: crm-mixed.json
+          if-no-files-found: warn
+  profitability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Complete synthetic sales chains
+        env:
+          CHAINS: ${{ inputs.chains || '25' }}
+        run: |
+          set -o pipefail
+          python tests/crm_profitability_benchmark.py --size "$CHAINS" --repeats 3 | tee crm-profitability.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crm-profitability-results
+          path: crm-profitability.json
+          if-no-files-found: warn

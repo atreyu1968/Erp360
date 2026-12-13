@@ -37,3 +37,11 @@ Base actualizada a Beta 1 integrada en main (`f10d2fab72757cbb5406f5bbc7aabf5562
 `python tests/crm_profitability_benchmark.py --size 2000 --repeats 3` (dependencias de desarrollo). Crea una base temporal V03 y utiliza las rutas reales de oportunidad, presupuesto, pedido, albarán, expedición, borrador, preparación, registro de documento externo sintético y contabilización. No emite ni envía facturas fiscales. Cada cadena vende una unidad por 100 EUR sin IGIC, coste 40 EUR, margen 60 EUR, FIFO y PMP iguales. Verifica cobertura total, importes, paginación, acceso ajeno e integridad offline. Registra tiempo de preparación separado de tiempos y consultas de agregación. CI ejecuta 12 cadenas completas; el escenario de 2.000 se ejecuta expresamente y no está aún certificado. No incluye cobros, rectificaciones ni diversidad de costes. La base se elimina al finalizar. Pendiente CI.
 
 La prueba de lectura concurrente [49149799087](https://github.com/atreyu1968/Erp360/actions/runs/49149799087) superó 548 pruebas: 3 sesiones, 6 solicitudes, 0 fallos, mediana 59,064 ms, p95 141,94 ms, 30,53 solicitudes/s y 1.100.275 bytes de memoria Python trazada. No es una medición de red o de producción.
+
+## Lecturas y escrituras multiempresa verificadas
+
+[49149966540](https://github.com/atreyu1968/Erp360/actions/runs/49149966540): 548 pruebas; dos empresas, 500 oportunidades, tres sesiones, seis lecturas correctas y tres accesos ajenos denegados. [49150206639](https://github.com/atreyu1968/Erp360/actions/runs/49150206639): 548 pruebas; seis escrituras correctas, cero BUSY/LOCKED y cero conflictos, mediana 10,085 ms, p95 45,921 ms. Lecturas de cuadro de mando en esa ejecución: mediana 76,536 ms, p95 100,963 ms. Son muestras pequeñas y fases separadas, no comparables como operaciones equivalentes.
+
+## Ensayos ampliados
+
+Flujo manual/PR `CRM extended performance` con 1.000 oportunidades por empresa, dos empresas, seis usuarios, tres escrituras por usuario y 25 cadenas completas como comprobación inicial. El escenario manual ampliado permite seleccionar hasta 20.000 oportunidades por empresa y 2.000 cadenas completas. Los resultados JSON se guardan como artefactos de CI. No se convierte una prueba fallida o agotada en éxito. No hay umbrales de velocidad todavía. Véase [decisión de persistencia](crm-database-strategy.md).
