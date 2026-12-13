@@ -63,6 +63,9 @@ def manage(root,action,confirm=False):
     if not confirm:raise RuntimeError('Se requiere confirmación explícita')
     with deploy.locked(root):
         if action=='register':
+            from windows_service import scm_state,service_name
+            if scm_state(service_name(root))!='not_registered':
+                raise RuntimeError('Existe un servicio Windows; no combines ambos mecanismos de inicio')
             data=task_xml(root,current_sid(),sys.executable)
             with tempfile.TemporaryDirectory(prefix='erp360-task-') as tmp:
                 xml=Path(tmp)/'task.xml';xml.write_bytes(data)
