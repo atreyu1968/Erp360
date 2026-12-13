@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1244,11 +1244,11 @@ function hrWorkerEdit(base,o,x,h,allow){
  select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
  select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
- (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
+ (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
  allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
- if(x)$('hrcontracts').onclick=()=>hrContracts(base,x,allow);
+ if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow)}
  if(x&&$('hrprivate'))$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));
 }
 
@@ -1352,5 +1352,61 @@ async function hrExpirations(base,offset=0,cutoff='',days=30){
  $('save').classList.add('hidden');prefill({as_of:d.as_of,days});$('hrexprefresh').onclick=()=>{if($('form').reportValidity())hrExpirations(base,0,$('f_as_of').value,Number($('f_days').value))};
  $('hrexpprev').disabled=offset===0;$('hrexpnext').disabled=offset+50>=d.total;
  $('hrexpprev').onclick=()=>hrExpirations(base,Math.max(0,offset-50),d.as_of,days);$('hrexpnext').onclick=()=>hrExpirations(base,offset+50,d.as_of,days);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const hrLeaveLabels={vacation:'Vacaciones',permission:'Permiso',absence:'Ausencia'};
+const hrLeaveStates={pending:'Pendiente',approved:'Aprobada',rejected:'Denegada',cancelled:'Cancelada'};
+async function hrLeave(base,w,allow,year='',state='all',offset=0){
+ const token=++modalGeneration;
+ try{
+ const query=new URLSearchParams({state,offset:String(offset),limit:'50'});
+ if(w)query.set('worker_id',w.id);if(year)query.set('year',year);
+ const d=await api(base+'/hr/leave?'+query);if(base!==p()||token!==modalGeneration)return;
+ modal(w?'Vacaciones y ausencias · '+w.code:'Vacaciones y ausencias','<p class="notice">Planificación interna de prueba. Días naturales; no incluir datos médicos.</p>'+
+ field('year','Ejercicio (vacío = todos)','number',false,'min="1900" max="9999" step="1"')+
+ select('state','Estado',[['all','Todos'],...Object.entries(hrLeaveStates)])+
+ '<div class="actionbar"><button type="button" class="mini" id="hrleaverefresh">Filtrar</button>'+
+ (w?'<button type="button" class="mini" id="hrleavebalance">Saldo anual</button>':'')+
+ (w&&w.active&&allow?'<button type="button" class="primary" id="hrleavenew">Nueva solicitud</button>':'')+'</div>'+
+ table(['Trabajador','Tipo','Inicio','Fin','Días','Estado','Ficha'],d.items.map(x=>[esc(x.worker_code+' · '+x.given_name+' '+x.surnames),esc(hrLeaveLabels[x.kind]),esc(x.start_date),esc(x.end_date),x.days,esc(hrLeaveStates[x.state]),'<button type="button" class="mini" data-leave="'+x.id+'">Ver solicitud</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrleaveprev">Anterior</button><button type="button" class="mini" id="hrleavenext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');prefill({year,state});$('hrleaverefresh').onclick=()=>{if($('form').reportValidity())hrLeave(base,w,allow,$('f_year').value,$('f_state').value)};
+ $('hrleaveprev').disabled=offset===0;$('hrleavenext').disabled=offset+50>=d.total;
+ $('hrleaveprev').onclick=()=>hrLeave(base,w,allow,year,state,Math.max(0,offset-50));$('hrleavenext').onclick=()=>hrLeave(base,w,allow,year,state,offset+50);
+ if($('hrleavebalance'))$('hrleavebalance').onclick=()=>hrLeaveBalance(base,w,allow,Number($('f_year').value)||new Date().getFullYear());
+ if($('hrleavenew'))$('hrleavenew').onclick=()=>hrLeaveNew(base,w);
+ $('fields').querySelectorAll('[data-leave]').forEach(b=>b.onclick=()=>hrLeaveDetail(base,Number(b.dataset.leave),allow));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrLeaveNew(base,w){
+ modal('Nueva solicitud de ausencia','<p class="notice">Solo planificación ficticia. Se computan días naturales inclusive; divide los períodos entre ejercicios.</p>'+
+ select('kind','Tipo',Object.entries(hrLeaveLabels))+field('start_date','Inicio','date')+field('end_date','Fin','date'),
+ f=>api(base+'/hr/leave','POST',{...f,worker_id:w.id}));
+}
+async function hrLeaveBalance(base,w,allow,year){
+ const token=++modalGeneration;
+ try{
+ const path=base+'/hr/workers/'+w.id+'/leave-balance/'+year,d=await api(path);
+ if(base!==p()||token!==modalGeneration)return;
+ modal('Saldo anual · '+w.code+' · '+year,'<p class="notice">Cupo manual de días naturales. Las solicitudes pendientes no reservan saldo.</p>'+
+ table(['Asignados','Aprobados','Pendientes','Disponibles'],[[d.configured?d.allowance:'Sin configurar',d.approved,d.pending,d.available]])+
+ (allow?field('days','Cupo anual total','number',true,'min="'+d.approved+'" max="366" step="1"'):''),
+ allow?f=>api(path,'PUT',{days:Number(f.days),revision:d.revision}):null);
+ if(allow)prefill({days:d.allowance});else $('save').classList.add('hidden');
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrLeaveDetail(base,id,allow){
+ const token=++modalGeneration,path=base+'/hr/leave/'+id;
+ try{
+ const d=await api(path);if(base!==p()||token!==modalGeneration)return;
+ const x=d.request,a=d.balance,opts=x.state==='pending'?[['approved','Aprobar'],['rejected','Denegar'],['cancelled','Cancelar']]:x.state==='approved'?[['cancelled','Cancelar aprobación']]:[];
+ const write=allow&&opts.length>0;
+ modal('Solicitud de ausencia · '+id,'<p class="notice">Registro interno, no comunica bajas ni acredita derechos laborales.</p>'+
+ table(['Tipo','Inicio','Fin','Días','Estado'],[[esc(hrLeaveLabels[x.kind]),esc(x.start_date),esc(x.end_date),x.days,esc(hrLeaveStates[x.state])]])+
+ (x.kind==='vacation'?table(['Cupo','Aprobados','Disponibles'],[[a.configured?a.allowance:'Sin configurar',a.approved,a.available]]):'')+
+ '<h3>Historial</h3>'+table(['Revisión','Estado','Usuario','Fecha'],d.history.map(e=>[e.revision,esc(hrLeaveStates[e.state]),e.actor,esc(e.created)]))+
+ (write?select('state','Resolución',opts):''),write?f=>api(path+'/transition','POST',{state:f.state,revision:x.revision}):null);
+ if(!write)$('save').classList.add('hidden');
  }catch(e){if(base===p())toast(e.message)}
 }
