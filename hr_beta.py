@@ -50,11 +50,11 @@ def readiness(co:int,r:Request):
         issues['open_sessions']=c.execute("""SELECT COUNT(*) FROM hr_attendance_events e WHERE e.company_id=? AND e.kind<>'out'
           AND e.ordinal=(SELECT MAX(q.ordinal) FROM hr_attendance_events q WHERE q.company_id=e.company_id AND q.worker_id=e.worker_id)""",(co,)).fetchone()[0]
         issues['pending_corrections']=c.execute("SELECT COUNT(*) FROM hr_correction_requests WHERE company_id=? AND state='pending'",(co,)).fetchone()[0]
-        issues['accepted_not_applied']=c.execute("SELECT COUNT(*) FROM hr_correction_requests WHERE company_id=? AND state='accepted_for_review'",(co,)).fetchone()[0]
+        issues['accepted_not_applied']=c.execute("SELECT COUNT(*) FROM hr_correction_requests WHERE company_id=? AND state='accepted_for_review' AND NOT EXISTS(SELECT 1 FROM hr_applied_corrections a WHERE a.request_id=hr_correction_requests.id)",(co,)).fetchone()[0]
         issues['inactive_open_sessions']=c.execute("""SELECT COUNT(*) FROM hr_workers w JOIN hr_attendance_events e ON e.company_id=w.company_id AND e.worker_id=w.id
           WHERE w.company_id=? AND w.active=0 AND e.kind<>'out' AND e.ordinal=(SELECT MAX(q.ordinal) FROM hr_attendance_events q WHERE q.company_id=w.company_id AND q.worker_id=w.id)""",(co,)).fetchone()[0]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'production_ready':False,'counts':counts,'issues':issues,
-          'blockers':['Rectificaciones efectivas y cierre de jornada pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
+          'blockers':['Rectificación de fichajes omitidos, reversión y cierre de jornada pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
            'PWA, QR, recuperación segura de credenciales, MFA y limitación global de accesos pendientes.',
            'Documentación laboral cifrada, conservación y gestión de derechos pendientes.',
            'Auditoría de seguridad independiente, carga y revisión jurídica pendientes.'],
@@ -71,6 +71,7 @@ def create(r:Request,d:dict):
             if t>datetime.now(timezone.utc) or t==datetime.fromisoformat(e['occurred']):raise ValueError()
             proposed=t.isoformat(timespec='microseconds')
         except (ValueError,TypeError,OverflowError):raise HTTPException(422,'Fecha propuesta inválida; debe incluir zona horaria y no ser futura')
+        if c.execute('SELECT 1 FROM hr_applied_corrections WHERE event_id=?',(e['id'],)).fetchone():raise HTTPException(409,'Fichaje ya rectificado')
         if c.execute("SELECT 1 FROM hr_correction_requests WHERE company_id=? AND event_id=? AND state='pending'",(co,e['id'])).fetchone():raise HTTPException(409,'Ya existe una solicitud pendiente')
         i=c.execute('INSERT INTO hr_correction_requests(company_id,worker_id,event_id,proposed_at,reason,created_by) VALUES(?,?,?,?,?,?)',
           (co,w,e['id'],proposed,d['reason'],x['actor_id'])).lastrowid
@@ -80,7 +81,7 @@ def list_data(c,co,worker_id,state,limit,offset):
     where="r.company_id=? AND (? IS NULL OR r.worker_id=?) AND (?='all' OR r.state=?)"
     args=(co,worker_id,worker_id,state,state)
     return {'items':rows(c,"""SELECT r.id,r.revision,r.proposed_at,r.reason,r.state,r.created,r.reviewed_at,
-      e.ordinal,e.kind,e.occurred,w.code worker_code FROM hr_correction_requests r JOIN hr_attendance_events e ON e.id=r.event_id
+      e.ordinal,e.kind,e.occurred,w.code worker_code,EXISTS(SELECT 1 FROM hr_applied_corrections a WHERE a.request_id=r.id) applied,EXISTS(SELECT 1 FROM hr_applied_corrections a WHERE a.event_id=e.id) event_corrected FROM hr_correction_requests r JOIN hr_attendance_events e ON e.id=r.event_id
       AND e.company_id=r.company_id AND e.worker_id=r.worker_id JOIN hr_workers w ON w.company_id=r.company_id AND w.id=r.worker_id WHERE """+where+' ORDER BY r.id DESC LIMIT ? OFFSET ?',args+(limit,offset)),
       'total':c.execute('SELECT COUNT(*) FROM hr_correction_requests r WHERE '+where,args).fetchone()[0]}
 def worker_list(r:Request,limit:int=50,offset:int=0):
