@@ -294,6 +294,12 @@ def inspect(path):
         results['hr_effective_chronology']=[dict(x) for x in c.execute("""SELECT id FROM (
           SELECT id,effective_at,LAG(effective_at) OVER(PARTITION BY company_id,worker_id ORDER BY ordinal) previous
           FROM hr_effective_attendance) WHERE effective_at<previous""")]
+        results['hr_qr_scope']=[dict(x) for x in c.execute("""SELECT r.event_id FROM hr_qr_redemptions r
+          JOIN hr_qr_challenges q ON q.id=r.challenge_id JOIN hr_qr_terminals t ON t.id=q.terminal_id
+          JOIN hr_attendance_events e ON e.id=r.event_id WHERE e.company_id<>t.company_id OR e.center_id<>t.center_id
+          OR e.worker_id<>r.worker_id OR e.source<>'worker'""")]
+        results['hr_qr_terminal_scope']=[dict(x) for x in c.execute("""SELECT t.id FROM hr_qr_terminals t LEFT JOIN centers z
+          ON z.id=t.center_id AND z.company_id=t.company_id WHERE z.id IS NULL""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
