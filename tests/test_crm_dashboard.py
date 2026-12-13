@@ -74,3 +74,29 @@ class CommercialDashboard(base.V03):
   q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
   q(self.v,'GET',root,status=403)
   q(self.v,'GET',export+'xlsx',status=403)
+
+ def test_goal_aggregation_excludes_unset_metric(self):
+  q=self.req;a=self.a;pa=self.pa;today=date.today().isoformat()
+  uid=q(a,'GET',pa+'/users')[0]['id']
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente objetivos mixtos'))['id']
+  ep=pa+'/crm/opportunities';goal=pa+'/crm/teams/goals';root=pa+'/crm/dashboard'
+  for code,amount,target_count,target_cents in [('COUNT',90000,2,0),('AMOUNT',10000,0,20000),('BOTH',5000,2,10000)]:
+   t=q(a,'POST',pa+'/crm/teams',dict(code=code,name=code,center_id=None,leader_id=uid,members=[uid],active=True,reason='Alta'))['id']
+   d=dict(title=code,amount_cents=amount,probability_bp=5000,expected_close=today,stage='deteccion',reason='Alta')
+   o=q(a,'POST',ep,{**d,'contact_id':cid,'prospect_id':None})['id']
+   q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=t,owner_id=uid,revision=0,reason='Asignar'))
+   q(a,'PUT',ep+'/'+str(o),{**d,'stage':'ganada','probability_bp':10000,'revision':1})
+   for owner in (0,uid):
+    q(a,'PUT',goal,dict(month=today[:7],team_id=t,owner_key=owner,revision=0,target_count=target_count,target_cents=target_cents,reason='Objetivo mixto'))
+  for scope in ('team','owner'):
+   data=q(a,'GET',root+'?goal_scope='+scope)['goals']
+   t=data['totals']
+   self.assertEqual((t['target_count'],t['actual_count'],t['count_bp']),(4,2,5000))
+   self.assertEqual((t['target_cents'],t['actual_cents'],t['amount_bp']),(30000,15000,5000))
+   by={x['team_name']:x for x in data['items']}
+   self.assertIsNone(by['COUNT']['amount_bp'])
+   self.assertEqual(by['COUNT']['actual_cents'],90000)
+   self.assertIsNone(by['AMOUNT']['count_bp'])
+   self.assertEqual(by['AMOUNT']['actual_count'],1)
+   self.assertEqual(by['BOTH']['amount_bp'],5000)
+  self.assertEqual(q(a,'GET',root)['totals']['won_cents'],105000)

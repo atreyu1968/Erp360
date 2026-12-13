@@ -62,12 +62,14 @@ def goal_progress(c,co,month,scope,teams,users):
         n,v=actual.get(key,(0,0))
         item={**p,'team_name':teams[p['team_id']]['name'],'owner_name':users.get(p['owner_key'],'Usuario no vigente') if p['owner_key'] else None,
               'actual_count':n,'actual_cents':v,'count_bp':completion(n,p['target_count']),'amount_bp':completion(v,p['target_cents'])}
-        for k in total:total[k]+=item[k]
+        total['target_count']+=p['target_count'];total['target_cents']+=p['target_cents']
+        if p['target_count']>0:total['actual_count']+=n
+        if p['target_cents']>0:total['actual_cents']+=v
         records.append(item)
     return {'month':month,'scope':scope,'items':records,'totals':{**total,
         'count_bp':completion(total['actual_count'],total['target_count']),
         'amount_bp':completion(total['actual_cents'],total['target_cents'])},
-        'note':'Objetivos declarados del mes completo; cierres CRM por última asignación registrada (no necesariamente vigente), solo grupos con objetivo. No se combinan objetivos de equipo e individuales; no representa ventas facturadas ni ingresos contables.'}
+        'note':'Objetivos declarados del mes completo; cierres CRM por última asignación registrada (no necesariamente vigente), solo grupos con objetivo positivo para cada indicador agregado (operaciones o importe). En el detalle se muestran todos los cierres de cada grupo. No se combinan objetivos de equipo e individuales; no representa ventas facturadas ni ingresos contables.'}
 
 def build(c,co,start=None,end=None,group_by='team',goal_month=None,goal_scope='team'):
     today=date.today()

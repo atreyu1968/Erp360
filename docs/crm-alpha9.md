@@ -21,3 +21,7 @@ Consulta y exportación PDF/XLSX de dirección en una única transacción de lec
 ## Candidato a cierre: escenario de navegador positivo
 
 La regresión de navegador prepara un presupuesto aprobado por un segundo responsable en la empresa B, registra 800 EUR de ventas contra 1.000 EUR de presupuesto en el mes natural anterior y comprueba la selección de revisión, informe integrado, PDF/XLSX, datos numéricos y alerta contable al 10 %, que desaparece al elevar el umbral al 25 %. Se amplía la espera de la carga de plantilla PGC a 30 segundos sin relajar la condición de éxito. Pendiente ejecución de este escenario; no se considera validado hasta CI verde. Se conserva el límite de 200 cadenas para rentabilidad y el límite PDF del generador común; son restricciones para explotación masiva, no resultados parciales silenciosos.
+
+## Corrección de cierre: objetivos mixtos
+
+El agregado de cumplimiento de operaciones incluye solamente los cierres de grupos con objetivo positivo de operaciones; el de importe, únicamente los grupos con objetivo monetario positivo. El detalle conserva los cierres íntegros por grupo, incluso si un indicador no tiene objetivo definido. Caso de prueba de tres equipos con objetivo solo de operaciones, solo monetario y ambos; se comprueban los ámbitos individual y colectivo. No se confunde el cumplimiento de objetivos con el total de oportunidades ganadas. Pendiente regresión.
