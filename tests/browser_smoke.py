@@ -972,6 +972,10 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#fields')).to_contain_text('Nóminas: 0')
             expect(page.locator('#save')).to_be_disabled()
             page.locator('#close').click()
+            # A disabled submit from an empty preview must never leak to the next dialog.
+            page.evaluate("() => modal('Prueba de nuevo formulario',field('probe','Dato'),null)")
+            expect(page.locator('#save')).to_be_enabled()
+            page.locator('#close').click()
             def open_payroll_draft():
                 page.get_by_role('button',name='Consultar mes',exact=True).click()
                 page.locator('#f_month').fill('2025-01')
