@@ -459,6 +459,21 @@ with tempfile.TemporaryDirectory() as tmp:
             page.keyboard.press('Escape')
             page.get_by_role('tab',name='Aprovisionamiento').click()
             expect(page.get_by_role('button',name='Priorizar coste')).to_be_visible()
+            # Sales workspace: live base, tax and total, without creating a document.
+            page.locator('#nav [data-go="Ventas"]').click()
+            page.get_by_role('button',name='Nuevo documento',exact=True).click()
+            expect(page.locator('#modal')).to_have_class(re.compile('record-workspace'))
+            expect(page.locator('#salescount')).to_contain_text('1 línea')
+            page.locator('#lines [aria-label="Cantidad"]').first.fill('2')
+            expected=page.evaluate("new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(21.4)")
+            expect(page.locator('#total')).to_have_text(expected)
+            page.locator('#addline').click()
+            expect(page.locator('#salescount')).to_contain_text('2 líneas')
+            page.locator('#lines [aria-label="Cantidad"]').last.fill('')
+            expect(page.locator('#salespreview')).to_have_attribute('data-state','incomplete')
+            page.locator('#lines button').last.click()
+            expect(page.locator('#total')).to_have_text(expected)
+            page.keyboard.press('Escape')
             # B2B synthetic lifecycle through the actual invoice lab UI.
             issue=post(f'/c/{co}/billing/issuance-lab',{'request_key':'browser-b2b-issue-0001','region':'IGIC','base_cents':10000})['id']
             ep=f'/c/{co}/billing/issuance-lab/{issue}/b2b'
@@ -989,6 +1004,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('#nav [data-go="Tesorería"]').click()
             expect(page.locator('#content h1')).to_have_text('Tesorería')
             page.get_by_role('button',name='Nueva cuenta de tesorería',exact=True).click()
+            expect(page.locator('#modal')).to_have_class(re.compile('record-workspace'))
             page.locator('#f_kind').select_option('caja')
             page.locator('#f_account_id').select_option(str(cash))
             page.locator('#f_code').fill('CAJA-01')
@@ -997,6 +1013,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_role('dialog')).to_be_hidden()
             expect(page.locator('#content')).to_contain_text('CAJA-01')
             page.get_by_role('button',name='Nuevo medio de pago',exact=True).click()
+            expect(page.locator('#modal')).to_have_class(re.compile('record-workspace'))
             page.locator('#f_kind').select_option('efectivo')
             page.locator('#f_code').fill('EF')
             page.locator('#f_name').fill('Efectivo')
@@ -1050,6 +1067,7 @@ with tempfile.TemporaryDirectory() as tmp:
             # Record an actual (synthetic) partial cash receipt and download its PDF.
             page.get_by_role('button',name='Cartera de clientes y proveedores',exact=True).click()
             page.get_by_role('button',name='Registrar cobro',exact=True).click()
+            expect(page.locator('#modal')).to_have_class(re.compile('record-workspace'))
             page.locator('#f_date').fill('2026-08-03')
             page.locator('#f_reference').fill('REC-UI-001')
             page.locator('#f_evidence').fill('Recibo de prueba')
@@ -1084,6 +1102,7 @@ with tempfile.TemporaryDirectory() as tmp:
             post(portfolio_path+'/admit',{'request_key':'browser-purchase-admit','confirm_unpaid':True,'document_hash':dx['data_hash'],'journal_hash':dx['posted_hash'],'evidence':'Revisión de compra','due_date':'2026-09-03'})
             page.get_by_role('button',name='Cartera de clientes y proveedores',exact=True).click()
             page.get_by_role('button',name='Registrar pago',exact=True).click()
+            expect(page.locator('#modal')).to_have_class(re.compile('record-workspace'))
             page.locator('#f_date').fill('2026-08-03')
             page.locator('#f_reference').fill('PAG-UI-001')
             page.locator('#f_evidence').fill('Justificante de pago de prueba')

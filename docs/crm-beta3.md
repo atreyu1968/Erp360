@@ -29,3 +29,7 @@ Cuentas y series agrupadas por secciones; diario con cabecera estructurada, part
 ## Compras, artículos y almacén
 
 Se estructura la ficha de artículo, alta de almacén, pedido de compra y recepción en el espacio de trabajo de registros. Las líneas de pedido presentan etiquetas visibles, numeración y contador; mantienen la lógica existente de selección de tarifa y precio manual. La apertura de inventario permite buscar por referencia o descripción sin perder las selecciones ocultas y limita la selección a 100 referencias. No cambia la API ni el esquema SQLite. Se añade cobertura de navegador para alta de almacén, filtrado y selección de inventario, y edición dinámica de líneas de compra (sin generar el pedido ni cerrar el inventario). Pendiente regresión.
+
+## Ventas y tesorería
+
+Alta de documentos comerciales con identificación agrupada, líneas numeradas y resumen de base, impuesto y total orientativos; se conserva el cálculo autorizado del servidor y no se modifica el contrato de la API. Se captura la empresa antes de obtener las opciones. Cuentas de tesorería, medios de pago y editores de cobros y pagos pasan a fichas estructuradas, preservando validación, previsualización y confirmación de servidor. Prueba de navegador de cantidades, líneas y total estimado en ventas y de los espacios de trabajo durante las operaciones financieras existentes. Pendiente regresión, sin migración.
