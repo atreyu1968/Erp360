@@ -174,7 +174,7 @@ def xlsx(meta,sheets):
         for i,h in enumerate(s['headers'],1):ws.column_dimensions[get_column_letter(i)].width=min(45,max(14,len(h)+3,24 if h in ('Concepto','Denominación','Tercero') else 0))
     b=io.BytesIO();wb.save(b);return b.getvalue()
 
-def pdf(meta,sheets):
+def pdf(meta,sheets,footer='Documento interno · EUR · No constituye legalización ni declaración fiscal'):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4,landscape
     from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
@@ -200,7 +200,7 @@ def pdf(meta,sheets):
         c.setFillColor(colors.HexColor('#183c60'));c.rect(0,page[1]-36,page[0],36,fill=1,stroke=0)
         c.setFillColor(colors.white);c.setFont('Helvetica-Bold',11);c.drawString(25,page[1]-22,'ERP360 BUSINESS SUITE')
         c.setFont('Helvetica',8);c.drawRightString(page[0]-25,page[1]-22,'INFORME INTERNO · NO OFICIAL')
-        c.setFillColor(colors.HexColor('#475569'));c.drawString(25,18,'Documento interno · EUR · No constituye legalización ni declaración fiscal')
+        c.setFillColor(colors.HexColor('#475569'));c.drawString(25,18,footer)
         c.drawRightString(page[0]-25,18,'Página '+str(d.page))
     doc.build(story,onFirstPage=frame,onLaterPages=frame);return b.getvalue()
 

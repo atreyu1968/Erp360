@@ -311,6 +311,16 @@ def inspect(path):
           WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) LIMIT 1""")]
         results['hr_mfa_state']=[dict(x) for x in c.execute("""SELECT company_id,worker_id FROM hr_portal_mfa
           WHERE (enabled=1 AND (last_step<0 OR pending_until<>0)) OR (enabled=0 AND (last_step<>-1 OR pending_until<=0))""")]
+        import hashlib
+        results['hr_period_digest']=[]
+        for x in c.execute("SELECT company_id,month,revision,snapshot,digest FROM hr_period_events WHERE state='closed'"):
+            if not x['snapshot'] or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:
+                results['hr_period_digest'].append({'company_id':x['company_id'],'month':x['month'],'revision':x['revision']})
+        results['hr_period_sequence']=[dict(x) for x in c.execute("""SELECT company_id,month,revision FROM
+          (SELECT company_id,month,revision,state,ROW_NUMBER() OVER(PARTITION BY company_id,month ORDER BY revision) expected,
+          LAG(state) OVER(PARTITION BY company_id,month ORDER BY revision) previous FROM hr_period_events)
+          WHERE revision<>expected OR state=COALESCE(previous,'reopened')""")]
+        results['hr_period_zone']=[dict(x) for x in c.execute("""SELECT company_id FROM hr_period_events GROUP BY company_id HAVING COUNT(DISTINCT zone)>1""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':

@@ -58,6 +58,8 @@ def apply(co:int,i:int,r:Request,d:dict):
         before=c.execute('SELECT effective_at FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND ordinal<? ORDER BY ordinal DESC LIMIT 1',args).fetchone()
         after=c.execute('SELECT effective_at FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND ordinal>? ORDER BY ordinal LIMIT 1',args).fetchone()
         if (before and t<before['effective_at']) or (after and t>after['effective_at']):raise HTTPException(409,'La propuesta altera el orden temporal de los fichajes')
+        from hr_periods import guard
+        guard(c,co,e['occurred'],t)
         j=c.execute('INSERT INTO hr_applied_corrections(company_id,worker_id,event_id,request_id,effective_at,applied_by) VALUES(?,?,?,?,?,?)',
           (co,x['worker_id'],e['id'],i,t,u['id'])).lastrowid
         audit(c,u,co,'hr.correction.apply',j)
