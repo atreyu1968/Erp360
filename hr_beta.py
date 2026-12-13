@@ -54,7 +54,7 @@ def readiness(co:int,r:Request):
         issues['inactive_open_sessions']=c.execute("""SELECT COUNT(*) FROM hr_workers w JOIN hr_attendance_events e ON e.company_id=w.company_id AND e.worker_id=w.id
           WHERE w.company_id=? AND w.active=0 AND e.kind<>'out' AND e.ordinal=(SELECT MAX(q.ordinal) FROM hr_attendance_events q WHERE q.company_id=w.company_id AND q.worker_id=w.id)""",(co,)).fetchone()[0]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'production_ready':False,'counts':counts,'issues':issues,
-          'blockers':['Rectificación de fichajes omitidos, reversión y cierre de jornada pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
+          'blockers':['Rectificación de fichajes omitidos, reversión, validación de cierres mensuales y conservación reglamentaria pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
            'Validación en dispositivos reales de PWA y QR, política de fichaje, recuperación de cuentas sin códigos, MFA administrativo, política de obligatoriedad MFA y limitación de accesos distribuida pendientes.',
            'Validación de custodia cifrada, análisis antimalware, rotación de claves, conservación y gestión de derechos pendientes.',
            'Auditoría de seguridad independiente, carga y revisión jurídica pendientes.'],
