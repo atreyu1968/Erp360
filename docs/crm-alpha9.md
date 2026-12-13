@@ -25,3 +25,7 @@ La regresión de navegador prepara un presupuesto aprobado por un segundo respon
 ## Corrección de cierre: objetivos mixtos
 
 El agregado de cumplimiento de operaciones incluye solamente los cierres de grupos con objetivo positivo de operaciones; el de importe, únicamente los grupos con objetivo monetario positivo. El detalle conserva los cierres íntegros por grupo, incluso si un indicador no tiene objetivo definido. Caso de prueba de tres equipos con objetivo solo de operaciones, solo monetario y ambos; se comprueban los ámbitos individual y colectivo. No se confunde el cumplimiento de objetivos con el total de oportunidades ganadas. Pendiente regresión.
+
+## Validación del candidato funcional y versión
+
+El commit `316cda3edf171cacee338ff77f363659cb5ce7ef` superó los cinco trabajos de CI de [49145728548](https://github.com/atreyu1968/Erp360/actions/runs/49145728548), con 538 pruebas unitarias/de integración correctas, navegador con presupuesto aprobado y comprobaciones de instalación y dependencias. Se identifica esta entrega como `0.11.0-alpha.9` sin cambiar el esquema 112. La etiqueta de versión requiere regresión propia antes de integrar. No constituye certificación de seguridad, rendimiento, cumplimiento legal o preparación comercial. La fase beta comienza con auditoría integral y escalabilidad.
