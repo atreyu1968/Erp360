@@ -184,9 +184,12 @@ def assign(co:int,i:int,r:Request,d:dict):
             if not t['active'] or t['leader_id'] not in t['eligible_members'] or d['owner_id'] not in t['eligible_members']:
                 raise HTTPException(409,'Equipo o responsable no disponible')
             if t['center_id'] is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,t['center_id']))
+        from crm_activity_planning import timed_owners,check_reassignment
+        prior_owners=timed_owners(c,co,i)
         rev=old['revision']+1
         c.execute('INSERT INTO crm_assignment_events(company_id,opportunity_id,revision,team_id,owner_id,reason,actor) VALUES(?,?,?,?,?,?,?)',
             (co,i,rev,d['team_id'],d['owner_id'],d['reason'].strip(),u['id']))
+        check_reassignment(c,co,i,prior_owners)
         audit(c,u,co,'crm.opportunity.assignment',f'{i}/{rev}')
         return {'id':i,'revision':rev}
 
@@ -209,7 +212,8 @@ def workload(co:int,r:Request,team_id:int|None=None,owner_id:int|None=None,
         names={v['id']:v['email'] for v in users}
         if owner_id is not None and owner_id not in names and not any(owner_id in t['members'] for t in ts.values()):
             raise HTTPException(404,'Comercial no encontrado')
-        today=date.today().isoformat()
+        from crm_activity_planning import clock,overdue as is_overdue
+        today,now=clock()
         items=rows(c,"""SELECT o.id,o.contact_id,o.prospect_id,e.title,e.stage,e.amount_cents,e.probability_bp,e.expected_close,a.team_id,a.owner_id
           FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
           AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=o.company_id AND x.opportunity_id=o.id)
@@ -229,12 +233,12 @@ def workload(co:int,r:Request,team_id:int|None=None,owner_id:int|None=None,
                      weighted_cents=(x['amount_cents']*x['probability_bp']+5000)//10000)
             out.append(x)
         ids={x['id'] for x in out}
-        activity_rows=rows(c,"""SELECT a.id,a.opportunity_id,e.title,e.kind,e.due_date
+        activity_rows=rows(c,"""SELECT a.id,a.opportunity_id,e.title,e.kind,e.due_date,e.end_utc
             FROM crm_activities a JOIN crm_activity_events e ON e.company_id=a.company_id AND e.activity_id=a.id
             AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=a.company_id AND x.activity_id=a.id)
             WHERE a.company_id=? AND e.state='pendiente' ORDER BY e.due_date,a.id""",(co,))
         pending=[a for a in activity_rows if a['opportunity_id'] in ids]
-        for a in pending:a['overdue']=a['due_date']<today
+        for a in pending:a['overdue']=is_overdue(a,today,now)
         clients=len({('c',x['contact_id']) if x['contact_id'] is not None else ('p',x['prospect_id']) for x in out})
         return {'count':len(out),'offset':offset,'items':out[offset:offset+100],
                 'pending_count':len(pending),'overdue_count':sum(a['overdue'] for a in pending),
