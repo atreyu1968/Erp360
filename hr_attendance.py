@@ -67,6 +67,8 @@ def record_event(c,u,co,i,w,d,source):
     z=w['center_id'] if k=='in' else last['center_id']
     t=now().isoformat(timespec='microseconds')
     if last and (t<last['occurred'] or t<c.execute('SELECT effective_at FROM hr_effective_attendance WHERE id=?',(last['id'],)).fetchone()[0]):raise HTTPException(409,'Reloj del servidor retrocedido')
+    from hr_periods import guard
+    guard(c,co,t,t)
     j=c.execute('INSERT INTO hr_attendance_events(company_id,worker_id,center_id,ordinal,kind,occurred,actor,request_key,source) VALUES(?,?,?,?,?,?,?,?,?)',
       (co,i,z,ordinal+1,k,t,u['id'],key,source)).lastrowid
     audit(c,u,co,'hr.attendance.'+k,j)
