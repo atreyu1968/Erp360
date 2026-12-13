@@ -20,7 +20,7 @@ class Quotes(base.V03):
   self.assertEqual(p['totals'],dict(base=3085,tax_amount=216,total=3301))
   self.assertEqual(q(a,'GET',root)['count'],0)
   x={**d,'fingerprint':p['fingerprint'],'request_key':'quotation_key_00001','reason':'Generación'}
-  q(a,'PUT',pa+'/products/'+str(pr),dict(name='Artículo presupuesto',price='15',tax='7'))
+  q(a,'PUT',pa+'/products/'+str(pr),dict(sku='Q-1',name='Artículo presupuesto',price='15',tax='7'))
   q(a,'POST',url,x,status=409)
   self.assertEqual(q(a,'GET',root)['count'],0)
   self.assertEqual(q(a,'GET',pa+'/documents'),[])
