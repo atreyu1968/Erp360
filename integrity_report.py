@@ -345,6 +345,12 @@ def inspect(path):
                 results['payroll_concept_inputs'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_input_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_input_events
           GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        results['payroll_agreement_assignment_scope']=[dict(x) for x in c.execute("""SELECT x.company_id,x.contract_id,x.effective
+          FROM payroll_agreement_assignments x LEFT JOIN hr_contracts h ON h.company_id=x.company_id AND h.id=x.contract_id
+          LEFT JOIN payroll_agreements a ON a.company_id=x.company_id AND a.id=x.agreement_id
+          WHERE h.id IS NULL OR h.state<>'recorded' OR a.id IS NULL OR NOT EXISTS(
+          SELECT 1 FROM payroll_salary_tables t WHERE t.company_id=x.company_id AND t.agreement_id=x.agreement_id
+          AND t.group_code=x.group_code AND t.effective<=x.effective)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
