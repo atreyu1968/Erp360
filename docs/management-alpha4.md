@@ -1,0 +1,9 @@
+# ERP360 0.10.0-alpha.4 — Ejecución presupuestaria
+
+Sin cambios de esquema (92). Desde Contabilidad > Presupuestos económicos > Ver escenario > Ejecución presupuestaria. Seleccionar revisión explícita o usar última aprobada mediante API, período inicial y final completos, centro físico o sin centro, corte contable y umbral desfavorable (10% inicial). Los acumulados comienzan en el primer período seleccionado. Comparación de ingresos, gastos y margen grupos 6/7; no equivale a EBITDA ni tesorería. Excluye borradores y asientos especiales de apertura, regularización y cierre; conserva reversiones ordinarias.
+
+Desviación = real - previsto; favorable = desviación de ingresos o signo inverso de gastos. Ejecución = real / previsto; porcentajes no definidos si presupuesto <=0. Alertas de partidas sin presupuesto, presupuesto explícito cero y desviación desfavorable que iguala o supera umbral; el filtro solo alertas no cambia totales ni exportaciones. Comparación y umbral en enteros; porcentajes redondeados a centésimas. Agrupación exacta por cuenta y centro físico, no dimensión analítica.
+
+Exportación Excel (7 hojas) y PDF con revisión, corte, alcance, huellas y auditoría de descarga. PDF limitado a 2500 filas sumadas; API paginada 100 partidas. El motor calcula primero el ejercicio completo: límites 5000 partidas de plan y 10000 agrupaciones reales del ejercicio, incluso con filtro temporal. No se crean asientos ni se altera presupuesto. No hay comparativo interanual, prorrateo diario ni alertas persistentes/notificaciones. Denominaciones de catálogos actuales; las huellas no equivalen a firma.
+
+Pruebas API, porcentajes, filtros, cortes, exportación y Chromium incorporadas, ejecución pendiente. Próxima fase: rentabilidad por productos, con valoración conocida y separación de devoluciones e impuestos; no sustituir costes desconocidos por cero.
