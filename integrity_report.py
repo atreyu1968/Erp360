@@ -218,6 +218,8 @@ def inspect(path):
           OR NOT EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.company_id=h.company_id AND e.contract_id=h.id
             AND e.revision=0 AND e.state='draft')
           OR EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.contract_id=h.id AND (e.revision<0 OR e.revision>h.revision))""")]
+        results['hr_private_key_binding']=[dict(x) for x in c.execute("""SELECT COUNT(*) AS orphaned_records FROM hr_private_records
+          WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) HAVING COUNT(*)>0""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
