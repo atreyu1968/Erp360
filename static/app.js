@@ -1689,12 +1689,13 @@ async function payrollList(base,allow,month='',offset=0){
  const token=++modalGeneration,path=base+'/payroll';
  try{const d=await api(path+'?'+new URLSearchParams({month,limit:'50',offset:String(offset)}));if(base!==p()||token!==modalGeneration)return;
  modal('Borradores de nómina','<p class="notice">Solo preparación de datos. No hay cálculo salarial.</p>'+field('month','Mes','month')+
- '<button type="button" class="mini" id="payrollfilter">Consultar</button>'+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
+ '<button type="button" class="mini" id="payrollfilter">Consultar</button>'+(access('tesoreria')?'<button type="button" class="mini" id="payrollremit">Remesas salariales</button>':'')+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
  table(['Trabajador','Contrato','Cierre','Estado','Origen','Acción'],d.items.map(x=>[esc(x.worker_code),esc(x.contract_code),x.period_revision,x.state==='draft'?'Borrador':'Cancelado',x.stale?'Desactualizado':'Vigente','<button type="button" class="mini" data-payroll="'+x.id+'">Ver</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="payrollprev">Anterior</button><button type="button" class="mini" id="payrollnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
  $('save').classList.add('hidden');prefill({month});
  $('payrollfilter').onclick=()=>{if($('form').reportValidity())payrollList(base,allow,$('f_month').value)};
  if($('payrollnew'))$('payrollnew').onclick=()=>payrollNew(base,month);
+ if($('payrollremit'))$('payrollremit').onclick=()=>payrollRemittances(base,allow,month);
  $('payrollprev').disabled=offset===0;$('payrollnext').disabled=offset+50>=d.total;
  $('payrollprev').onclick=()=>payrollList(base,allow,month,Math.max(0,offset-50));$('payrollnext').onclick=()=>payrollList(base,allow,month,offset+50);
  $('fields').querySelectorAll('[data-payroll]').forEach(b=>b.onclick=()=>payrollDetail(base,allow,Number(b.dataset.payroll)));
@@ -2018,5 +2019,48 @@ async function payrollApproval(base,allow,i){
  modal(payrollApprovalActions[action],'<p class="notice">'+(action==='close'?'Cierre irreversible en esta versión. ': '')+'Confirma únicamente una decisión de ensayo.</p><label>Motivo<input id="papreason" maxlength="500" required></label><label><input id="papconfirm" type="checkbox" required> Confirmo la decisión y las revisiones indicadas.</label>',
  ()=>{if(!$('papconfirm').checked||!$('papreason').value.trim())throw Error('Indica el motivo y confirma');return api(path,'POST',{revision:d.revision,action,reason:$('papreason').value.trim(),calculation_revision:source.calculation_revision,proposal_revision:source.proposal_revision})});
  });
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function payrollRemittances(base,allow,month,offset=0){
+ const g=++modalGeneration,path=base+'/payroll-remittances';
+ try{const d=await api(path+'?month='+encodeURIComponent(month)+'&offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Remesas salariales de ensayo · '+month,'<p class="notice">Sin ejecución bancaria ni contabilización. Solo datos ficticios.</p>'+
+ table(['Código','Estado','Total','Acción'],d.items.map(v=>[esc(v.code),esc(({prepared:'Preparada',authorized:'Autorizada de ensayo',cancelled:'Cancelada'})[v.state]),payrollEuro(v.total_cents),'<button type="button" class="mini" data-remit="'+v.id+'">Ver</button>']))+
+ (access('tesoreria',true)?'<button type="button" class="primary" id="premnew">Preparar remesa</button>':'')+
+ '<button type="button" class="mini" id="premprev">Anterior</button><button type="button" class="mini" id="premnext">Siguiente</button><button type="button" class="mini" id="premback">Volver a nóminas</button>',null);
+ $('save').classList.add('hidden');$('premback').onclick=()=>payrollList(base,allow,month);
+ $('premprev').disabled=offset===0;$('premnext').disabled=d.items.length<100;
+ $('premprev').onclick=()=>payrollRemittances(base,allow,month,Math.max(0,offset-100));$('premnext').onclick=()=>payrollRemittances(base,allow,month,offset+100);
+ if($('premnew'))$('premnew').onclick=()=>payrollRemittanceNew(base,allow,month);
+ $('fields').querySelectorAll('[data-remit]').forEach(b=>b.onclick=()=>payrollRemittanceDetail(base,allow,month,Number(b.dataset.remit)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollRemittanceNew(base,allow,month,offset=0){
+ const g=++modalGeneration,path=base+'/payroll-remittances';
+ try{const d=await api(path+'/options?month='+encodeURIComponent(month)+'&offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Preparar remesa salarial de ensayo',field('code','Código')+field('execution_date','Fecha prevista','date')+
+ select('bank','Banco general',d.banks.map(b=>[b.id,b.code+' · '+b.name]))+
+ '<h3>Nóminas cerradas disponibles</h3>'+table(['Seleccionar','Trabajador','Líquido'],d.items.map(v=>['<input type="checkbox" data-salary="'+v.draft_id+'">',esc(v.worker_code),payrollEuro(v.amount_cents)]))+
+ '<button type="button" class="mini" id="premoptprev">Anterior</button><button type="button" class="mini" id="premoptnext">Siguiente</button><p class="sub">Cada remesa puede incluir hasta 100 nóminas de la página actual.</p>'+
+ '<label><input id="premconfirm" type="checkbox" required> Confirmo que es una simulación sin efectos bancarios.</label>',
+ f=>{const b=d.banks.find(v=>v.id===Number(f.bank));const ids=[...$('fields').querySelectorAll('[data-salary]:checked')].map(v=>Number(v.dataset.salary));if(!b||!ids.length||!$('premconfirm').checked)throw Error('Selecciona banco, nóminas y confirma');return api(path,'POST',{code:f.code.trim().toUpperCase(),month,treasury_id:b.id,bank_revision:b.revision,execution_date:f.execution_date,items:d.items.filter(v=>ids.includes(v.draft_id)).map(v=>({draft_id:v.draft_id,approval_revision:v.approval_revision})),confirm_lab:true})});
+ $('save').disabled=!d.items.length||!d.banks.length;$('premoptprev').disabled=offset===0;$('premoptnext').disabled=!d.more;
+ $('premoptprev').onclick=()=>payrollRemittanceNew(base,allow,month,Math.max(0,offset-100));$('premoptnext').onclick=()=>payrollRemittanceNew(base,allow,month,offset+100);
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollRemittanceDetail(base,allow,month,i){
+ const g=++modalGeneration,path=base+'/payroll-remittances/'+i;
+ try{const d=await api(path);if(base!==p()||g!==modalGeneration)return;const x=d.snapshot;
+ const mayReview=access('tesoreria',true)&&access('nominas_aprobacion',true)&&!d.own_batch;
+ modal('Remesa '+x.code,'<p class="notice">Ensayo: no es una orden SEPA ni bancaria.</p>'+
+ table(['Banco','Fecha prevista','Total','Estado'],[[esc(x.bank.name),esc(x.execution_date),payrollEuro(x.total_cents),esc(d.state)]])+
+ table(['Trabajador','Cierre','Líquido'],x.items.map(v=>[esc(v.worker_code),v.approval_revision,payrollEuro(v.amount_cents)]))+
+ (d.state==='prepared'&&mayReview?'<button type="button" class="mini" data-premdecision="authorize">Autorizar ensayo</button>':'')+
+ ((d.state==='prepared'&&access('tesoreria',true))||(d.state==='authorized'&&mayReview)?'<button type="button" class="mini" data-premdecision="cancel">Cancelar remesa</button>':'')+
+ (d.state==='authorized'?'<a class="mini" href="/api'+path+'/export" download>Exportar JSON de ensayo</a>':'')+
+ table(['Revisión','Estado','Responsable','Motivo'],d.history.map(v=>[v.revision,esc(v.state),v.actor,esc(v.reason)]))+'<button type="button" class="mini" id="premdetailback">Volver</button>',null);
+ $('save').classList.add('hidden');$('premdetailback').onclick=()=>payrollRemittances(base,allow,month);
+ $('fields').querySelectorAll('[data-premdecision]').forEach(b=>b.onclick=()=>modal('Decisión de remesa de ensayo',field('reason','Motivo'),f=>api(path+'/decision','POST',{revision:d.revision,action:b.dataset.premdecision,reason:f.reason})));
  }catch(e){if(base===p())toast(e.message)}
 }

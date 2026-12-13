@@ -488,6 +488,20 @@ def inspect(path):
             except Exception:
                 results['payroll_approval_integrity'].append({'draft_id':e['draft_id'],'revision':e['revision']})
         results['payroll_approval_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_approval_events GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from payroll_remittances import verify_batch
+        results['payroll_remittance_integrity']=[]
+        for b in c.execute('SELECT * FROM payroll_remittances'):
+            try:
+                d=verify_batch(c,b)
+                for v in d['items']:
+                    e=c.execute('SELECT * FROM payroll_approval_events WHERE company_id=? AND draft_id=? AND revision=?',(b['company_id'],v['draft_id'],v['approval_revision'])).fetchone()
+                    if not e or e['state']!='closed' or e['digest']!=v['approval_digest'] or approval_verified(e)['totals']['net_cents']!=v['amount_cents']:raise ValueError()
+                events=list(c.execute('SELECT * FROM payroll_remittance_events WHERE company_id=? AND batch_id=? ORDER BY revision',(b['company_id'],b['id'])))
+                if [e['revision'] for e in events]!=list(range(1,len(events)+1)) or [e['state'] for e in events] not in ([],['authorized'],['cancelled'],['authorized','cancelled']):raise ValueError()
+                if any(e['state']=='authorized' and e['actor']==b['actor'] for e in events):raise ValueError()
+            except Exception:
+                results['payroll_remittance_integrity'].append({'batch_id':b['id']})
+        results['payroll_remittance_duplicates']=[dict(x) for x in c.execute("""SELECT company_id,draft_id FROM payroll_remittance_items i WHERE NOT EXISTS(SELECT 1 FROM payroll_remittance_events e WHERE e.batch_id=i.batch_id AND e.state='cancelled') GROUP BY company_id,draft_id HAVING COUNT(*)>1""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
