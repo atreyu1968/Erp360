@@ -10,7 +10,10 @@ with tempfile.TemporaryDirectory() as tmp:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     url=f'http://127.0.0.1:{port}'
-    env={**os.environ,'ERP_DB':str(Path(tmp)/'smoke.sqlite3'),'ERP_SECURE_COOKIE':'0'}
+    key=Path(tmp)/'hr-test.key'
+    fd=os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,'wb') as stream:stream.write(os.urandom(32))
+    env={**os.environ,'ERP_DB':str(Path(tmp)/'smoke.sqlite3'),'ERP_SECURE_COOKIE':'0','ERP_HR_PRIVATE_LAB':'1','ERP_HR_KEY_FILE':str(key)}
     server=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env=env)
     try:
         for _ in range(100):
@@ -650,6 +653,24 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#save')).to_be_hidden()
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            page.get_by_role('button',name='Ver trabajador',exact=True).click()
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.get_by_role('button',name='Expediente confidencial',exact=True).click()
+            expect(page.locator('#f_document_type')).to_be_visible()
+            page.locator('#f_document_type').select_option('OTRO')
+            page.locator('#f_document_number').fill('FICTICIO-UI')
+            page.locator('#f_social_security').fill('SS-FICTICIO')
+            page.locator('#f_address').fill('Domicilio de prueba')
+            page.locator('#f_iban').fill('CUENTA-FICTICIA')
+            page.locator('#save').click()
+            expect(page.get_by_role('dialog')).to_be_hidden()
+            expect(page.locator('#f_document_number')).to_have_count(0)
+            page.get_by_role('button',name='Ver trabajador',exact=True).click()
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.get_by_role('button',name='Expediente confidencial',exact=True).click()
+            expect(page.locator('#f_document_number')).to_have_value('FICTICIO-UI')
+            page.keyboard.press('Escape')
+            expect(page.locator('#f_document_number')).to_have_count(0)
             page.locator('#company').select_option(label='Empresa B')
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
