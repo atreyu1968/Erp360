@@ -179,7 +179,11 @@ def inspect(path):
             results['treasury_reconciliation_integrity'].extend({'table':tab,'id':x['id']} for x in c.execute(f"""SELECT a.{col} id FROM {tab} a
               WHERE NOT EXISTS(SELECT 1 FROM treasury_reconciliation_cancellations z WHERE z.reconciliation_id=a.reconciliation_id)
               GROUP BY a.{col} HAVING COUNT(*)>1"""))
-        from treasury_sepa import saved as saved_batch
+        from treasury_sepa import saved as saved_batch,profile_history
+        results['treasury_sepa_profiles']=[]
+        for r in c.execute('SELECT DISTINCT company_id,contact_id FROM treasury_sepa_profiles'):
+            try:profile_history(c,r['company_id'],r['contact_id'])
+            except (HTTPException,ValueError,TypeError,KeyError):results['treasury_sepa_profiles'].append({'contact_id':r['contact_id'],'company_id':r['company_id']})
         results['treasury_sepa_integrity']=[]
         for r in c.execute('SELECT id,company_id FROM treasury_sepa_batches'):
             try:saved_batch(c,r['company_id'],r['id'])
