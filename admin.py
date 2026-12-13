@@ -4,6 +4,8 @@ import json
 import http.client
 import re
 import socket
+import shutil
+import datetime
 import ssl
 import urllib.request
 import os
@@ -15,7 +17,7 @@ import webbrowser
 from pathlib import Path
 import deploy
 
-ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unattended'}
+ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unattended','runtime-audit'}
 
 def command(root,action,*args):
     root=Path(root).resolve()
@@ -110,6 +112,47 @@ def status(root):
             'database_exists':deploy.database(root).is_file(),
             'policy':deploy.policy(root)}
 
+def diagnostic_snapshot(root):
+    """Allowlisted local support summary; no business records or secret values."""
+    root=Path(root).resolve()
+    release,meta=deploy.active(root)
+    s=status(root)
+    cfg=network(root)
+    tls=tls_config(root)
+    policy=s['policy']
+    disk=shutil.disk_usage(root)
+    def count(folder,pattern):
+        return sum(1 for p in folder.glob(pattern) if p.is_file() and not p.is_symlink())
+    return {
+        'format_version':1,'product':'ERP360 Local',
+        'observed_at_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        'version':meta['version'],'schema':meta['schema'],
+        'portable':(root/'portable.json').is_file(),
+        'maintenance_lock_occupied':s['occupied'],
+        'database_exists':s['database_exists'],
+        'network_mode':'lan' if cfg['host']=='0.0.0.0' else 'local',
+        'port':cfg['port'],'tls_configured':tls is not None,
+        'tls_files_present':None if tls is None else all(Path(tls[k]).is_file() for k in ('certificate','key')) and (not tls['ca'] or Path(tls['ca']).is_file()),
+        'configured_endpoint_responds':probe(cfg['port'],tls),
+        'backup_interval_hours':policy['interval_hours'],'backup_keep':policy['keep'],
+        'manual_or_preupdate_backups':count(root/'backups','*.sqlite3'),
+        'automatic_backups':count(root/'backups'/'automatic','auto-*.sqlite3'),
+        'free_disk_bytes':disk.free,
+        'runtime_audit_available':(release/'runtime_inventory.py').is_file(),
+        'installation_inventory_present':(release/'INSTALLED-COMPONENTS.json').is_file(),
+        'license_file_present':(root/'license.json').is_file(),
+        'license_trust_present':(root/'license-trust.pem').is_file(),
+        'notes':['El bloqueo no demuestra que el servidor esté activo.',
+                 'La respuesta del endpoint no acredita identidad de instancia.',
+                 'La presencia de copias, certificados y licencia no demuestra validez.',
+                 'No incluye rutas, nombres de empresa, usuarios, claves ni registros de negocio.']}
+
+def export_diagnostic(path, report):
+    # Exclusive create: do not overwrite existing user files.
+    with Path(path).open('x',encoding='utf-8') as f:
+        json.dump(report,f,ensure_ascii=False,indent=2)
+        f.write('\n')
+
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox,simpledialog
@@ -152,7 +195,7 @@ def main():
         nonlocal busy
         if busy:return
         try:cmd=command(root,action,*extra)
-        except (OSError,ValueError) as e:
+        except (OSError,ValueError,RuntimeError) as e:
             messagebox.showerror('ERP360',str(e));return
         busy=True
         for button in buttons:button.configure(state='disabled')
@@ -241,6 +284,62 @@ def main():
                 run('license-import','--source',source,'--confirm')
         for label,fn in [('Consultar licencia',lambda:run('license-status')),('Diagnóstico comercial',lambda:run('license-diagnostic')),('Fijar clave pública de ensayo',trust),('Importar licencia firmada',activate),('Cerrar',dialog.destroy)]:
             ttk.Button(body,text=label,command=fn).pack(fill='x',pady=4)
+    def diagnostics():
+        dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
+        dialog.geometry('760x590');dialog.minsize(630,480)
+        dialog.transient(window);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=16);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Centro de Diagnóstico',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(body,text='Resumen local de instalación. Para las comprobaciones profundas, detén el servidor; el resultado aparece en el registro principal.',wraplength=590).pack(anchor='w',pady=8)
+        text=tk.Text(body,wrap='word',height=16,state='disabled')
+        text.pack(fill='both',expand=True)
+        report=None
+        def reload():
+            nonlocal report
+            try:
+                report=diagnostic_snapshot(root)
+                s=report
+                yes=lambda v:'Sí' if v else 'No'
+                lines=[
+                    ('Versión / esquema',str(s['version'])+' / '+str(s['schema'])),
+                    ('Modo','Portable' if s['portable'] else 'Instalado'),
+                    ('Bloqueo ocupado',yes(s['maintenance_lock_occupied'])),
+                    ('Respuesta del endpoint configurado',yes(s['configured_endpoint_responds'])),
+                    ('Base existente',yes(s['database_exists'])),
+                    ('Red / puerto',s['network_mode']+' / '+str(s['port'])),
+                    ('HTTPS configurado',yes(s['tls_configured'])),
+                    ('Archivos TLS presentes','No aplicable' if s['tls_files_present'] is None else yes(s['tls_files_present'])),
+                    ('Copias locales / automáticas',str(s['manual_or_preupdate_backups'])+' / '+str(s['automatic_backups'])),
+                    ('Intervalo / conservación',str(s['backup_interval_hours'])+' h / '+str(s['backup_keep'])),
+                    ('Espacio libre',f"{s['free_disk_bytes']/1024**3:.2f} GiB"),
+                    ('Inventario instalado',yes(s['installation_inventory_present'])),
+                    ('Auditoría de entorno disponible',yes(s['runtime_audit_available'])),
+                    ('Archivo de licencia presente',yes(s['license_file_present']))]
+                output='\n'.join(k+': '+v for k,v in lines)+'\n\n'+'\n'.join(s['notes'])
+                save.configure(state='normal')
+                audit.configure(state='normal' if s['runtime_audit_available'] else 'disabled')
+            except (OSError,ValueError,RuntimeError):
+                report=None;output='No se pudo obtener el resumen. Revisa instalación y configuración.'
+                save.configure(state='disabled');audit.configure(state='disabled')
+            text.configure(state='normal');text.delete('1.0','end');text.insert('1.0',output);text.configure(state='disabled')
+        def save_report():
+            if report is None:return
+            if not messagebox.askyesno('Informe de soporte','El resumen contiene información técnica (versión, red, puerto y estado), pero no rutas ni datos de negocio. Revísalo antes de compartir. ¿Guardar?',parent=dialog,default='no'):return
+            path=filedialog.asksaveasfilename(parent=dialog,title='Guardar resumen nuevo',defaultextension='.json',filetypes=[('JSON','*.json')])
+            if not path:return
+            try:export_diagnostic(path,report);messagebox.showinfo('ERP360','Informe guardado.',parent=dialog)
+            except OSError:messagebox.showerror('ERP360','No se pudo guardar. Elige un nombre nuevo; no se sobrescriben archivos.',parent=dialog)
+        def run(action):
+            dialog.destroy();execute(action)
+        controls=ttk.Frame(body);controls.pack(fill='x',pady=6)
+        for i in range(2):controls.columnconfigure(i,weight=1)
+        ttk.Button(controls,text='Actualizar resumen',command=reload).grid(row=0,column=0,sticky='ew',padx=3,pady=3)
+        save=ttk.Button(controls,text='Exportar resumen JSON',command=save_report);save.grid(row=0,column=1,sticky='ew',padx=3,pady=3)
+        audit=ttk.Button(controls,text='Auditar dependencias',command=lambda:run('runtime-audit'));audit.grid(row=1,column=0,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Comprobar integridad SQLite',command=lambda:run('check')).grid(row=1,column=1,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Consultar licencia',command=lambda:run('license-status')).grid(row=2,column=0,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=2,column=1,sticky='ew',padx=3,pady=3)
+        reload()
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def task_change(action):
@@ -276,6 +375,8 @@ def main():
         menu.extend([('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))])
     menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing)])
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
+    b=ttk.Button(content,text='Centro de Diagnóstico y Asistencia…',command=diagnostics)
+    b.pack(fill='x',pady=(8,0));buttons.append(b)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
