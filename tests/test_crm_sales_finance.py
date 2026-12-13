@@ -10,9 +10,20 @@ class FinancialTrace(base.V03):
   i=q(a,'POST',pa+'/crm/opportunities',dict(title='Venta financiera',amount_cents=10000,probability_bp=5000,expected_close='2099-12-31',stage='deteccion',reason='Alta',prospect_id=None,contact_id=c))['id']
   root=pa+'/crm/opportunities/'+str(i)+'/sales'
   q(a,'POST',root,dict(quotation_id=j,revision=0,reason='Origen'))
-  src=j
+  mp=root+'/'+str(j)+'/margin'
+  self.assertEqual(q(a,'GET',mp)['state'],'sin_expedicion')
+  src=j;ids=[]
   for k in ('pedido','albaran','factura_borrador'):
-   src=q(a,'POST',pa+'/documents/'+str(src)+'/convert',{})['id']
+   src=q(a,'POST',pa+'/documents/'+str(src)+'/convert',{})['id'];ids.append(src)
+  w=q(a,'POST',pa+'/warehouses',dict(code='MARGIN',name='Almacén margen'))['id']
+  for cost in ('40','60'):
+   q(a,'POST',pa+'/stock-move',dict(kind='entrada',warehouse_id=w,product_id=p,quantity='1',unit_cost=cost,reason='Entrada valorada'))
+  q(a,'POST',pa+'/documents/'+str(ids[1])+'/dispatch',dict(warehouse_id=w,trace_mode='ordinary'))
+  m=q(a,'GET',mp)
+  self.assertEqual(m['state'],'sin_factura_contabilizada')
+  self.assertEqual(m['methods']['fifo']['dispatch_cost_cents'],4000)
+  self.assertEqual(m['methods']['pmp']['dispatch_cost_cents'],5000)
+  self.assertIsNone(m['methods']['fifo']['margin_cents'])
   sid=q(a,'POST',pa+'/billing/series',dict(code='CRM-F',label='Serie CRM',year=int(day[:4]),kind='ordinaria'))['id']
   prep=q(a,'POST',pa+'/billing/preparations',dict(source_id=src,series_id=sid))['id']
   def fin():return q(a,'GET',root)['items'][0]['finance']
@@ -26,6 +37,11 @@ class FinancialTrace(base.V03):
   self.assertIsNone(f['treasury'])
   q(a,'POST',pa+'/accounting/external-documents/'+str(eid)+'/post',dict(confirm=True,data_hash=h,request_key='crm-financial-post-001'))
   f=fin();self.assertEqual(f['state'],'contabilizada')
+  m=q(a,'GET',mp)
+  self.assertEqual(m['state'],'margen_disponible')
+  self.assertEqual(m['posted_base_cents'],10000)
+  self.assertEqual((m['methods']['fifo']['margin_cents'],m['methods']['pmp']['margin_cents']),(6000,5000))
+  self.assertEqual(m['methods']['fifo']['margin_bp'],6000)
   self.assertEqual(f['treasury']['state'],'sin_confirmar')
   self.assertIsNone(f['treasury']['pending_cents'])
   path=pa+'/treasury/portfolio/documents/'+str(eid)
@@ -50,4 +66,13 @@ class FinancialTrace(base.V03):
   q(a,'POST',ep+'/'+str(jid)+'/post',dict(request_key='crm-financial-manual-post',revision=0))
   t=fin()['treasury'];self.assertEqual(t['state'],'por_revisar')
   self.assertIsNone(t['pending_cents']);self.assertIsNone(t['paid_cents'])
+  movement=q(a,'GET',root)['items'][0]['logistics']['dispatch']['movements'][0]['id']
+  q(a,'POST',pa+'/returns',dict(movement_id=movement,quantity='0.5',reason='Devolución parcial',request_key='crm-margin-return-001'))
+  m=q(a,'GET',mp)
+  self.assertEqual(m['state'],'devolucion_pendiente_conciliar')
+  self.assertEqual(m['returned_quantity'],500)
+  self.assertEqual(m['methods']['fifo']['return_cost_cents'],2000)
+  self.assertEqual(m['methods']['pmp']['net_cost_cents'],2500)
+  self.assertIsNone(m['methods']['fifo']['margin_cents'])
+  q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)
