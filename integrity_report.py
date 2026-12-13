@@ -234,6 +234,19 @@ def inspect(path):
                 except (HTTPException,ValueError,TypeError):
                     results['hr_contract_lifecycle'].append({'contract_id':h['id'],'ordinal':change['ordinal']})
                     break
+        results['hr_leave_history']=[dict(x) for x in c.execute("""SELECT h.id FROM hr_leave_requests h WHERE
+          (SELECT COUNT(*) FROM hr_leave_events e WHERE e.company_id=h.company_id AND e.request_id=h.id)<>h.revision+1
+          OR NOT EXISTS(SELECT 1 FROM hr_leave_events e WHERE e.company_id=h.company_id AND e.request_id=h.id AND e.revision=h.revision AND e.state=h.state)
+          OR NOT EXISTS(SELECT 1 FROM hr_leave_events e WHERE e.company_id=h.company_id AND e.request_id=h.id AND e.revision=0 AND e.state='pending')
+          OR h.days<>CAST(julianday(h.end_date)-julianday(h.start_date)+1 AS INTEGER)
+          OR h.year<>CAST(substr(h.start_date,1,4) AS INTEGER) OR h.year<>CAST(substr(h.end_date,1,4) AS INTEGER)""")]
+        results['hr_leave_overlap']=[dict(x) for x in c.execute("""SELECT a.id,b.id conflicting_id FROM hr_leave_requests a JOIN hr_leave_requests b
+          ON a.company_id=b.company_id AND a.worker_id=b.worker_id AND a.id<b.id
+          WHERE a.state='approved' AND b.state='approved' AND a.start_date<=b.end_date AND b.start_date<=a.end_date""")]
+        results['hr_leave_balance']=[dict(x) for x in c.execute("""SELECT h.company_id,h.worker_id,h.year FROM hr_leave_requests h
+          LEFT JOIN hr_leave_allowances a ON a.company_id=h.company_id AND a.worker_id=h.worker_id AND a.year=h.year
+          WHERE h.state='approved' AND h.kind='vacation' GROUP BY h.company_id,h.worker_id,h.year
+          HAVING SUM(h.days)>COALESCE(MAX(a.days),0)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
