@@ -513,6 +513,33 @@ def inspect(path):
                     if not d['start']<=v['month']<=d['end']:raise ValueError()
             except Exception:
                 results['payroll_exchange_integrity'].append({'package_id':b['id']})
+        from management_budgets import verified as budget_verified
+        from management_budget_core import direction
+        results['management_budget_integrity']=[]
+        for b in c.execute('SELECT * FROM management_budgets'):
+            prev=None
+            try:
+                co,year,i=b['company_id'],b['year_id'],b['id']
+                events=c.execute('SELECT * FROM management_budget_revisions WHERE company_id=? AND budget_id=? ORDER BY revision',(co,i)).fetchall()
+                if not events:raise ValueError()
+                for rev,v in enumerate(events,1):
+                    x=budget_verified(v)
+                    if x['year_id']!=year or v['revision']!=rev or not 1<=len(x['items'])<=5000 or not 1<=len(v['reason'].strip())<=500:raise ValueError()
+                    if v['state']=='approved' and (not prev or prev['state']!='draft' or prev['actor']==v['actor'] or prev['snapshot']!=v['snapshot']):raise ValueError()
+                    seen=set()
+                    for item in x['items']:
+                        if set(item)!={'period_id','account_id','center_id','planned_cents'} or any(type(item[k]) is not int for k in ('period_id','account_id','planned_cents')) or not 0<=item['planned_cents']<=10**12:raise ValueError()
+                        p,a,z=item['period_id'],item['account_id'],item['center_id']
+                        if (p,a,z) in seen:raise ValueError()
+                        seen.add((p,a,z))
+                        if not c.execute('SELECT 1 FROM accounting_periods WHERE company_id=? AND year_id=? AND id=?',(co,year,p)).fetchone():raise ValueError()
+                        acc=c.execute('SELECT code FROM accounting_accounts WHERE company_id=? AND id=?',(co,a)).fetchone()
+                        if not acc:raise ValueError()
+                        direction(acc['code'])
+                        if z is not None and (type(z) is not int or not c.execute('SELECT 1 FROM centers WHERE company_id=? AND id=?',(co,z)).fetchone()):raise ValueError()
+                    prev=v
+            except Exception:
+                results['management_budget_integrity'].append({'budget_id':b['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
