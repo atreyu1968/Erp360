@@ -3538,7 +3538,7 @@ async function crmSalesList(base,opp,offset=0){
  '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button> <button type="button" class="mini" id="salesquotenew">Generar presupuesto</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
  d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
  table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
- crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+
+ crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+crmSalesFinance(v.finance,d.financial_permissions)+
  (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
  '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
  $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
@@ -3638,4 +3638,26 @@ function crmSalesLogistics(l,allowed){
    if(canWrite)html+='<button type="button" class="mini" data-crm-dispatch="'+l.delivery_id+'">Expedir albarán</button>';
  }else html+='<p>Todavía no existe albarán.</p>';
  return html;
+}
+
+function crmSalesFinance(f,permissions){
+ if(!permissions?.facturacion)return '<p class="muted">Información de facturación no disponible con tus permisos.</p>';
+ if(!f)return '';
+ const labels={sin_borrador:'Sin factura borrador',sin_preparar:'Borrador pendiente de preparación',preparada_no_fiscal:'Preparación no fiscal',externa_registrada:'Factura externa registrada',contabilizada:'Contabilizada',asiento_revertido:'Asiento revertido',asiento_por_revisar:'Asiento por revisar',origen_incoherente:'Origen incoherente'};
+ let html='<h4>Facturación, contabilidad y cobros</h4><p>Estado: '+esc(labels[f.state]||f.state)+'</p>';
+ if(f.preparation){
+  const p=f.preparation;
+  html+=table(['Preparación','Serie','Revisión','Advertencias'],[[p.id,esc(p.code)+' · '+p.year,p.revision,p.warning_count]]);
+  if(p.shared)html+='<p class="notice">Preparación agrupada ('+p.source_count+' documentos): importe no atribuido individualmente a esta oportunidad.</p>';
+  else if(p.totals)html+=table(['Base','Impuestos','Total a pagar'],[[eur(p.totals.base),eur(p.totals.tax),eur(p.totals.payable??p.totals.total)]]);
+ }
+ if(!permissions.contabilidad)return html+'<p class="muted">Sin acceso a los registros contables.</p>';
+ if(f.external){const e=f.external;html+=table(['Factura externa registrada','Fecha','Importe','Asiento'],[[esc(e.series+' '+e.number),esc(e.issued),e.shared?'Compartido':eur(e.total_cents),e.entry_id??'Pendiente']]);}
+ if(!permissions.tesoreria)return html+'<p class="muted">Sin acceso a tesorería.</p>';
+ if(f.treasury){
+  const t=f.treasury;const states={confirmado:'Saldo confirmado',sin_confirmar:'Sin confirmar',por_revisar:'Por revisar',revertido:'Revertido',fecha_posterior:'Fecha posterior'};
+  html+='<p>Situación de cartera: '+esc(states[t.state]||t.state)+'</p>';
+  html+=table(['Cobros netos registrados','Pendiente confirmado','Vencimiento'],[[t.paid_cents===null?'No disponible':eur(t.paid_cents),t.pending_cents===null?'No disponible':eur(t.pending_cents),esc(t.due_date||'—')]]);
+ }
+ return html+'<p class="muted">Facturas externas registradas, no emisión fiscal por el CRM. No se incluyen ensayos ni se presume cobro por contabilización.</p>';
 }
