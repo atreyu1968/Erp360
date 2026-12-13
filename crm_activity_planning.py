@@ -3,7 +3,7 @@ import json,re
 from datetime import datetime,timezone
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
-from crm_acl import ids,restricted
+from crm_acl import ids
 
 COLS=('owner_id','owner_team_id','start_time','end_time','time_zone','start_utc','end_utc')
 ZONES=('Atlantic/Canary','Europe/Madrid')
@@ -107,3 +107,27 @@ def check_overlap(c,co,opp,i,x):
       (co,i or 0,x['end_utc'],x['start_utc'])):
         if effective_owner(c,co,v['opportunity_id'],v)[1]==uid:
             raise HTTPException(409,'El responsable ya tiene otra actividad en ese intervalo')
+
+
+def clock():
+    now=datetime.now(timezone.utc)
+    return now.astimezone(ZoneInfo('Atlantic/Canary')).date().isoformat(),now.isoformat()
+
+def overdue(event,today,now):
+    return event['end_utc']<now if event['end_utc'] else event['due_date']<today
+
+def check_reassignment(c,co,opp,old_owner_map):
+    """Check newly effective owners of pending timed activities after a proposed assignment."""
+    for e in c.execute("""SELECT t.id,t.opportunity_id,e.owner_id,e.owner_team_id,e.start_utc,e.end_utc
+      FROM crm_activities t JOIN crm_activity_events e ON e.company_id=t.company_id AND e.activity_id=t.id
+      AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=e.company_id AND x.activity_id=e.activity_id)
+      WHERE t.company_id=? AND t.opportunity_id=? AND e.state='pendiente' AND e.start_utc IS NOT NULL""",(co,opp)):
+        _,uid=effective_owner(c,co,opp,e)
+        if uid is not None and uid!=old_owner_map.get(e['id']):
+            check_overlap(c,co,opp,e['id'],e)
+
+def timed_owners(c,co,opp):
+    return {e['id']:effective_owner(c,co,opp,e)[1] for e in c.execute("""SELECT t.id,e.owner_id,e.owner_team_id
+      FROM crm_activities t JOIN crm_activity_events e ON e.company_id=t.company_id AND e.activity_id=t.id
+      AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=e.company_id AND x.activity_id=e.activity_id)
+      WHERE t.company_id=? AND t.opportunity_id=? AND e.state='pendiente' AND e.start_utc IS NOT NULL""",(co,opp))}
