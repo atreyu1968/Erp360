@@ -154,6 +154,24 @@ class Payroll(base.V03):
    self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_accounting_proposals')
 
+  opt12=q(a,'GET',ap11)
+  items12=opt12['required_items']
+  self.assertIn('concept_'+str(cid),[v['role'] for v in items12])
+  mapping12={v['role']:mapping['salary'] if v['role'].startswith('concept_') else mapping[v['role']] for v in items12}
+  request12={'revision':1,'calculation_revision':1,'accounts':mapping12,'confirm_mapping':True,'method':'synthetic_accounting_v2'}
+  q(a,'POST',ap11,{**request12,'accounts':{}},422)
+  q(b,'POST',ap11,request12,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   results12=list(pool.map(lambda _:a.post(ap11,json=request12),range(2)))
+  self.assertEqual(sorted(r.status_code for r in results12),[200,409])
+  proposal12=q(a,'GET',ap11)['proposal']
+  self.assertEqual(proposal12['method'],'synthetic_accounting_v2')
+  self.assertEqual(proposal12['debit_cents'],165026)
+  self.assertEqual(proposal12['credit_cents'],165026)
+  self.assertEqual(q(a,'GET',ap11+'?revision=1')['proposal'],proposal)
+  with base.erp.db() as c:
+   self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
+
   adj=path+'/'+str(i)+'/adjustment-estimates'
   extra={'kind':'extra','mode':'separate','start':'2025-01-01','end':'2025-03-31','eligible_days':45,'full_cents':150000,'reference':'Paga ficticia'}
   arrears={'kind':'arrears','origin_month':'2025-02','eligible_days':14,'old_cents':150000,'new_cents':160001,'reference':'Diferencia ficticia'}
