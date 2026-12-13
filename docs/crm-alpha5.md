@@ -17,3 +17,7 @@ Objetivos de equipo e individuales por mes, en número de oportunidades ganadas 
 ## Cartera directa de clientes
 
 Asignación independiente de clientes existentes a equipo y comercial. Historial inmutable, motivo obligatorio, revisión optimista, filtros y paginación. Solo administradores modifican asignaciones; consulta con CRM y Clientes. Los clientes inactivos o los responsables/equipos sin elegibilidad vigente aparecen para revisión. La desasignación conserva el historial. No modifica oportunidades existentes, no concede permisos ni acredita autorización de comunicaciones. Pruebas API añadidas. Pendientes CI final, agenda individual completa y ACL granular.
+
+## Mi escritorio comercial
+
+Pantalla principal de trabajo personal, con clientes activos de asignación directa, oportunidades abiertas, importes estimados, actividades pendientes de oportunidades asignadas (incluidas las cerradas), filtro de vencidas y objetivos individuales por mes. Las cuatro secciones se paginan de forma independiente. La identidad se resuelve en servidor desde la sesión; no acepta un propietario elegido por el cliente. Se incluyen únicamente asignaciones con equipo, centro y miembros vigentes. No altera el esquema 100. Las pruebas API y navegador se incorporan a la regresión. Las actividades heredan el responsable de la oportunidad: todavía no tienen propietario independiente ni citas horarias. La pantalla no cambia los permisos generales ni implanta ACL por fila; los demás puntos de entrada mantienen las autorizaciones anteriores.
