@@ -6,7 +6,7 @@ from crm_forecast_snapshots import canonical,digest
 from accounting_periods import parse_date
 from crm_opportunities import access,weighted,OPEN,STAGES
 from crm_acl import require_global
-from crm_teams import current_assignment,team
+from crm_teams import bulk_assignments,team
 
 LIMIT=20000
 DIMENSIONS=('team','owner','center')
@@ -97,8 +97,9 @@ def build(c,co,start=None,end=None,group_by='team',goal_month=None,goal_scope='t
     while cursor<=z:
         monthly[cursor.isoformat()[:7]]=bucket()
         cursor=(cursor.replace(day=28)+timedelta(days=4)).replace(day=1)
+    assignments=bulk_assignments(c,co,(v['id'] for v in data),teams)
     for v in data:
-        assignment=current_assignment(c,co,v['id'])
+        assignment=assignments[v['id']]
         tid=assignment['team_id'] if assignment['effective'] else None
         owner=assignment['owner_id'] if assignment['effective'] else None
         center=teams[tid]['center_id'] if tid is not None else None
@@ -179,7 +180,7 @@ def integrated_build(c,co,start,end,group_by,goal_month,goal_scope,budget_id,rev
     d=build(c,co,start,end,group_by,goal_month,goal_scope)
     # Profitability dimensions are intentionally independent of the dashboard's team dimension.
     p=profit_build(c,co,{'owner':'comercial','center':'centro','team':'cliente'}[group_by])
-    p.pop('items')  # Executive aggregate only, no duplicate detail.
+    for k in ('items','offset','page_size'):p.pop(k)  # Executive aggregate only.
     b=build_budget_compare(c,co,budget_id,d['goals']['month'],1,revision=revision,threshold_bp=threshold_bp) if budget_id is not None else None
     return {'dashboard':d,'profitability':p,'budget':b,'threshold_bp':threshold_bp,
       'note':'Consulta conjunta en una transacción de lectura. Cartera actual y cierres CRM del intervalo; objetivos del mes elegido; márgenes de cadenas vinculadas actuales sin filtro temporal, por centro de venta si se agrupa por centro, por cliente si se agrupa por equipo; presupuesto global del mes de objetivos si se selecciona una revisión aprobada. Magnitudes y alcances no equivalentes: no sumar ni calcular beneficio contable con estos bloques. Cobertura de margen solo sobre cadenas vinculadas, no sobre todas las ventas.'}

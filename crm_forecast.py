@@ -4,7 +4,7 @@ import re
 from fastapi import Request,HTTPException
 from crm_opportunities import access,weighted,OPEN
 from crm_acl import require_global
-from crm_teams import current_assignment,team
+from crm_teams import bulk_assignments,team
 
 MAX_ROWS=20000
 
@@ -60,8 +60,10 @@ def build(c,co,start=None,months=12,down_bp=1500,up_bp=1500,team_id=None,owner_i
       ORDER BY o.id LIMIT ?"""
     items=rows(c,sql,(co,first,end,MAX_ROWS+1))
     if len(items)>MAX_ROWS:raise HTTPException(422,'Demasiadas oportunidades para el informe; reduce el horizonte o revisa cartera')
+    team_directory=[team(c,co,v['id']) for v in rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id',(co,))]
+    assignments=bulk_assignments(c,co,(v['id'] for v in items),{t['id']:t for t in team_directory})
     for v in items:
-        a=current_assignment(c,co,v['id'])
+        a=assignments[v['id']]
         if team_id is not None and (not a['effective'] or a['team_id']!=team_id):continue
         if owner_id is not None and a['owner_id']!=owner_id:continue
         if not a['effective']:unassigned+=1
@@ -84,10 +86,7 @@ def build(c,co,start=None,months=12,down_bp=1500,up_bp=1500,team_id=None,owner_i
     if team_id is not None:sql+=' AND g.team_id=?';args.append(team_id)
     for v in rows(c,sql,args):
         b=periods[v['month']];b['target_count']+=v['target_count'];b['target_cents']+=v['target_cents'];b['goal_count']+=1
-    teams=[]
-    for v in rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id',(co,)):
-        t=team(c,co,v['id'])
-        teams.append({'id':t['id'],'name':t['name'],'eligible_members':t['eligible_members']})
+    teams=[{'id':t['id'],'name':t['name'],'eligible_members':t['eligible_members']} for t in team_directory]
     users=rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=? ORDER BY u.email,u.id',(co,))
     quarters={};total=blank()
     for k,b in periods.items():

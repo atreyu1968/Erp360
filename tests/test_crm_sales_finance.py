@@ -165,3 +165,87 @@ class FinancialTrace(base.V03):
   self.assertIsNone(r['campaign']['methods']['fifo']['contribution_cents'])
   q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)
+
+ def test_profitability_pagination_over_previous_limit(self):
+  q=self.req;a=self.a;pa=self.pa;co=int(pa.rsplit('/',1)[1])
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente volumen'))['id']
+  uid=q(a,'GET',pa+'/users')[0]['id']
+  day=__import__('datetime').date.today().isoformat()
+  # Synthetic quotations with no dispatched stock are valid uncovered chains.
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   oid=c.execute('INSERT INTO crm_opportunities(company_id,contact_id,created_by) VALUES(?,?,?)',(co,cid,uid)).lastrowid
+   c.execute("""INSERT INTO crm_opportunity_events(company_id,opportunity_id,revision,title,amount_cents,probability_bp,expected_close,stage,reason,actor)
+    VALUES(?,?,1,'Volumen',10000,5000,?,'deteccion','Alta',?)""",(co,oid,day,uid))
+   for n in range(225):
+    j=c.execute("INSERT INTO documents(company_id,kind,contact_id,date,created_by) VALUES(?,'presupuesto',?,?,?)",(co,cid,day,uid)).lastrowid
+    c.execute("INSERT INTO crm_sales_links(company_id,quotation_id,revision,opportunity_id,state,reason,actor) VALUES(?,?,1,?,'linked','Alta',?)",(co,j,oid,uid))
+  root=pa+'/crm/profitability'
+  pages=[q(a,'GET',root+'?offset='+str(offset)) for offset in (0,100,200)]
+  self.assertEqual([len(x['items']) for x in pages],[100,100,25])
+  self.assertEqual(len({i['quotation_id'] for x in pages for i in x['items']}),225)
+  for p in pages:
+   self.assertEqual(p['count'],225)
+   self.assertEqual(p['totals'],pages[0]['totals'])
+   self.assertEqual(p['groups'],pages[0]['groups'])
+   self.assertEqual(p['totals']['chains'],225)
+   self.assertIsNone(p['totals']['methods']['fifo']['margin_cents'])
+  self.assertEqual(q(a,'GET',root+'?offset=225')['items'],[])
+  q(a,'GET',root+'?offset=-1',status=422)
+  q(a,'GET',root+'?page_size=101',status=422)
+  q(self.b,'GET',root+'?offset=100',status=403)
+  integrated=q(a,'GET',pa+'/crm/dashboard/integrated')['profitability']
+  self.assertEqual(integrated['totals']['chains'],225)
+  self.assertNotIn('items',integrated)
+
+ def complete_chain_benchmark(self,size=12,repeats=1):
+  """Create real application records in the disposable V03 database, never issue fiscal invoices."""
+  from time import perf_counter
+  from crm_benchmark import measure
+  from crm_profitability import build
+  from integrity_report import inspect
+  if not 1<=size<=2000 or not 1<=repeats<=10:raise ValueError('Benchmark bounds')
+  q=self.req;a=self.a;pa=self.pa;co=int(pa.rsplit('/',1)[1])
+  start=perf_counter()
+  _,chart,c,_,p,day=external.ExternalDocuments.fixtures(self)
+  warehouse=q(a,'POST',pa+'/warehouses',dict(code='BENCH',name='Almacén sintético'))['id']
+  q(a,'POST',pa+'/stock-move',dict(kind='entrada',warehouse_id=warehouse,product_id=p,quantity=str(size),unit_cost='40',reason='Existencias sintéticas'))
+  series=q(a,'POST',pa+'/billing/series',dict(code='BENCH',label='Serie sintética',year=int(day[:4]),kind='ordinaria'))['id']
+  for n in range(size):
+   j=q(a,'POST',pa+'/documents',dict(kind='presupuesto',contact_id=c,lines=[dict(product_id=p,quantity='1')]))['id']
+   i=q(a,'POST',pa+'/crm/opportunities',dict(title='Cadena sintética '+str(n),amount_cents=10000,probability_bp=5000,expected_close=day,stage='deteccion',reason='Alta',prospect_id=None,contact_id=c))['id']
+   q(a,'POST',pa+'/crm/opportunities/'+str(i)+'/sales',dict(quotation_id=j,revision=0,reason='Origen sintético'))
+   src=j
+   for kind in ('pedido','albaran','factura_borrador'):
+    src=q(a,'POST',pa+'/documents/'+str(src)+'/convert',{})['id']
+    if kind=='albaran':q(a,'POST',pa+'/documents/'+str(src)+'/dispatch',dict(warehouse_id=warehouse,trace_mode='ordinary'))
+   prep=q(a,'POST',pa+'/billing/preparations',dict(source_id=src,series_id=series))['id']
+   d=external.ExternalDocuments.payload(self,chart,c,p,day)
+   d.update(withholding=0,total=10700,preparation_id=prep,series='BENCH',number=str(n+1))
+   d['lines'][0].update(gross=10000,discount=0)
+   eid,h=external.ExternalDocuments.register(self,d,'benchmark-invoice-%06d'%n)
+   q(a,'POST',pa+'/accounting/external-documents/'+str(eid)+'/post',dict(confirm=True,data_hash=h,request_key='benchmark-post-%06d'%n))
+  setup_seconds=round(perf_counter()-start,3)
+  with base.erp.db() as db:
+   db.execute('BEGIN')
+   report,metrics=measure(db,lambda:build(db,co),repeats)
+  self.assertEqual(report['count'],size)
+  self.assertEqual(report['totals']['chains'],size)
+  self.assertEqual(report['totals']['states'],{'margen_disponible':size})
+  for method in ('fifo','pmp'):
+   totals=report['totals']['methods'][method]
+   self.assertTrue(totals['complete'])
+   self.assertEqual((totals['covered'],totals['base_cents'],totals['cost_cents'],totals['margin_cents'],totals['margin_bp']),(size,size*10000,size*4000,size*6000,6000))
+  root=pa+'/crm/profitability'
+  page=q(a,'GET',root+'?offset='+str(max(0,size-1))+'&page_size=1')
+  self.assertEqual(len(page['items']),1)
+  self.assertEqual(page['totals'],report['totals'])
+  q(self.b,'GET',root,status=403)
+  audit=inspect(base.erp.DB)
+  self.assertTrue(audit['ok'],audit)
+  return {'chains':size,'setup_seconds':setup_seconds,'profitability':metrics,'covered':size,
+          'base_cents':size*10000,'cost_cents':size*4000,'margin_cents':size*6000,
+          'fifo_pmp_equal':True,'integrity_ok':True}
+
+ def test_complete_chain_benchmark(self):
+  print('CRM complete-chain benchmark:',self.complete_chain_benchmark())

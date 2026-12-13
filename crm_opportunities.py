@@ -46,6 +46,8 @@ def register_opportunities(g):
           OR EXISTS(SELECT 1 FROM crm_opportunity_events e WHERE e.company_id=NEW.company_id AND e.opportunity_id=NEW.opportunity_id AND e.stage IN ('ganada','perdida'))
           BEGIN SELECT RAISE(ABORT,'Secuencia de oportunidad incompatible'); END""")
         c.execute('CREATE INDEX IF NOT EXISTS crm_opportunities_company ON crm_opportunities(company_id,id)')
+        c.execute("""CREATE INDEX IF NOT EXISTS crm_wins_month ON crm_opportunity_events(company_id,substr(closed_date,1,7),opportunity_id)
+            WHERE stage='ganada'""")
         c.execute('PRAGMA user_version=96')
     g['migrate']=migrate
     root='/api/c/{co}/crm/opportunities'
