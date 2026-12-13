@@ -56,7 +56,7 @@ def readiness(co:int,r:Request):
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'production_ready':False,'counts':counts,'issues':issues,
           'blockers':['Rectificación de fichajes omitidos, reversión y cierre de jornada pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
            'Validación en dispositivos reales de PWA y QR, política de fichaje, recuperación segura de credenciales, MFA y limitación global de accesos pendientes.',
-           'Documentación laboral cifrada, conservación y gestión de derechos pendientes.',
+           'Validación de custodia cifrada, análisis antimalware, rotación de claves, conservación y gestión de derechos pendientes.',
            'Auditoría de seguridad independiente, carga y revisión jurídica pendientes.'],
           'note':'Diagnóstico interno de alcance limitado; no equivale a una auditoría legal ni a una certificación.'}
 def create(r:Request,d:dict):
