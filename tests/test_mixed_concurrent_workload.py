@@ -37,10 +37,10 @@ class MixedConcurrentWorkload(base.V03):
     latencies.append((perf_counter()-start)*1000)
     return result
    def save(key,amount):
-    payload=dict(request_key='perf-create-'+key,date='2026-01-10',description='Ensayo concurrencia',
+    payload=dict(request_key='perf-journal-create-'+key,date='2026-01-10',description='Ensayo concurrencia',
        lines=[dict(account_id=bank,debit=amount,credit=0),dict(account_id=capital,debit=0,credit=amount)])
     i=call('POST',journal,payload)['id']
-    result=call('POST',journal+'/'+str(i)+'/post',dict(request_key='perf-post-'+key,revision=0))
+    result=call('POST',journal+'/'+str(i)+'/post',dict(request_key='perf-journal-post-'+key,revision=0))
     return i,result['number']
    barrier.wait(timeout=20)
    # Four clients per company replay the same logical operation.
