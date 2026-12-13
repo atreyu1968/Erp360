@@ -3,6 +3,11 @@ import sqlite3
 import test_v03 as base
 
 class Contracts(base.V03):
+ def test_future_schema_rejected(self):
+  with base.erp.db() as c:c.execute('PRAGMA user_version=61')
+  with self.assertRaisesRegex(RuntimeError,'versión posterior'):base.erp.init()
+  with base.erp.db() as c:self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],61)
+
  def test_draft_contract_and_scope(self):
   q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb
   ep=pa+'/hr';other=pb+'/hr'
