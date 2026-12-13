@@ -59,6 +59,8 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_role('button',name='Ver ficha',exact=True).click()
             expect(page.locator('#fields')).to_contain_text('Convertido')
             page.locator('#close').click()
+            expect(page.locator('#crmoppopen')).to_have_accessible_name('Oportunidades comerciales')
+            expect(page.locator('#crmoppopen')).to_have_accessible_description('Gestiona las operaciones abiertas')
             page.get_by_role('button',name='Oportunidades comerciales',exact=True).click()
             expect(page.locator('#mt')).to_have_text('Oportunidades comerciales')
             page.get_by_role('button',name='Nueva oportunidad',exact=True).click()
@@ -241,7 +243,8 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#logo img')).to_be_visible()
             assert page.locator('#logo img').evaluate('(img) => img.complete && img.naturalWidth === 128')
             expect(page.locator('link[rel="icon"]')).to_have_attribute('href','/static/logo360.webp')
-            expect(page.locator('#suiteversion')).to_contain_text('v0.11.0-beta.1')
+            current_version=page.request.get('/api/me').json()['version']
+            expect(page.locator('#suiteversion')).to_have_text('v'+current_version+' · Desarrollo')
             expect(page.locator('.crm-shortcuts #crmdashboardopen')).to_be_visible()
             assert page.locator('#nav [data-go="Nóminas"]').count()==1
             # Commercial executive dashboard: live charts and independent goal scope.

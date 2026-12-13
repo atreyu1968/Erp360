@@ -5,3 +5,7 @@ Primera revisión visual: menú agrupado por áreas funcionales, sin duplicar m�
 ## Identidad corporativa aprobada
 
 Logotipo 360 multicolor facilitado por el titular. Se conserva el diseño y sus proporciones; `static/logo360.webp` es una copia reducida a 128 × 128 px para navegación, acceso y favicon, almacenada localmente, sin CDN ni recurso externo. No se vectoriza ni se altera la composición. El original de alta resolución deberá conservarse aparte para impresión e instaladores. La identidad de las empresas usuarias permanece independiente de la marca ERP360. Pendiente validación visual y adaptación a los instaladores y manuales.
+
+## Corrección de accesibilidad y regresión
+
+Las ejecuciones 49151505046 y 49151894681 fallaron en navegador: el nombre accesible de una tarjeta incluía su descripción, impidiendo localizar el botón por su nombre exacto. Se separan nombre y descripción con aria-labelledby y aria-describedby, conservando el texto visible y las pruebas originales. Se comprueba expresamente nombre y descripción. La prueba de versión compara con la API autenticada, sin fijarla a Beta 1. Pendiente nueva regresión. Las otras cuatro tareas de ambas ejecuciones habían superado las comprobaciones.
