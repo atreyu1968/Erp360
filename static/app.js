@@ -2905,7 +2905,7 @@ function crmPeriod(mode,anchor){
 }
 function crmAgendaOpen(base,opportunityId=null){
  if(base!==p()||!access('crm')||!access('clientes'))return;
- crmBoardState=null;crmAgendaState={base,mode:opportunityId?'list':'week',anchor:crmLocalDay(),state:'all',overdue:false,opportunityId,offset:0};render();
+ crmDeskState=null;crmBoardState=null;crmAgendaState={base,mode:opportunityId?'list':'week',anchor:crmLocalDay(),state:'all',overdue:false,opportunityId,offset:0};render();
 }
 async function crmAgendaLoad(base){
  const s=crmAgendaState,root=$('crmregister'),token=++crmAgendaRequest,view=seq;
