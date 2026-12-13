@@ -75,11 +75,13 @@ def stale(c,d):
     return not p or p['state']!='closed' or p['revision']!=d['period_revision']
 def totals(lines):
     return {k:sum(x['amount_cents'] for x in lines if x['kind']==k) for k in KINDS}
-def inputs(co:int,i:int,r:Request):
+def inputs(co:int,i:int,r:Request,revision:int|None=None):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);d=draft(c,co,i);x=latest(c,co,i);lines=read_snapshot(x)
+        c.execute('BEGIN');access(c,r,co);d=draft(c,co,i);x=latest(c,co,i)
+        if revision is not None:x=one(c,'SELECT * FROM payroll_input_events WHERE company_id=? AND draft_id=? AND revision=?',(co,i,revision))
+        lines=read_snapshot(x)
         return {'month':d['month'],'revision':x['revision'] if x else 0,'items':lines,'totals_cents':totals(lines),
-          'editable':d['state']=='draft' and not stale(c,d),'catalog':catalog_rows(c,co,d['month']+'-01'),
+          'editable':revision is None and d['state']=='draft' and not stale(c,d),'catalog':catalog_rows(c,co,d['month']+'-01'),
           'history':rows(c,'SELECT revision,digest,created,actor FROM payroll_input_events WHERE company_id=? AND draft_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
 def save_inputs(co:int,i:int,r:Request,d:dict):
     if set(d)!={'revision','items'} or type(d['revision']) is not int or not isinstance(d['items'],list) or len(d['items'])>100:raise HTTPException(422,'Entradas inválidas')
