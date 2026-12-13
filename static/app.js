@@ -7,7 +7,7 @@ async function api(path,method='GET',data){let res=await fetch('/api'+path,{meth
 const company=()=>me?.companies.find(x=>x.id===co),p=()=>'/c/'+co,can=(...rs)=>rs.includes(company()?.role);function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hidden'),4200)}
 const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Nóminas':'nominas','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
 const access=(k,w=false)=>w?company()?.permissions?.[k]==='write':['read','write'].includes(company()?.permissions?.[k]);
-const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado'};
+const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion'};
 const moduleVisible=m=>m==='Empresas'?me.platform:m==='Inicio'||(co&&(moduleKeys[m]?access(moduleKeys[m]):can('admin')));
 function tile(k,c){return `<span class="tileicon" style="--c:${c}">${icon(k)}</span>`}function nav(){let ms=modules.filter(m=>moduleVisible(m[0]));$('nav').innerHTML='<div class="navlabel">ESPACIO DE TRABAJO</div>'+ms.map(m=>`<button class="navitem ${active===m[0]?'active':''}" data-go="${m[0]}">${icon(m[2])}${m[0]}</button>`).join('')+'<div class="navlabel">EN DESARROLLO</div>'+pending.slice(0,7).map(m=>`<div class="navitem muted" title="No disponible en esta versión">${icon('clock')}${m}</div>`).join('');document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 async function boot(){try{me=await api('/me');$('auth').classList.add('hidden');$('shell').classList.remove('hidden');co=me.companies.some(c=>c.id===co)?co:me.companies[0]?.id??null;$('company').innerHTML=me.companies.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!co;if(co)$('company').value=co;go(!co&&me.platform?'Empresas':'Inicio')}catch(e){let setup;try{setup=(await api('/setup')).needed}catch(err){$('auth').classList.remove('hidden');$('auth').textContent=err.message;return} $('shell').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').innerHTML=`<div class="hero"><div><div class="eyebrow">BUSINESS SUITE</div><h1>ERP360</h1><p>${setup?'Configuración inicial':'Acceso seguro'}</p></div></div><h2>${setup?'Crear superadministrador':'Iniciar sesión'}</h2><form id="loginform">${field('email','Correo electrónico','email')}${field('password','Contraseña (mín. 12 caracteres)','password')}<p class="error" id="loginerror"></p><button class="primary">${setup?'Configurar instalación':'Acceder'}</button></form><p class="sub">${setup?'Realiza esta configuración en un equipo de confianza antes de exponer el servidor.':'ERP360 · Edición de desarrollo'}</p>`;$('loginform').onsubmit=async ev=>{ev.preventDefault();try{await api(setup?'/setup':'/login','POST',Object.fromEntries(new FormData(ev.target)));await boot()}catch(err){$('loginerror').textContent=err.message}}}}
@@ -1877,13 +1877,14 @@ async function payrollCalculation(base,allow,i,revision=null){
  modal('Cálculo integrado · '+d.month,'<p class="notice">Simulación exclusivamente ficticia. No es una nómina oficial ni genera pagos. '+(d.outdated?'Cálculo histórico desactualizado.':'')+'</p>'+
  (d.problems.length?'<h3>Requisitos pendientes</h3>'+table(['Comprobación'],d.problems.map(v=>[esc(v)])):'<p>Orígenes preparados para calcular.</p>')+
  (t?'<h3>Revisión '+d.selected_revision+'</h3>'+table(['Concepto','Importe'],[['Devengos salariales',payrollEuro(t.salary_cents)],['Devengos extrasalariales',payrollEuro(t.non_salary_cents)],['Total devengado',payrollEuro(t.gross_cents)],['Deducciones manuales',payrollEuro(t.manual_deductions_cents)],['Cotizaciones trabajador',payrollEuro(t.worker_contributions_cents)],['IRPF simulado',payrollEuro(t.withholding_cents)],['Total deducciones',payrollEuro(t.deductions_cents)],['Líquido simulado',payrollEuro(t.net_cents)],['Cotizaciones empresa',payrollEuro(t.employer_contributions_cents)],['Coste empresarial parcial',payrollEuro(t.employer_cost_cents)]])+(t.negative_net?'<p class="notice">Líquido negativo: requiere revisión, no es importe pagadero.</p>':''):'<p>Sin cálculo guardado.</p>')+
- (t?'<button type="button" class="mini" id="pcalcpdf">Descargar recibo de ensayo PDF</button><button type="button" class="mini" id="pcalcaccounting">Propuesta contable</button>':'')+'<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
+ (t?'<button type="button" class="mini" id="pcalcpdf">Descargar recibo de ensayo PDF</button><button type="button" class="mini" id="pcalcaccounting">Propuesta contable</button><button type="button" class="mini" id="pcalcapproval">Revisión y cierre</button>':'')+'<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
  (allow&&d.editable?'<label><input id="pcalcconfirm" type="checkbox"> Confirmo que las deducciones manuales no duplican IRPF ni cotizaciones.</label><button type="button" class="primary" id="pcalcsave">Guardar cálculo simulado</button>':'')+
  '<h3>Historial de cálculos</h3>'+table(['Revisión','Entradas','Cotizaciones','IRPF','Acción'],d.history.map(v=>[v.revision,v.input_revision,v.contribution_revision,v.withholding_revision,'<button type="button" class="mini" data-calc-rev="'+v.revision+'">Consultar</button>']))+
  (revision!==null?'<button type="button" class="mini" id="pcalclatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pcalcback">Volver al borrador</button>',null);
  $('save').classList.add('hidden');$('pcalcback').onclick=()=>payrollDetail(base,allow,i);
  if($('pcalcpdf'))$('pcalcpdf').onclick=()=>payrollPdfDownload(base,i,'salary',d.selected_revision);
  if($('pcalcaccounting'))$('pcalcaccounting').onclick=()=>payrollAccounting(base,allow,i);
+ if($('pcalcapproval'))$('pcalcapproval').onclick=()=>payrollApproval(base,allow,i);
  if($('pcalclatest'))$('pcalclatest').onclick=()=>payrollCalculation(base,allow,i);
  $('fields').querySelectorAll('[data-calc-rev]').forEach(b=>b.onclick=()=>payrollCalculation(base,allow,i,Number(b.dataset.calcRev)));
  if($('pcalcsave')){$('pcalcsave').disabled=true;$('pcalcconfirm').onchange=()=>{$('pcalcsave').disabled=!$('pcalcconfirm').checked};$('pcalcsave').onclick=async()=>{const screen=modalGeneration,b=$('pcalcsave');b.disabled=true;try{await api(path,'POST',{revision:d.revision,...d.sources,confirm_no_double_count:true});if(base===p()&&screen===modalGeneration)payrollCalculation(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}}}
@@ -1994,5 +1995,28 @@ async function payrollAccounting(base,allow,i,revision=null){
  '<label><input id="paccountconfirm" type="checkbox" required> Confirmo la asignación de cuentas para esta simulación.</label>',
  v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>{const a=d.accounts.find(a=>a.id===Number(v[k]));return [k,{id:a.id,revision:a.revision}]})),confirm_mapping:true,method:'synthetic_accounting_v2'})});
  }};
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const payrollApprovalStates={none:'Sin presentar',pending:'Pendiente de revisión',approved:'Aprobada de ensayo',returned:'Devuelta a preparación',closed:'Cerrada de ensayo'};
+const payrollApprovalActions={submit:'Presentar a revisión',approve:'Aprobar ensayo',return:'Devolver a preparación',close:'Cerrar ensayo'};
+async function payrollApproval(base,allow,i){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/approval';
+ try{const d=await api(path);if(base!==p()||g!==modalGeneration)return;
+ const x=d.snapshot||d.current;
+ modal('Revisión y cierre de nómina','<p class="notice">Exclusivamente simulación. No autoriza pago ni contabilización. El cierre no admite reapertura en esta versión.</p>'+
+ '<h3>'+esc(payrollApprovalStates[d.state])+' · R'+d.revision+'</h3>'+
+ (d.outdated?'<p class="notice">Los orígenes actuales difieren de la revisión presentada.</p>':'')+
+ (d.problems.length?table(['Requisitos'],d.problems.map(v=>[esc(v)])):'')+
+ (x?table(['Cálculo','Propuesta','Líquido','Coste empresarial'],[[x.calculation_revision,x.proposal_revision,payrollEuro(x.totals.net_cents),payrollEuro(x.totals.employer_cost_cents)]]):'')+
+ '<div class="actionbar">'+d.actions.map(a=>'<button type="button" class="mini" data-approval-action="'+a+'">'+esc(payrollApprovalActions[a])+'</button>').join('')+'</div>'+
+ '<h3>Historial de decisiones</h3>'+table(['Revisión','Estado','Usuario','Motivo','Fecha'],d.history.map(v=>[v.revision,esc(payrollApprovalStates[v.state]),v.actor,esc(v.reason),esc(v.created)]))+
+ '<button type="button" class="mini" id="papback">Volver al cálculo</button>',null);
+ $('save').classList.add('hidden');$('papback').onclick=()=>payrollCalculation(base,allow,i);
+ $('fields').querySelectorAll('[data-approval-action]').forEach(b=>b.onclick=()=>{
+ const action=b.dataset.approvalAction,source=action==='submit'?d.current:d.snapshot;
+ modal(payrollApprovalActions[action],'<p class="notice">'+(action==='close'?'Cierre irreversible en esta versión. ': '')+'Confirma únicamente una decisión de ensayo.</p><label>Motivo<input id="papreason" maxlength="500" required></label><label><input id="papconfirm" type="checkbox" required> Confirmo la decisión y las revisiones indicadas.</label>',
+ ()=>{if(!$('papconfirm').checked||!$('papreason').value.trim())throw Error('Indica el motivo y confirma');return api(path,'POST',{revision:d.revision,action,reason:$('papreason').value.trim(),calculation_revision:source.calculation_revision,proposal_revision:source.proposal_revision})});
+ });
  }catch(e){if(base===p())toast(e.message)}
 }
