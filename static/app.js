@@ -1,11 +1,11 @@
 'use strict';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),eur=n=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(n/100);
-const modules=[['Inicio','Panel de dirección','home','#6259e8'],['Clientes','Cartera comercial','users','#8b5cf6'],['Ventas','Documentos comerciales','cart','#5169e5'],['Facturación','Preparación de facturas','doc','#6259e8'],['Contabilidad','Plan contable','chart','#148a91'],['Tesorería','Bancos, cajas y medios de pago','chart','#0f9f92'],['Recursos humanos','Organización y trabajadores','users','#a85590'],['Proveedores','Directorio de compras','cart','#0d98ac'],['Artículos','Catálogo de productos','box','#e39537'],['Compras','Pedidos a proveedores','cart','#0d98ac'],['Almacenes','Stock y movimientos','box','#e39537'],['Centros','Establecimientos y oficinas','home','#0f9f92'],['Mi empresa','Identidad corporativa','settings','#6259e8'],['Usuarios','Accesos a la empresa','users','#db5e92'],['Auditoría','Registro de operaciones','settings','#188aa6'],['Empresas','Administración de plataforma','settings','#64748b']];
+const modules=[['Inicio','Panel de dirección','home','#6259e8'],['Clientes','Cartera comercial','users','#8b5cf6'],['Ventas','Documentos comerciales','cart','#5169e5'],['Facturación','Preparación de facturas','doc','#6259e8'],['Contabilidad','Plan contable','chart','#148a91'],['Tesorería','Bancos, cajas y medios de pago','chart','#0f9f92'],['Recursos humanos','Organización y trabajadores','users','#a85590'],['Nóminas','Preparación laboral','doc','#8755a8'],['Proveedores','Directorio de compras','cart','#0d98ac'],['Artículos','Catálogo de productos','box','#e39537'],['Compras','Pedidos a proveedores','cart','#0d98ac'],['Almacenes','Stock y movimientos','box','#e39537'],['Centros','Establecimientos y oficinas','home','#0f9f92'],['Mi empresa','Identidad corporativa','settings','#6259e8'],['Usuarios','Accesos a la empresa','users','#db5e92'],['Auditoría','Registro de operaciones','settings','#188aa6'],['Empresas','Administración de plataforma','settings','#64748b']];
 const pending=['Fiscalidad','Nóminas','Control horario','TPV','Producción','Proyectos','Servicios técnicos','Agenda','Documentación','Comercio electrónico','Portales','Asistente IA','Suscripciones'];
 const kinds={presupuesto:'Presupuesto',pedido:'Pedido',albaran:'Albarán',factura_borrador:'Borrador de factura'};let me=null,co=null,active='Inicio',seq=0,timer,submitFn,saving=false,modalFocus=null,modalGeneration=0;
 async function api(path,method='GET',data){let res=await fetch('/api'+path,{method,headers:{'X-ERP-Request':'1',...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});let val=await res.json().catch(()=>({detail:'Error de comunicación'}));if(!res.ok)throw Error(typeof val.detail==='string'?val.detail:'Revisa los campos introducidos');return val}
 const company=()=>me?.companies.find(x=>x.id===co),p=()=>'/c/'+co,can=(...rs)=>rs.includes(company()?.role);function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hidden'),4200)}
-const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
+const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Nóminas':'nominas','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
 const access=(k,w=false)=>w?company()?.permissions?.[k]==='write':['read','write'].includes(company()?.permissions?.[k]);
 const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado'};
 const moduleVisible=m=>m==='Empresas'?me.platform:m==='Inicio'||(co&&(moduleKeys[m]?access(moduleKeys[m]):can('admin')));
@@ -109,6 +109,12 @@ else if(active==='Recursos humanos'){
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
  post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrperiods').onclick=()=>hrPeriods(base,allow);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow);$('hrqrterminals').onclick=()=>hrQrTerminals(base,o.centers,allow)};
+}
+else if(active==='Nóminas'){
+ const base=p(),allow=access('nominas',true);
+ html=hero('Nóminas',c.name+' · Preparación mensual de nóminas','')+
+ '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button></div><div id="payrolllist"></div>';
+ post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1676,4 +1682,38 @@ async function hrPeriodDownload(base,path,month,revision,format,worker){
  try{const r=await fetch('/api'+path+'/export?'+q,{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Exportación no disponible')}
  const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-jornada-'+month+'-R'+revision+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
  }catch(e){toast(e.message)}
+}
+
+async function payrollList(base,allow,month='',offset=0){
+ if(!month)month=hrMonth()[0].slice(0,7);
+ const token=++modalGeneration,path=base+'/payroll';
+ try{const d=await api(path+'?'+new URLSearchParams({month,limit:'50',offset:String(offset)}));if(base!==p()||token!==modalGeneration)return;
+ modal('Borradores de nómina','<p class="notice">Solo preparación de datos. No hay cálculo salarial.</p>'+field('month','Mes','month')+
+ '<button type="button" class="mini" id="payrollfilter">Consultar</button>'+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
+ table(['Trabajador','Contrato','Cierre','Estado','Origen','Acción'],d.items.map(x=>[esc(x.worker_code),esc(x.contract_code),x.period_revision,x.state==='draft'?'Borrador':'Cancelado',x.stale?'Desactualizado':'Vigente','<button type="button" class="mini" data-payroll="'+x.id+'">Ver</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="payrollprev">Anterior</button><button type="button" class="mini" id="payrollnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');prefill({month});
+ $('payrollfilter').onclick=()=>{if($('form').reportValidity())payrollList(base,allow,$('f_month').value)};
+ if($('payrollnew'))$('payrollnew').onclick=()=>payrollNew(base,month);
+ $('payrollprev').disabled=offset===0;$('payrollnext').disabled=offset+50>=d.total;
+ $('payrollprev').onclick=()=>payrollList(base,allow,month,Math.max(0,offset-50));$('payrollnext').onclick=()=>payrollList(base,allow,month,offset+50);
+ $('fields').querySelectorAll('[data-payroll]').forEach(b=>b.onclick=()=>payrollDetail(base,allow,Number(b.dataset.payroll)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollNew(base,month,worker=null){
+ const token=++modalGeneration,path=base+'/payroll',q=new URLSearchParams({month});if(worker!==null)q.set('worker_id',String(worker));
+ try{const d=await api(path+'/options?'+q);if(base!==p()||token!==modalGeneration)return;
+ if(worker===null){modal('Seleccionar trabajador · '+month,select('worker','Trabajador de la instantánea',d.workers.map(w=>[w.id,w.code+' · '+w.name]))+'<button type="button" class="mini" id="payrollchoose">Continuar</button>',null);$('save').classList.add('hidden');$('payrollchoose').disabled=!d.workers.length;$('payrollchoose').onclick=()=>payrollNew(base,month,Number($('f_worker').value));return}
+ modal('Preparar borrador · '+month,'<p class="notice">Cierre '+d.period_revision+'. Selecciona un contrato registrado; no se valida la cobertura laboral ni se calcula salario.</p>'+select('contract','Contrato',d.contracts.map(h=>[h.id,h.code+' · '+h.start_date+' / '+(h.end_date||'Sin fin')])),f=>api(path,'POST',{month,worker_id:worker,contract_id:Number(f.contract),period_revision:d.period_revision}));
+ $('save').disabled=!d.contracts.length;
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollDetail(base,allow,i){
+ const token=++modalGeneration,path=base+'/payroll/'+i;
+ try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;const x=d.inputs,w=x.worker,h=x.contract;
+ modal('Borrador '+i,'<p class="notice">Sin cálculo salarial · '+(d.stale?'Cierre de origen desactualizado':'Cierre de origen vigente')+'</p>'+
+ table(['Dato','Valor'],[['Mes',esc(x.month)],['Trabajador',esc(w.code+' · '+w.given_name+' '+w.surnames)],['Contrato',esc(h.code)],['Revisión de cierre',x.period_revision],['Minutos previstos',w.planned_minutes],['Segundos efectivos',w.worked_seconds_closed],['Vacaciones (días naturales)',w.vacation_days],['Permisos (días naturales)',w.permission_days],['Ausencias (días naturales)',w.absence_days],['Huella',esc(d.digest)]])+
+ (allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
+ $('save').classList.add('hidden');if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ }catch(e){if(base===p())toast(e.message)}
 }
