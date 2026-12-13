@@ -1,6 +1,15 @@
 'use strict';
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');
 let generation=0,tab='attendance',busy=false;
+let qrToken='';
+function readQr(){
+ const raw=new URLSearchParams(location.hash.slice(1)).get('qr')||'';
+ if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+ qrToken=/^[A-Za-z0-9_-]{43}$/.test(raw)?raw:'';
+}
+readQr();
+window.addEventListener('hashchange',()=>{readQr();if(qrToken&&!$('portal').hidden)openTab('attendance').catch(fail)});
+if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/worker-sw.js',{scope:'/worker'}).catch(()=>{});
 const labels={in:'Entrada',out:'Salida',pause:'Inicio de pausa',resume:'Fin de pausa'};
 const states={out:'Fuera de jornada',in:'En jornada',resume:'En jornada',pause:'En pausa'};
 const leaveKinds={vacation:'Vacaciones',permission:'Permiso',absence:'Ausencia'};
@@ -19,12 +28,12 @@ function fail(e){if(e.code===401)showLogin();status.textContent=e.message}
 async function run(fn){if(busy)return;busy=true;const controls=[...document.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);status.textContent='';try{await fn()}catch(e){fail(e)}finally{busy=false;controls.forEach(b=>b.disabled=false)}}
 async function boot(){try{const d=await api('me');$('login').hidden=true;$('portal').hidden=false;$('name').textContent=d.given_name+' '+d.surnames;$('company').textContent=d.company_name+' · '+d.code;await openTab('attendance')}catch(e){if(e.code===401)showLogin();else fail(e)}}
 $('loginform').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));e.target.reset();run(async()=>{await api('login','POST',d);await boot()})};
-$('logout').onclick=()=>run(async()=>{await api('logout','POST');showLogin()});
+$('logout').onclick=()=>run(async()=>{await api('logout','POST');qrToken='';showLogin()});
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab).catch(fail));
 async function openTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));status.textContent='';view.replaceChildren(node('p','Cargando…'));if(t==='attendance')await attendance();if(t==='schedules')await schedules();if(t==='leave')await leave();if(t==='corrections')await corrections()}
 function pager(offset,total,size,fn){const a=actions();if(offset>0)a.append(button('Anterior',()=>fn(Math.max(0,offset-size)).catch(fail),'secondary'));if(offset+size<total)a.append(button('Siguiente',()=>fn(offset+size).catch(fail),'secondary'));a.append(node('span',total+' registros','muted'));return a}
 function requestKey(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')}
-async function attendance(offset=0){const token=++generation,d=await api('attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;view.replaceChildren(node('h2',states[d.state.kind]));const a=actions();for(const k of d.state.next)a.append(button(labels[k],()=>run(async()=>{if(!confirm('Registrar '+labels[k].toLowerCase()+' con la hora del servidor?'))return;await api('attendance','POST',{kind:k,ordinal:d.state.ordinal,request_key:requestKey()});await attendance()})));view.append(a,button('Horas efectivas y originales',()=>effectiveHistory().catch(fail),'secondary'),node('h2','Mis fichajes'));for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind],new Date(x.occurred).toLocaleString('es-ES')+' · '+(x.source==='worker'?'Mi fichaje':'Responsable')));view.append(pager(offset,d.total,50,attendance))}
+async function attendance(offset=0){const token=++generation,d=await api('attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;view.replaceChildren(node('h2',states[d.state.kind]));if(qrToken)view.append(node('p','Código QR recibido. Selecciona la operación antes de que caduque.','notice'),button('Descartar código QR',()=>{qrToken='';attendance().catch(fail)},'secondary'));const a=actions();for(const k of d.state.next)a.append(button(labels[k],()=>run(async()=>{if(!confirm('Registrar '+labels[k].toLowerCase()+' con la hora del servidor?'))return;const data={kind:k,ordinal:d.state.ordinal,request_key:requestKey()};if(qrToken){await api('qr-punch','POST',{...data,token:qrToken});qrToken=''}else await api('attendance','POST',data);await attendance()})));view.append(a,button('Horas efectivas y originales',()=>effectiveHistory().catch(fail),'secondary'),node('h2','Mis fichajes'));for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind],new Date(x.occurred).toLocaleString('es-ES')+' · '+(x.source==='worker'?'Mi fichaje':'Responsable')));view.append(pager(offset,d.total,50,attendance))}
 function month(){const d=new Date(),y=d.getFullYear(),m=d.getMonth()+1,p=String(m).padStart(2,'0');return [y+'-'+p+'-01',y+'-'+p+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')]}
 function hh(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
 async function schedules(start='',end='',offset=0){if(!start||!end)[start,end]=month();const token=++generation,d=await api('schedules?'+new URLSearchParams({start,end,limit:'100',offset:String(offset)}));if(token!==generation||tab!=='schedules')return;const f=node('form');f.append(field('start','Desde','date',start,{required:true}),field('end','Hasta','date',end,{required:true}),node('button','Consultar'));f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));schedules(v.start,v.end).catch(fail)};view.replaceChildren(node('h2','Mis turnos'),f);for(const x of d.items)view.append(row(x.day+' · '+hh(x.start_min)+'–'+hh(x.end_min),x.center_name));view.append(pager(offset,d.total,100,n=>schedules(start,end,n)))}
@@ -41,7 +50,7 @@ async function corrections(offset=0){
 async function effectiveHistory(offset=0){
  const token=++generation,d=await api('effective-attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;
  view.replaceChildren(node('h2','Horas efectivas y originales'),button('Volver a mi jornada',()=>attendance().catch(fail),'secondary'));
- for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind]+(x.correction_id?' · Rectificado':''),new Date(x.occurred).toLocaleString('es-ES')+' → '+new Date(x.effective_at).toLocaleString('es-ES')));
+ for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind]+(x.correction_id?' · Rectificado':'')+(x.qr?' · QR':''),new Date(x.occurred).toLocaleString('es-ES')+' → '+new Date(x.effective_at).toLocaleString('es-ES')));
  view.append(pager(offset,d.total,50,effectiveHistory));
 }
 boot();

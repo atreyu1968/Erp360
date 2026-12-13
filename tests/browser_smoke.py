@@ -1,3 +1,4 @@
+import re
 """Browser smoke test using a disposable server and database."""
 import os,sys,tempfile,subprocess,time,socket
 from pathlib import Path
@@ -796,6 +797,38 @@ with tempfile.TemporaryDirectory() as tmp:
             assert portal.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2')
             portal.get_by_role('button',name='Salir',exact=True).click()
             expect(portal.locator('#login')).to_be_visible()
+            page.locator('#content').get_by_role('button',name='Terminales QR',exact=True).click()
+            page.get_by_role('button',name='Crear terminal',exact=True).click()
+            page.locator('#f_center_id').select_option(str(hr_center))
+            page.locator('#f_label').fill('Tablet ficticia')
+            secrets_ui=[]
+            def capture_credential(dialog):
+                secrets_ui.append(dialog.default_value)
+                dialog.accept()
+            page.once('dialog',capture_credential)
+            page.get_by_role('button',name='Generar credencial',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('Tablet ficticia')
+            assert len(secrets_ui)==1 and len(secrets_ui[0])==43
+            page.locator('#close').click()
+            tablet=browser.new_context()
+            terminal=tablet.new_page()
+            terminal.goto(url+'/terminal')
+            terminal.locator('#terminalkey').fill(secrets_ui.pop())
+            with terminal.expect_response(lambda r:r.url.endswith('/api/terminal/challenge')) as qr_response:
+                terminal.get_by_role('button',name='Activar',exact=True).click()
+            challenge=qr_response.value.json()
+            expect(terminal.locator('#qr')).to_have_attribute('src',re.compile('^data:image/svg'))
+            portal.goto(url+'/worker#qr='+challenge['token'])
+            portal.locator('[name="username"]').fill('trabajador-ui')
+            portal.locator('[name="password"]').fill(PW)
+            portal.get_by_role('button',name='Acceder',exact=True).click()
+            expect(portal.locator('#view')).to_contain_text('Código QR recibido')
+            portal.once('dialog',lambda dialog:dialog.accept())
+            portal.get_by_role('button',name='Entrada',exact=True).click()
+            expect(portal.locator('#view h2').first).to_have_text('En jornada')
+            portal.get_by_role('button',name='Horas efectivas y originales',exact=True).click()
+            expect(portal.locator('#view')).to_contain_text('· QR')
+            tablet.close()
             mobile.close()
             page.locator('#content').get_by_role('button',name='Informes de RRHH',exact=True).click()
             page.locator('#f_start').fill('2027-03-01')
