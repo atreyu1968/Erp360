@@ -57,6 +57,23 @@ class ForecastSnapshots(base.V03):
   self.assertEqual(r['comparison']['counts']['won'],1)
   self.assertIsNone(r['comparison']['monthly'][0]['deviation_cents'])
   q(self.b,'GET',root+'/'+str(sid),status=403)
+  from io import BytesIO
+  from openpyxl import load_workbook
+  for path in (url+'/export?'+urlencode(params)+'&format=',root+'/'+str(sid)+'/export?format='):
+   pdf=a.get(path+'pdf')
+   self.assertEqual(pdf.status_code,200,pdf.text[:200] if pdf.status_code!=200 else '')
+   self.assertTrue(pdf.content.startswith(b'%PDF'))
+   excel=a.get(path+'xlsx')
+   self.assertEqual(excel.status_code,200)
+   wb=load_workbook(BytesIO(excel.content))
+   self.assertIn('Mensual',wb.sheetnames)
+   self.assertIn('Identificación',wb.sheetnames)
+   if 'snapshots' in path:
+    self.assertEqual(wb['Mensual']['F2'].value,50)
+    self.assertEqual(wb['Comparación histórica']['C2'].value,100)
+   self.assertEqual(self.b.get(path+'xlsx').status_code,403)
+  q(a,'GET',url+'/export?format=csv',status=422)
+
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_forecast_snapshots WHERE id=?',(sid,))
