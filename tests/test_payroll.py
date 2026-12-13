@@ -283,12 +283,41 @@ class Payroll(base.V03):
    self.assertFalse(exported['snapshot']['bank_execution_enabled'])
    self.assertNotIn(iban,str(exported))
    q(a,'POST',rem,{**req14,'code':'DUP'},409)
+   q(a,'PUT',pa+'/treasury/accounts/'+str(bank),{'name':'Banco revisado','center_id':None,'bank_name':'Ficticio','bic':'TESTESMM','active':True,'revision':0})
+   q(a,'GET',url+'/export',status=409)
    q(self.v,'POST',url+'/decision',{'revision':1,'action':'cancel','reason':'Ensayo'})
    q(a,'GET',url+'/export',status=409)
-   q(a,'POST',rem,{**req14,'code':'REINTENTO'})
+   q(a,'POST',rem,{**req14,'code':'REINTENTO','bank_revision':1})
    with base.erp.db() as c:
     self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
     with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_remittances')
+   diag=pa+'/payroll-readiness'
+   check=q(a,'GET',diag)
+   self.assertTrue(check['sample_ok'],check)
+   self.assertFalse(check['production_ready'])
+   self.assertEqual(check['sampled'],{'closed':1,'remittances':2,'exchange_packages':1})
+   q(b,'GET',diag,status=403)
+   q(self.v,'GET',diag,status=403)
+   self.assertEqual(q(b,'GET',pb+'/payroll-readiness')['counts']['drafts'],0)
+   from deploy import snapshot
+   from integrity_report import inspect
+   from pathlib import Path
+   backup=Path(self.tmp.name)/'payroll-backup.sqlite3'
+   snapshot(base.erp.DB,backup)
+   report=inspect(backup)
+   self.assertTrue(report['ok'],report)
+   import subprocess,sys
+   cli=subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/'integrity_report.py'),str(backup)],capture_output=True,text=True)
+   self.assertEqual(cli.returncode,0,cli.stdout+cli.stderr)
+   original=base.erp.DB
+   try:
+    base.erp.DB=backup
+    base.erp.init();base.erp.init()
+    self.assertEqual(q(a,'GET',diag),check)
+    self.assertEqual(q(a,'GET',exchange+'/'+str(eid))['digest'],preview['digest'])
+    self.assertEqual(q(a,'GET',pa+'/payroll-reports'+params)['totals']['net_cents'],131273)
+   finally:
+    base.erp.DB=original
    return
   q(self.v,'POST',approval,{**req13,'revision':2,'action':'return'})
   self.assertEqual(q(a,'GET',approval)['state'],'returned')
