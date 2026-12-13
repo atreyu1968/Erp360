@@ -1,0 +1,7 @@
+ERP360 Local — entorno autónomo
+
+Abra el Centro de Administración desde el menú Inicio. Inicie ERP360 en modo local para configurar el primer usuario.
+
+Los datos, las copias, las versiones y los intérpretes privados utilizados por las versiones instaladas permanecen en %LOCALAPPDATA%\ERP360. Desinstalar la distribución no los elimina. El ejecutable no instala Python globalmente.
+
+No elimine manualmente los intérpretes de runtimes mientras existan versiones que los utilicen.

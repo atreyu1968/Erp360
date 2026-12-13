@@ -1,4 +1,4 @@
-param([string]$OutputDirectory = "", [string]$Compiler = "")
+param([string]$OutputDirectory = "", [string]$Compiler = "", [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'dist\windows' }
@@ -23,9 +23,35 @@ try {
     foreach ($name in @('ERP360.iss','ABRIR_CENTRO.bat','ANTES_DE_INSTALAR.txt','DESPUES_DE_INSTALAR.txt')) {
         Copy-Item (Join-Path $PSScriptRoot $name) $stage
     }
-    & $Compiler '/Qp' "/DAppVersion=$version" "/O$OutputDirectory" (Join-Path $stage 'ERP360.iss')
+    $defines = @("/DAppVersion=$version")
+    $suffix = ''
+    if ($Offline) {
+        $base = (& python -c "import sys; assert sys.version_info[:2]==(3,12); print(sys.base_prefix)").Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Se requiere Python 3.12 completo de 64 bits' }
+        $runtime = Join-Path $stage 'runtime'
+        New-Item -ItemType Directory -Path $runtime | Out-Null
+        foreach ($name in @('DLLs','Lib','tcl','python.exe','pythonw.exe','python3.dll','python312.dll','LICENSE.txt')) {
+            Copy-Item -LiteralPath (Join-Path $base $name) -Destination $runtime -Recurse
+        }
+        Get-ChildItem -LiteralPath $base -Filter 'vcruntime*.dll' -File | Copy-Item -Destination $runtime
+        $site = Join-Path $runtime 'Lib\site-packages'
+        if (Test-Path $site) { Remove-Item -LiteralPath $site -Recurse -Force }
+        New-Item -ItemType Directory -Path $site | Out-Null
+        & (Join-Path $runtime 'python.exe') -I -c "import tkinter,sqlite3,venv,ensurepip,struct; assert struct.calcsize('P')==8"
+        if ($LASTEXITCODE -ne 0) { throw 'Runtime autónomo incompleto' }
+        $wheels = Join-Path $stage 'wheels'
+        New-Item -ItemType Directory -Path $wheels | Out-Null
+        & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el repositorio de ruedas' }
+        foreach ($name in @('offline_bootstrap.py','ANTES_OFFLINE.txt','DESPUES_OFFLINE.txt','ABRIR_OFFLINE.bat')) {
+            Copy-Item (Join-Path $PSScriptRoot $name) $stage
+        }
+        $defines += '/DOffline=1'
+        $suffix = '-Offline'
+    }
+    & $Compiler '/Qp' @defines "/O$OutputDirectory" (Join-Path $stage 'ERP360.iss')
     if ($LASTEXITCODE -ne 0) { throw "ISCC terminó con código $LASTEXITCODE" }
-    $exe = Join-Path $OutputDirectory "ERP360-Local-Setup-$version.exe"
+    $exe = Join-Path $OutputDirectory "ERP360-Local-Setup-$version$suffix.exe"
     if (-not (Test-Path $exe -PathType Leaf)) { throw 'No se generó el instalador' }
     $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($exe))" | Set-Content -Encoding ascii "$exe.sha256"

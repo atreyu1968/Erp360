@@ -68,7 +68,7 @@ internal sealed class ERP360Service : ServiceBase
             if (scmWait) RequestAdditionalTime(20000);
             if (p.WaitForExit(10000)) return;
         }
-        throw new TimeoutException("ERP360 did not stop in time; inspect server logs before maintenance.");
+        throw new System.TimeoutException("ERP360 did not stop in time; inspect server logs before maintenance.");
     }
     protected override void OnStop() { StopChild(true); }
     protected override void OnShutdown()

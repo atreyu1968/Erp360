@@ -1,6 +1,11 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
 #endif
+#ifdef Offline
+  #define SetupSuffix "-Offline"
+#else
+  #define SetupSuffix ""
+#endif
 [Setup]
 AppId={{A09D0770-CB46-463A-99A1-1D07C7E36001}
 AppName=ERP360 Business Suite Local
@@ -16,13 +21,18 @@ MinVersion=10.0
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
-OutputBaseFilename=ERP360-Local-Setup-{#AppVersion}
+OutputBaseFilename=ERP360-Local-Setup-{#AppVersion}{#SetupSuffix}
 UninstallDisplayName=ERP360 Local - Distribución
 SetupLogging=yes
 CloseApplications=no
 RestartApplications=no
+#ifdef Offline
+InfoBeforeFile=ANTES_OFFLINE.txt
+InfoAfterFile=DESPUES_OFFLINE.txt
+#else
 InfoBeforeFile=ANTES_DE_INSTALAR.txt
 InfoAfterFile=DESPUES_DE_INSTALAR.txt
+#endif
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -32,7 +42,14 @@ Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; Flags
 
 [Files]
 Source: "payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef Offline
+Source: "runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "wheels\*"; DestDir: "{app}\wheels"; Flags: ignoreversion recursesubdirs
+Source: "offline_bootstrap.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "ABRIR_OFFLINE.bat"; DestDir: "{app}"; DestName: "ABRIR_CENTRO.bat"; Flags: ignoreversion
+#else
 Source: "ABRIR_CENTRO.bat"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{group}\ERP360 - Centro de Administración"; Filename: "{app}\ABRIR_CENTRO.bat"; WorkingDir: "{app}"
@@ -48,23 +65,31 @@ var
   ResultCode: Integer;
 begin
   Result := '';
+#ifndef Offline
   if not Exec('py.exe', '-3.12 -c "import tkinter, venv, sqlite3"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Result := 'Instala Python 3.12 para Windows con el lanzador py y Tkinter antes de continuar.'
   else if ResultCode <> 0 then
     Result := 'No se encuentra Python 3.12 con Tkinter, venv y SQLite. Instálalo antes de continuar.';
+#endif
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Args, Target: String;
+  Args, Target, Interpreter: String;
 begin
   if CurStep = ssPostInstall then
   begin
     Target := ExpandConstant('{localappdata}\ERP360');
+#ifdef Offline
+    Interpreter := ExpandConstant('{app}\runtime\python.exe');
+    Args := '"' + ExpandConstant('{app}\offline_bootstrap.py') + '" --target "' + Target + '"';
+#else
+    Interpreter := 'py.exe';
     Args := '-3.12 "' + ExpandConstant('{app}\deploy.py') + '" install --target "' + Target + '"';
+#endif
     WizardForm.StatusLabel.Caption := 'Preparando el entorno ERP360 y verificando los datos. No cierre esta ventana.';
-    if not ExecAndLogOutput('py.exe', Args, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
+    if not ExecAndLogOutput(Interpreter, Args, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
       RaiseException('No se pudo ejecutar el instalador de ERP360. Consulte el registro de instalación.');
     if ResultCode <> 0 then
       RaiseException('ERP360 no pudo completar la instalación. Detenga los procesos ERP360 y revise el registro. Los datos no se eliminan.');

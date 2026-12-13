@@ -220,7 +220,10 @@ def install(root):
         shutil.copy2(source/'requirements.txt',release/'requirements.txt')
         shutil.copytree(source/'static',release/'static')
         venv.EnvBuilder(with_pip=True).create(release/'.venv')
-        subprocess.run([str(py(release)),'-m','pip','install','-r',str(release/'requirements.txt')],check=True)
+        wheelhouse=os.environ.get('ERP360_OFFLINE_WHEELS')
+        pip_args=['--no-index','--find-links',str(Path(wheelhouse).resolve()),'--only-binary=:all:'] if wheelhouse else []
+        if wheelhouse and not Path(wheelhouse).is_dir():raise RuntimeError('No se encuentra el repositorio local de dependencias')
+        subprocess.run([str(py(release)),'-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(release/'requirements.txt')],check=True)
         copy=backup(root)
         with tempfile.TemporaryDirectory(prefix='erp360-check-') as tmp:
             check=Path(tmp)/'test.sqlite3'

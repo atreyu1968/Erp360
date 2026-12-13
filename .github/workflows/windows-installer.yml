@@ -9,7 +9,11 @@ permissions:
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [online, offline]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,7 +30,9 @@ jobs:
           if (-not (Test-Path $iscc)) { throw 'ISCC.exe no encontrado' }
       - name: Compile installer and checksum
         shell: pwsh
-        run: ./installer/build.ps1
+        run: |
+          if ('${{ matrix.edition }}' -eq 'offline') { ./installer/build.ps1 -Offline }
+          else { ./installer/build.ps1 }
       - name: Install, update and uninstall on disposable runner
         shell: pwsh
         run: |
@@ -37,6 +43,11 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'erp360-setup.log'
           $p = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')) -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 100; throw "Instalación fallida: $($p.ExitCode)" }
+          if ('${{ matrix.edition }}' -eq 'offline') {
+            $runtime = (Get-Content (Join-Path $target 'runtime-path.txt') -Raw).Trim()
+            if (-not (Test-Path $runtime)) { throw 'No existe entorno autónomo' }
+            if (-not $runtime.StartsWith((Join-Path $target 'runtimes'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Runtime fuera de la instalación' }
+          }
           $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
           $release = Join-Path (Join-Path $target 'releases') $first.release
           $python = Join-Path $release '.venv\Scripts\python.exe'
@@ -56,8 +67,13 @@ jobs:
           & python -c "import sqlite3,os; c=sqlite3.connect(os.environ['ERP_DB']); assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'; c.close()"
           if ($LASTEXITCODE -ne 0) { throw 'No se conservaron los datos' }
           if (-not (Get-ChildItem (Join-Path $target 'backups') -Filter '*.sqlite3')) { throw 'No se conserva copia preventiva' }
+          if ('${{ matrix.edition }}' -eq 'offline') {
+            $runtime = (Get-Content (Join-Path $target 'runtime-path.txt') -Raw).Trim()
+            & $runtime -I (Join-Path $target 'deploy.py') check --target $target
+            if ($LASTEXITCODE -ne 0) { throw 'La instalación privada no funciona tras desinstalar la distribución' }
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: ERP360-Local-Windows-Setup-unsigned
+          name: ERP360-Local-Windows-Setup-${{ matrix.edition }}-unsigned
           path: dist/windows/*
           if-no-files-found: error
