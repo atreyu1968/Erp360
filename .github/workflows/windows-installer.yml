@@ -55,6 +55,10 @@ jobs:
           $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
           $release = Join-Path (Join-Path $target 'releases') $first.release
           $python = Join-Path $release '.venv\Scripts\python.exe'
+          $audit = Get-Content (Join-Path $release 'INSTALLED-COMPONENTS.json') -Raw | ConvertFrom-Json
+          if (-not $audit.environment_ok -or $audit.commercial_clearance -ne $false -or $audit.packages.Count -lt 10) { throw 'Inventario instalado inválido' }
+          & $python -I (Join-Path $target 'deploy.py') runtime-audit --target $target
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnóstico de entorno fallido' }
           $env:ERP_DB = Join-Path $target 'data\erp.sqlite3'
           Push-Location $release
           try {
