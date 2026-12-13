@@ -1754,7 +1754,7 @@ async function payrollInputs(base,allow,i,revision=null){
  if(!editable)return;
  $('pcadd').disabled=!available.length;$('pcadd').onclick=()=>{try{const x=available.find(v=>v.id===Number($('f_concept').value)),amount_cents=payrollCents($('f_amount').value);if(!x)return;const next=list.filter(v=>v.code!==x.code);next.push({...x,amount_cents});render(next)}catch(e){toast(e.message)}};
  $('fields').querySelectorAll('[data-pcremove]').forEach(b=>b.onclick=()=>render(list.filter(x=>x.id!==Number(b.dataset.pcremove))));
- $('pcsave').onclick=async()=>{const b=$('pcsave');b.disabled=true;try{await api(path,'PUT',{revision:d.revision,items:list.map(x=>({concept_id:x.id,amount_cents:x.amount_cents}))});if(base===p()&&g===modalGeneration)payrollInputs(base,allow,i)}catch(e){if(base===p()&&g===modalGeneration){toast(e.message);b.disabled=false}}};
+ $('pcsave').onclick=async()=>{const b=$('pcsave'),screen=modalGeneration;b.disabled=true;try{await api(path,'PUT',{revision:d.revision,items:list.map(x=>({concept_id:x.id,amount_cents:x.amount_cents}))});if(base===p()&&screen===modalGeneration)payrollInputs(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}};
  function render(next){
   // Keep the original revision for all local edits; no silent refresh of optimistic revision.
   const body=$('fields');const tables=body.querySelectorAll('table');
