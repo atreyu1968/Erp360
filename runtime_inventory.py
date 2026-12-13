@@ -1,5 +1,7 @@
 """Read-only inventory of the actual ERP360 Python environment."""
 import argparse
+import csv
+import io
 import importlib.metadata as md
 import json
 import platform
@@ -37,7 +39,11 @@ def collect(requirements, distributions):
         key=normalize(name)
         if key in packages:raise ValueError('Distribución duplicada: '+key)
         notices=[]
-        for file in d.files or ():
+        # Python 3.13 may omit missing files from Distribution.files.
+        # RECORD is the installation evidence, including files now missing.
+        record=d.read_text('RECORD')
+        files=(row[0] for row in csv.reader(io.StringIO(record)) if row and row[0]) if record is not None else (d.files or ())
+        for file in files:
             path=str(file).replace('\\','/')
             parts=path.split('/')
             if not any(p.endswith('.dist-info') for p in parts):continue
