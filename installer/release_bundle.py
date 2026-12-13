@@ -56,17 +56,89 @@ def assemble(incoming,output,version,schema,source_sha,run_id,run_attempt):
     except BaseException:
         shutil.rmtree(output);raise
 
+def verify_candidate(folder, expected_commit):
+    """Check a downloaded candidate against an independently obtained commit.
+
+    This detects inconsistent or corrupted packages, not malicious replacements
+    of both manifest and packages. It is not a digital signature check.
+    """
+    folder=Path(folder)
+    if not re.fullmatch(r'[0-9a-f]{40}',expected_commit):
+        raise ValueError('Revisión esperada inválida')
+    def regular(name):
+        p=folder/name
+        if p.is_symlink() or not p.is_file():
+            raise ValueError('Falta fichero regular: '+name)
+        return p
+    def unique_keys(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:raise ValueError('Clave JSON duplicada: '+key)
+            result[key]=value
+        return result
+    manifest_path=regular('MANIFEST.json')
+    if manifest_path.stat().st_size>65536:raise ValueError('Manifiesto demasiado grande')
+    m=json.loads(manifest_path.read_text(encoding='utf-8'),object_pairs_hook=unique_keys)
+    if not isinstance(m,dict) or set(m)!={'product','version','schema','source_commit','workflow_run_id','workflow_run_attempt','distribution','commercial_ready','packages'}:
+        raise ValueError('Estructura de manifiesto inválida')
+    if m['product']!='ERP360 Local' or m['distribution']!='unsigned-test-candidate' or m['commercial_ready'] is not False:
+        raise ValueError('No es un candidato de ensayo Local sin firma')
+    if m['source_commit']!=expected_commit:raise ValueError('Revisión distinta de la esperada')
+    version=m['version']
+    if not isinstance(version,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}',version):
+        raise ValueError('Versión inválida')
+    if type(m['schema']) is not int or m['schema']<1:raise ValueError('Esquema inválido')
+    for key in ('workflow_run_id','workflow_run_attempt'):
+        if not isinstance(m[key],str) or not re.fullmatch(r'[0-9]{1,30}',m[key]):
+            raise ValueError('Identificador de ejecución inválido')
+    expected={'online':f'ERP360-Local-Setup-{version}.exe','offline':f'ERP360-Local-Setup-{version}-Offline.exe','portable':f'ERP360-Local-Portable-{version}-x64.zip'}
+    if not isinstance(m['packages'],list) or len(m['packages'])!=3:
+        raise ValueError('Se requieren exactamente tres paquetes')
+    seen=set()
+    lines=[]
+    for e in m['packages']:
+        if not isinstance(e,dict) or set(e)!={'edition','filename','sha256','bytes'}:
+            raise ValueError('Entrada de paquete inválida')
+        edition=e['edition']
+        if not isinstance(edition,str) or edition not in expected or edition in seen or e['filename']!=expected[edition]:
+            raise ValueError('Edición o nombre de paquete inválido')
+        seen.add(edition)
+        digest=e['sha256']
+        if not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest) or type(e['bytes']) is not int or e['bytes']<=0:
+            raise ValueError('Metadatos de paquete inválidos')
+        p=regular(expected[edition])
+        if p.stat().st_size!=e['bytes'] or sha256(p)!=digest:
+            raise ValueError('Paquete alterado o incompleto: '+edition)
+        lines.append(f"{digest}  {p.name}")
+    checksum=regular('SHA256SUMS.txt')
+    if checksum.stat().st_size>65536:raise ValueError('Listado de sumas demasiado grande')
+    if sorted(checksum.read_text(encoding='ascii').splitlines())!=sorted(lines):
+        raise ValueError('SHA256SUMS.txt no coincide con el manifiesto')
+    if {p.name for p in folder.iterdir()}!={*expected.values(),'MANIFEST.json','SHA256SUMS.txt'}:
+        raise ValueError('Contenido inesperado en candidato')
+    return m
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--incoming',type=Path,required=True)
-    parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--verify',type=Path,help='Verificar carpeta descargada sin ejecutar binarios')
+    parser.add_argument('--incoming',type=Path)
+    parser.add_argument('--output',type=Path)
     parser.add_argument('--source-sha',required=True)
-    parser.add_argument('--run-id',required=True)
-    parser.add_argument('--run-attempt',required=True)
+    parser.add_argument('--run-id')
+    parser.add_argument('--run-attempt')
     a=parser.parse_args()
+    if a.verify is not None:
+        if any(x is not None for x in (a.incoming,a.output,a.run_id,a.run_attempt)):
+            parser.error('--verify no admite parámetros de ensamblado')
+        print(json.dumps(verify_candidate(a.verify,a.source_sha),ensure_ascii=False,indent=2))
+        print('Integridad comprobada; candidato sin firma, no autorizado para uso comercial.')
+        return
+    if any(x is None for x in (a.incoming,a.output,a.run_id,a.run_attempt)):
+        parser.error('Faltan parámetros de ensamblado')
     actual=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     if actual!=a.source_sha:raise ValueError('Checkout distinto de la revisión de la ejecución')
     version,schema=metadata(ROOT)
-    print(json.dumps(assemble(a.incoming,a.output,version,schema,a.source_sha,a.run_id,a.run_attempt),ensure_ascii=False,indent=2))
+    assemble(a.incoming,a.output,version,schema,a.source_sha,a.run_id,a.run_attempt)
+    print(json.dumps(verify_candidate(a.output,a.source_sha),ensure_ascii=False,indent=2))
 
 if __name__=='__main__':main()
