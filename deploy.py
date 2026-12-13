@@ -1,5 +1,5 @@
 """Versioned local/server installation. Run only on a trusted host."""
-import argparse, contextlib, datetime, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, venv
+import argparse, contextlib, datetime, json, os, re, secrets, shutil, sqlite3, ssl, subprocess, sys, tempfile, threading, time, venv
 from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
@@ -258,17 +258,29 @@ def stop_unattended(root):
         return
     raise RuntimeError('No hay servidor autónomo en ejecución')
 
-def start(root,host,port,secure,managed=False,unattended=False):
+def tls_pair(cert,key):
+    if (cert is None)!=(key is None):raise ValueError('HTTPS requiere certificado y clave privada')
+    if cert is None:return []
+    cert=Path(cert).expanduser().resolve();key=Path(key).expanduser().resolve()
+    if not cert.is_file() or not key.is_file() or cert==key:raise ValueError('Selecciona certificado y clave privada PEM distintos')
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(str(cert),str(key),password=lambda:'')
+    return ['--ssl-certfile',str(cert),'--ssl-keyfile',str(key)]
+
+def start(root,host,port,secure,managed=False,unattended=False,cert=None,key=None):
+    ssl_args=tls_pair(cert,key)
+    secure=secure or bool(ssl_args)
     release,m=active(root);db=database(root)
     old=schema(db)
     if old is not None and old>m['schema']:raise RuntimeError('La base pertenece a una versión posterior; arranque rechazado')
     if old is not None and old<m['schema']:backup(root)
     verify(release,db)
-    if unattended and host=='0.0.0.0':
+    if host not in ('127.0.0.1','localhost','::1'):
         with contextlib.closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True)) as c:
             if not c.execute('SELECT 1 FROM users LIMIT 1').fetchone():raise RuntimeError('Configura primero ERP360 en modo local')
     if host not in ('127.0.0.1','localhost','::1'):
-        print('AVISO: limita el acceso a la LAN de confianza; para redes externas utiliza proxy HTTPS y cookie segura.',flush=True)
+        print('AVISO: limita el acceso a la LAN de confianza; no expongas el puerto a Internet.',flush=True)
+    if ssl_args:print('HTTPS directo; cookies seguras habilitadas.',flush=True)
     print(f'ERP360 {m["version"]} · {host}:{port}',flush=True)
     d=policy(root);stop=threading.Event()
     worker=None
@@ -282,7 +294,7 @@ def start(root,host,port,secure,managed=False,unattended=False):
             (root/'server-stop.json').unlink(missing_ok=True)
             write_json(root/'server-state.json',{'token':token,'host':host,'port':port})
             cmd.extend(['--stop-file',str(root/'server-stop.json'),'--token',token])
-        subprocess.run([*cmd,'--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
+        subprocess.run([*cmd,'--host',host,'--port',str(port),*ssl_args],cwd=release,env=env_for(db,secure),check=True)
     finally:
         stop.set()
         if worker:worker.join()
@@ -296,7 +308,9 @@ def main():
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
-    parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
+    parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS; automático con TLS directo')
+    parser.add_argument('--ssl-certfile',type=Path)
+    parser.add_argument('--ssl-keyfile',type=Path)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--managed',action='store_true',help='Canal de parada por stdin; solo para el centro local')
     mode.add_argument('--unattended',action='store_true',help='Servidor autónomo; parada mediante fichero local')
@@ -318,6 +332,7 @@ def main():
         parser.error('--output requiere recover')
     if args.action!='restore' and args.confirm_restore:
         parser.error('--confirm-restore requiere restore')
+    if (args.ssl_certfile is not None or args.ssl_keyfile is not None) and args.action!='start':parser.error('TLS requiere start')
     if (args.managed or args.unattended) and args.action!='start':parser.error('El modo de servidor requiere start')
     if args.unattended and args.host not in ('127.0.0.1','0.0.0.0'):parser.error('Modo autónomo: dirección no admitida')
     if not 1<=args.port<=65535:parser.error('Puerto inválido')
@@ -328,7 +343,7 @@ def main():
             if args.action=='install':
                 if root==SOURCE or not (SOURCE/'app.py').is_file():raise RuntimeError('Ejecuta install desde una distribución y elige otro directorio de destino')
                 install(root)
-            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie,args.managed,args.unattended)
+            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie,args.managed,args.unattended,args.ssl_certfile,args.ssl_keyfile)
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)

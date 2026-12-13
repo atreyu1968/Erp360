@@ -1,6 +1,10 @@
 """Local, trusted-host administration console. No remote administration or shell commands."""
 import argparse
 import json
+import http.client
+import re
+import socket
+import ssl
 import urllib.request
 import os
 import queue
@@ -36,14 +40,55 @@ def save_network(root,host,port):
         deploy.active(root)
         deploy.write_json(Path(root)/'server-config.json',{'host':host,'port':port})
 
-def probe(port):
+def tls_config(root):
+    path=Path(root)/'tls-config.json'
+    if not path.exists():return None
+    d=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(d,dict) or set(d)!={'certificate','key','hostname','ca'} or not all(isinstance(v,str) for v in d.values()) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',d['hostname']):
+        raise ValueError('Configuración TLS inválida')
+    if not Path(d['certificate']).is_absolute() or not Path(d['key']).is_absolute() or (d['ca'] and not Path(d['ca']).is_absolute()):raise ValueError('Rutas TLS no absolutas')
+    return d
+
+def save_tls(root,certificate,key,hostname,ca=''):
+    with deploy.locked(root):
+        deploy.active(root)
+        if not certificate and not key:
+            (Path(root)/'tls-config.json').unlink(missing_ok=True)
+            return
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',hostname):raise ValueError('Nombre DNS o IPv4 inválido')
+        pair=deploy.tls_pair(certificate or None,key or None)
+        cafile=str(Path(ca).expanduser().resolve()) if ca else ''
+        ssl.create_default_context(cafile=cafile or None)
+        deploy.write_json(Path(root)/'tls-config.json',{'certificate':pair[1],'key':pair[3],'hostname':hostname,'ca':cafile})
+
+def tls_args(root):
+    d=tls_config(root)
+    return deploy.tls_pair(d['certificate'],d['key']) if d else []
+
+def server_url(root):
+    d=tls_config(root)
+    return ('https://'+d['hostname'] if d else 'http://127.0.0.1')+':'+str(network(root)['port'])
+
+def probe(port,tls=None):
     """Check response on loopback; not an authentication or instance identity proof."""
     try:
+        if tls:
+            ctx=ssl.create_default_context(cafile=tls['ca'] or None)
+            with socket.create_connection(('127.0.0.1',port),timeout=.6) as raw:
+                with ctx.wrap_socket(raw,server_hostname=tls['hostname']) as connection:
+                    client=http.client.HTTPConnection(tls['hostname'],port,timeout=.6)
+                    client.sock=connection
+                    try:
+                        client.request('GET','/api/setup')
+                        with client.getresponse() as response:
+                            d=json.loads(response.read(4096))
+                            return response.status==200 and isinstance(d,dict) and type(d.get('needed')) is bool
+                    finally:client.close()
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(f'http://127.0.0.1:{port}/api/setup',timeout=0.6) as response:
             d=json.loads(response.read(4096))
             return response.status==200 and isinstance(d,dict) and type(d.get('needed')) is bool
-    except (OSError,ValueError,TypeError):return False
+    except (OSError,ValueError,TypeError,http.client.HTTPException):return False
 
 def status(root):
     root=Path(root).resolve()
@@ -61,7 +106,7 @@ def status(root):
 
 def main():
     import tkinter as tk
-    from tkinter import ttk,filedialog,messagebox
+    from tkinter import ttk,filedialog,messagebox,simpledialog
     parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
     args=parser.parse_args()
@@ -89,7 +134,7 @@ def main():
             s=status(root)
             own=server is not None and server.poll() is None
             auto=deploy.unattended_state(root) if s['occupied'] else None
-            service=('Parada solicitada' if stopping else ('Proceso propio · responde HTTP' if probe(network(root)['port']) else 'Proceso propio · esperando HTTP')) if own else (('Autónomo · responde HTTP' if probe(auto['port']) else 'Autónomo · sin respuesta HTTP') if auto else ('Bloqueo ocupado (proceso externo o mantenimiento)' if s['occupied'] else 'Bloqueo libre'))
+            service=('Parada solicitada' if stopping else ('Proceso propio · responde al servicio' if probe(network(root)['port'],tls_config(root)) else 'Proceso propio · esperando respuesta')) if own else (('Autónomo · responde al servicio' if probe(auto['port'],tls_config(root)) else 'Autónomo · sin respuesta verificada') if auto else ('Bloqueo ocupado (proceso externo o mantenimiento)' if s['occupied'] else 'Bloqueo libre'))
             state.set(f"Versión {s['version']} · Esquema {s['schema']} · "+service+' · '+('Base existente' if s['database_exists'] else 'Sin base inicializada'))
             return s
         except Exception as e:
@@ -121,11 +166,11 @@ def main():
         if not s or s['occupied'] or busy or (server is not None and server.poll() is None):return
         try:
             cfg=network(root)
-            if cfg['host']=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se habilitará HTTP en todas las interfaces. Solo red de confianza, firewall y configuración inicial ya realizada. No expongas el puerto a Internet. ¿Continuar?',default='no'):return
+            if cfg['host']=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se habilitará acceso en todas las interfaces. Solo red de confianza, firewall y configuración inicial ya realizada. Usa HTTPS de confianza para datos reales. ¿Continuar?',default='no'):return
             if cfg['host']=='0.0.0.0' and not s['database_exists']:
                 raise ValueError('Inicializa el sistema primero en modo local')
-            if probe(cfg['port']):raise ValueError('El puerto ya responde como un ERP; no se iniciará otro')
-            server=subprocess.Popen(command(root,'start','--managed','--host',cfg['host'],'--port',cfg['port']),cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env={**os.environ,'PYTHONIOENCODING':'utf-8'})
+            if probe(cfg['port'],tls_config(root)):raise ValueError('El puerto ya responde como un ERP; no se iniciará otro')
+            server=subprocess.Popen(command(root,'start','--managed','--host',cfg['host'],'--port',cfg['port'],*tls_args(root)),cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env={**os.environ,'PYTHONIOENCODING':'utf-8'})
             stopping=False
             proc=server
             def watch():
@@ -149,7 +194,26 @@ def main():
             append('Configuración guardada; se aplicará en el siguiente arranque.')
         except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
     def open_erp():
-        webbrowser.open('http://127.0.0.1:'+str(network(root)['port']))
+        webbrowser.open(server_url(root))
+    def configure_tls():
+        cert=filedialog.askopenfilename(parent=window,title='Certificado PEM del servidor')
+        if not cert:return
+        key=filedialog.askopenfilename(parent=window,title='Clave privada PEM del servidor')
+        if not key:return
+        name=simpledialog.askstring('HTTPS','Nombre DNS o IPv4 incluido en el certificado',parent=window)
+        if not name:return
+        ca=''
+        if messagebox.askyesno('HTTPS','¿Seleccionar CA privada de confianza para el diagnóstico local?',default='no'):
+            ca=filedialog.askopenfilename(parent=window,title='Certificado de CA PEM')
+            if not ca:return
+        try:
+            save_tls(root,cert,key,name,ca)
+            append('HTTPS guardado. Instala la CA de confianza en los terminales si es privada. Reinicia el servidor.')
+        except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
+    def disable_tls():
+        if messagebox.askyesno('HTTPS','¿Desactivar HTTPS? HTTP no protege las comunicaciones. Solo para pruebas locales.',default='no'):
+            try:save_tls(root,'','','');append('HTTPS desactivado; se aplicará al arrancar.')
+            except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def task_change(action):
@@ -178,10 +242,10 @@ def main():
         execute('backup-policy','--interval-hours',h,'--keep',k)
     def add(text,fn,n):
         b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
-    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore),('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))]):add(label,fn,n)
+    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore),('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status')),('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls)]):add(label,fn,n)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
-    ttk.Radiobutton(net,text='Red local (HTTP)',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
+    ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
     ttk.Label(net,text='Puerto').grid(row=0,column=2,padx=4)
     ttk.Entry(net,textvariable=port,width=7).grid(row=0,column=3,padx=4)
     b=ttk.Button(net,text='Guardar red',command=save_config);b.grid(row=0,column=4,padx=4);buttons.append(b)

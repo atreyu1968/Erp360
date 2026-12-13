@@ -195,4 +195,47 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     unrelated=logdir/'manual.log';unrelated.write_text('manual')
     server_task.prune_logs(logdir,1)
     assert not old.exists() and logs[0].is_file() and active_log.is_file() and unrelated.is_file()
-    print('Installation, server lifecycles, scheduled task definition and log retention verified')
+    # Disposable test certificate; trust only this CA and enforce the IP SAN.
+    cert=Path(tmp)/'cert.pem';key=Path(tmp)/'key.pem'
+    generate="""import datetime,ipaddress,sys
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes,serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+k=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+n=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'ERP360 CI')])
+now=datetime.datetime.now(datetime.timezone.utc)
+c=x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now-datetime.timedelta(days=1)).not_valid_after(now+datetime.timedelta(days=1)).add_extension(x509.BasicConstraints(ca=True,path_length=None),critical=True).add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('127.0.0.1'))]),critical=False).sign(k,hashes.SHA256())
+open(sys.argv[1],'wb').write(c.public_bytes(serialization.Encoding.PEM))
+open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+"""
+    subprocess.run([str(active_release(target)[0]/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')),'-c',generate,str(cert),str(key)],check=True)
+    admin.save_tls(target,str(cert),str(key),'127.0.0.1',str(cert))
+    tls=admin.tls_config(target)
+    assert admin.server_url(target)==f'https://127.0.0.1:{port}'
+    try:admin.save_tls(target,str(cert),str(cert),'127.0.0.1')
+    except ValueError:pass
+    else:raise AssertionError('Clave incompatible aceptada')
+    assert admin.tls_config(target)==tls
+    with subprocess.Popen(admin.command(target,'start','--managed','--host','127.0.0.1','--port',port,*admin.tls_args(target)),cwd=target,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,encoding='utf-8') as server:
+        try:
+            deadline=time.monotonic()+45
+            while not admin.probe(port,tls) and server.poll() is None and time.monotonic()<deadline:time.sleep(.25)
+            assert server.poll() is None and admin.probe(port,tls)
+            assert not admin.probe(port,{**tls,'hostname':'wrong.invalid'})
+            assert not admin.probe(port,{**tls,'ca':''})
+            assert not admin.probe(port)
+            import urllib.request,ssl
+            context=ssl.create_default_context(cafile=str(cert))
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context))
+            request=urllib.request.Request(admin.server_url(target)+'/api/setup',data=json.dumps({'email':'tls-test@example.org','password':'SyntheticTest123!'}).encode(),headers={'Content-Type':'application/json','x-erp-request':'1'})
+            with opener.open(request,timeout=5) as response:
+                assert 'Secure' in response.headers['Set-Cookie']
+        finally:
+            if server.poll() is None:
+                server.stdin.write('STOP\n');server.stdin.flush();server.stdin.close()
+                server.wait(timeout=45)
+        assert server.returncode==0
+    admin.save_tls(target,'','','')
+    assert admin.tls_config(target) is None
+    print('Installation, server lifecycles, HTTPS verification and secure cookie verified')

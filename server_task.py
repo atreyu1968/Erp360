@@ -31,7 +31,7 @@ def main():
     fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     with os.fdopen(fd,'w',encoding='utf-8') as log:
         print('ERP360 inicio autónomo UTC '+stamp,file=log,flush=True)
-        cmd=admin.command(root,'start','--unattended','--host',cfg['host'],'--port',cfg['port'])
+        cmd=admin.command(root,'start','--unattended','--host',cfg['host'],'--port',cfg['port'],*admin.tls_args(root))
         try:
             rc=subprocess.run(cmd,cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONIOENCODING':'utf-8','PYTHONUNBUFFERED':'1'}).returncode
         except OSError as e:

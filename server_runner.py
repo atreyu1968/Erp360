@@ -13,9 +13,11 @@ def main():
     parser.add_argument('--port',required=True,type=int)
     parser.add_argument('--stop-file',type=Path)
     parser.add_argument('--token')
+    parser.add_argument('--ssl-certfile')
+    parser.add_argument('--ssl-keyfile')
     args=parser.parse_args()
     if bool(args.stop_file)!=bool(args.token):parser.error('Canal de parada incompleto')
-    server=uvicorn.Server(uvicorn.Config('app:app',host=args.host,port=args.port,timeout_graceful_shutdown=30))
+    server=uvicorn.Server(uvicorn.Config('app:app',host=args.host,port=args.port,timeout_graceful_shutdown=30,ssl_certfile=args.ssl_certfile,ssl_keyfile=args.ssl_keyfile))
     def listen():
         if args.stop_file:
             while not server.should_exit:
