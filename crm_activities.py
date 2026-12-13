@@ -4,7 +4,8 @@ from fastapi import Request, HTTPException
 from accounting_periods import parse_date
 from crm_opportunities import access, get as opportunity, origin, latest as opportunity_latest, OPEN
 
-from crm_acl import require_opportunity,filter_sql
+from crm_acl import require_opportunity,ids
+from crm_activity_planning import COLS,normalize_plan,check_overlap,activity_filter,require_activity,effective_owner
 
 KINDS=('tarea','llamada','correo','reunion','visita')
 STATES=('pendiente','realizada','cancelada')
@@ -89,14 +90,13 @@ def validate_origin(c,co,opportunity_id,x):
             raise HTTPException(409,'Origen no disponible')
     return p
 
-def event(c,u,co,i,rev,x):
-    c.execute("""INSERT INTO crm_activity_events(company_id,activity_id,revision,kind,title,due_date,state,note,actor)
-        VALUES(?,?,?,?,?,?,?,?,?)""",(co,i,rev,*[x[k] for k in ('kind','title','due_date','state','note')],u['id']))
+def event(c,u,co,i,rev,x,plan):
+    c.execute('INSERT INTO crm_activity_events(company_id,activity_id,revision,kind,title,due_date,state,note,actor,'+','.join(COLS)+') VALUES('+','.join('?' for _ in range(9+len(COLS)))+')',(co,i,rev,*[x[k] for k in ('kind','title','due_date','state','note')],u['id'],*[plan[k] for k in COLS]))
     audit(c,u,co,'crm.activity.'+x['state'],f'{i}/{rev}')
     return {'id':i,'revision':rev}
 
 def create(co:int,r:Request,d:dict):
-    if set(d)!=FIELDS|{'opportunity_id'} or type(d['opportunity_id']) is not int:
+    if set(d)-{'plan'}!=FIELDS|{'opportunity_id'} or type(d['opportunity_id']) is not int:
         raise HTTPException(422,'Oportunidad inválida')
     x=normalize({k:d[k] for k in FIELDS})
     if x['state']!='pendiente':
@@ -105,25 +105,29 @@ def create(co:int,r:Request,d:dict):
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
         require_opportunity(c,u,co,d['opportunity_id'])
         validate_origin(c,co,d['opportunity_id'],x)
+        plan=normalize_plan(c,u,co,d['opportunity_id'],x['due_date'],d.get('plan'))
+        check_overlap(c,co,d['opportunity_id'],None,plan)
         i=c.execute('INSERT INTO crm_activities(company_id,opportunity_id,created_by) VALUES(?,?,?)',
             (co,d['opportunity_id'],u['id'])).lastrowid
-        return event(c,u,co,i,1,x)
+        return event(c,u,co,i,1,x,plan)
 
 def edit(co:int,i:int,r:Request,d:dict):
-    if set(d)!=FIELDS|{'revision'} or type(d['revision']) is not int:
+    if set(d)-{'plan'}!=FIELDS|{'revision'} or type(d['revision']) is not int:
         raise HTTPException(422,'Revisión inválida')
     x=normalize({k:d[k] for k in FIELDS})
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
-        h=get(c,co,i);require_opportunity(c,u,co,h['opportunity_id']);v=latest(c,co,i)
+        h=get(c,co,i);require_activity(c,u,co,h);v=latest(c,co,i)
         if v['revision']!=d['revision'] or v['state']!='pendiente':
             raise HTTPException(409,'Revisión modificada o actividad cerrada')
         if x['state']!='pendiente' and any(x[k]!=v[k] for k in ('kind','title','due_date')):
             raise HTTPException(422,'Cierra la actividad sin modificar su planificación')
         validate_origin(c,co,h['opportunity_id'],x)
-        if all(x[k]==v[k] for k in FIELDS):
+        plan=normalize_plan(c,u,co,h['opportunity_id'],x['due_date'],d.get('plan'),v,x['state']!='pendiente')
+        if x['state']=='pendiente':check_overlap(c,co,h['opportunity_id'],i,plan)
+        if all(x[k]==v[k] for k in FIELDS) and all(plan[k]==v[k] for k in COLS):
             raise HTTPException(409,'Sin cambios')
-        return event(c,u,co,i,v['revision']+1,x)
+        return event(c,u,co,i,v['revision']+1,x,plan)
 
 def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|None=None,
             opportunity_id:int|None=None,overdue:bool=False,offset:int=0):
@@ -140,20 +144,21 @@ def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|Non
           AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x
             WHERE x.company_id=t.company_id AND x.activity_id=t.id)
           WHERE t.company_id=?"""
-        args=[co];extra,params=filter_sql(c,u,co,'t.opportunity_id');sql+=extra;args+=params
+        args=[co];extra,params=activity_filter(c,u,co);sql+=extra;args+=params
         for value,clause in [(state,'e.state=?'),(a,'e.due_date>=?'),(b,'e.due_date<=?'),
                              (opportunity_id,'t.opportunity_id=?')]:
             if value is not None:sql+=' AND '+clause;args.append(value)
         if overdue:sql+=" AND e.state='pendiente' AND e.due_date<?";args.append(today)
         n=c.execute('SELECT COUNT(*)'+sql,args).fetchone()[0]
-        items=rows(c,'SELECT t.id,t.opportunity_id,e.revision,e.kind,e.title,e.due_date,e.state,e.note'+sql+
-            ' ORDER BY e.due_date,t.id LIMIT ? OFFSET ?',args+[PAGE,offset])
+        items=rows(c,'SELECT t.id,t.opportunity_id,e.revision,e.kind,e.title,e.due_date,e.state,e.note,'+','.join('e.'+k for k in COLS)+sql+
+            ' ORDER BY e.due_date,COALESCE(e.start_time,\'\'),t.id LIMIT ? OFFSET ?',args+[PAGE,offset])
         return {'items':[{**v,'overdue':v['state']=='pendiente' and v['due_date']<today} for v in items],
             'count':n,'offset':offset,'page_size':PAGE,'today':today}
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
-        h=get(c,co,i);require_opportunity(c,u,co,h['opportunity_id'])
-        return {'activity':{**dict(latest(c,co,i)),'id':i,'opportunity_id':h['opportunity_id']},
+        c.execute('BEGIN');u=access(c,r,co)
+        h=get(c,co,i);require_activity(c,u,co,h);v=latest(c,co,i)
+        p=ids(c,u,co);_,owner=effective_owner(c,co,h['opportunity_id'],v)
+        return {'activity':{**dict(v),'id':i,'opportunity_id':h['opportunity_id'],'effective_owner_id':owner,'can_open_opportunity':p is None or h['opportunity_id'] in p},
             'history':rows(c,'SELECT * FROM crm_activity_events WHERE company_id=? AND activity_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
