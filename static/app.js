@@ -2601,7 +2601,7 @@ async function managementDashboard(base,o,filters){
  modal('Cuadro de mando de dirección','<p class="notice">'+esc(d.note)+'</p>'+
  '<div class="recordgrid">'+field('start','Desde','date')+field('end','Hasta','date')+
  (o.years.length?select('year','Ejercicio',[['none','Sin ejercicio'],...o.years.map(v=>[v.id,v.label])])+select('budget','Presupuesto aprobado',[['none','Sin presupuesto'],...o.budgets.filter(v=>v.year_id===Number(filters.year_id)).map(v=>[v.id,v.code+' · '+v.name])])+field('cut','Corte contable (opcional)','number',false,'min="0" step="1"'):'')+'</div>'+
- link('mdrun','Actualizar cuadro de mando')+
+ link('mdrun','Actualizar cuadro de mando')+link('mdkpi','Indicadores y objetivos KPI')+
  formatSection('economics','Resultados económicos',v=>cards([['Ingresos contabilizados',money(v.income_cents)],['Gastos contabilizados',money(v.expense_cents)],['Resultado grupos 6/7',money(v.margin_cents)],['Margen',pct(v.margin_bp)]])+link('mdaccount','Contabilidad'))+
  formatSection('budget','Ejecución presupuestaria',v=>cards([['Resultado previsto',money(v.totals.planned_margin_cents)],['Resultado realizado',money(v.totals.actual_margin_cents)],['Desviación',money(v.totals.margin_variance_cents)],['Alertas',Object.values(v.alerts).reduce((a,b)=>a+b,0)]])+link('mdbudget','Ver ejecución presupuestaria'))+
  formatSection('sales','Actividad comercial',v=>table(['Tipo de documento','Cantidad'],v.documents.map(x=>[esc(x.kind),x.n])))+
@@ -2617,6 +2617,7 @@ async function managementDashboard(base,o,filters){
  $('f_budget').replaceChildren(new Option('Sin presupuesto','none'),...o.budgets.filter(v=>v.year_id===y?.id).map(v=>new Option(v.code+' · '+v.name,v.id)));
  if(y){$('f_start').value=y.start_date;$('f_end').value=y.start_date<=today&&today<y.end_date?today:y.end_date}$('f_cut').value='';
  };
+ $('mdkpi').onclick=()=>managementKpis(base,o,{start:d.start,end:d.end,...(filters.year_id?{year_id:filters.year_id}:{}),...(filters.as_of!==undefined?{as_of:filters.as_of}:{})});
  $('mdrun').onclick=()=>{if(!$('form').reportValidity())return;const next={start:$('f_start').value,end:$('f_end').value};
  if($('f_year')&&$('f_year').value!=='none')next.year_id=$('f_year').value;
  if($('f_budget')&&$('f_budget').value!=='none')next.budget_id=$('f_budget').value;
@@ -2627,5 +2628,53 @@ async function managementDashboard(base,o,filters){
  if($('mdprofit'))$('mdprofit').onclick=()=>managementProfitability(base,{start:d.start,end:d.end,batch_cut:sections.profitability.data.batch_cut});
  if($('mdtreasury'))$('mdtreasury').onclick=()=>go('Tesorería');
  if($('mdstock'))$('mdstock').onclick=()=>go('Almacenes');
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const kpiStates={met:'Cumplido',warning:'En tolerancia',missed:'Incumplido',unknown:'Indeterminado',no_goal:'Sin objetivo'};
+function kpiValue(v,unit,difference=false){
+ if(v===null||v===undefined)return '—';
+ return unit==='EUR'?eur(v):unit==='percent'?(v/100).toLocaleString('es-ES',{maximumFractionDigits:2})+(difference?' pp':' %'):v.toLocaleString('es-ES');
+}
+async function managementKpis(base,o,filters){
+ const g=++modalGeneration,path=base+'/management/kpis';
+ try{const d=await api(path+'?'+new URLSearchParams(filters));if(base!==p()||g!==modalGeneration)return;
+ const params={start:d.start,end:d.end};for(const k of ['year_id','as_of','compare_start','compare_end','compare_year_id'])if(d[k]!==null)params[k]=d[k];
+ const url=fmt=>'/api'+path+'/export?'+new URLSearchParams({...params,format:fmt});
+ const years=[['none','Sin ejercicio'],...o.years.map(v=>[v.id,v.label])];
+ const counts=Object.fromEntries(Object.keys(kpiStates).map(k=>[k,d.items.filter(v=>v.status===k).length]));
+ modal('Indicadores y objetivos KPI','<p class="notice">'+esc(d.note)+'</p>'+
+ '<div class="recordgrid">'+field('start','Desde','date')+field('end','Hasta','date')+
+ (o.years.length?select('year','Ejercicio',years)+field('cut','Corte contable','number',false,'min="0" step="1"'):'')+
+ field('compare_start','Comparar desde','date',false)+field('compare_end','Comparar hasta','date',false)+(o.years.length?select('compare_year','Ejercicio anterior',years):'')+'</div>'+
+ '<button type="button" class="mini" id="kpirun">Actualizar indicadores</button>'+
+ '<div class="cards">'+Object.entries(counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(kpiStates[k])+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ table(['Indicador','Valor','Objetivo','Estado','Anterior','Diferencia','Acción'],d.items.map(v=>[esc(v.name),esc(kpiValue(v.value,v.unit)),v.goal?.active?esc(kpiValue(v.goal.target,v.unit)):'—',esc(kpiStates[v.status]),esc(kpiValue(v.previous,v.unit)),esc(kpiValue(v.difference,v.unit,true)),'<button type="button" class="mini" data-kpi="'+v.metric+'">Ver objetivo</button>']))+
+ '<p><a download href="'+esc(url('xlsx'))+'">Descargar Excel</a> · <a download href="'+esc(url('pdf'))+'">Descargar PDF</a></p>'+
+ '<button type="button" class="mini" id="kpiback">Volver al cuadro de mando</button>',null);
+ $('save').classList.add('hidden');
+ prefill({start:d.start,end:d.end,year:d.year_id??'none',cut:d.as_of??'',compare_start:d.compare_start??'',compare_end:d.compare_end??'',compare_year:d.compare_year_id??'none'});
+ $('kpirun').onclick=()=>{if(!$('form').reportValidity())return;const x={start:$('f_start').value,end:$('f_end').value};
+ if($('f_year')&&$('f_year').value!=='none')x.year_id=$('f_year').value;
+ if($('f_cut')&&$('f_cut').value!=='')x.as_of=$('f_cut').value;
+ if($('f_compare_start').value||$('f_compare_end').value){if(!$('f_compare_start').value||!$('f_compare_end').value){toast('Indica ambas fechas comparativas');return}x.compare_start=$('f_compare_start').value;x.compare_end=$('f_compare_end').value;if($('f_compare_year')&&$('f_compare_year').value!=='none')x.compare_year_id=$('f_compare_year').value}
+ managementKpis(base,o,x)};
+ $('kpiback').onclick=()=>managementDashboard(base,o,{start:d.start,end:d.end,...(d.year_id===null?{}:{year_id:d.year_id}),...(d.as_of===null?{}:{as_of:d.as_of})});
+ $('fields').querySelectorAll('[data-kpi]').forEach(b=>b.onclick=()=>kpiGoal(base,o,params,d.items.find(v=>v.metric===b.dataset.kpi)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function kpiGoal(base,o,params,v){
+ const g=++modalGeneration,path=base+'/management/kpis/goals/'+v.metric+'?'+new URLSearchParams({start:params.start,end:params.end});
+ try{const h=await api(path);if(base!==p()||g!==modalGeneration)return;
+ const latest=h.items[0],scale=v.unit==='count'?1:100,unit=v.unit==='EUR'?'€':v.unit==='percent'?'%':'unidades',can=access('gestion',true);
+ modal(v.name,'<p>'+esc(params.start)+' / '+esc(params.end)+'</p><p class="notice">'+esc(v.note||'Fuente sin dato verificable en este ámbito.')+'</p>'+
+ (can?field('target','Objetivo ('+unit+')','number',true,'step="'+(scale===1?'1':'0.01')+'"')+
+ select('direction','Cumplimiento',[['min','Igual o superior'],['max','Igual o inferior']])+field('tolerance','Tolerancia ('+unit+')','number',true,'min="0" step="'+(scale===1?'1':'0.01')+'"')+
+ select('active','Estado',[['true','Activo'],['false','Desactivado']])+field('reason','Motivo'):'')+
+ '<h3>Historial de objetivos</h3>'+table(['Revisión','Objetivo','Tolerancia','Estado','Motivo'],h.items.map(x=>[x.revision,esc(kpiValue(x.target,v.unit)),esc(kpiValue(x.tolerance,v.unit)),x.active?'Activo':'Desactivado',esc(x.reason)]))+
+ '<button type="button" class="mini" id="kpigoalback">Volver</button>',
+ can?f=>{const target=Math.round(Number(f.target)*scale),tolerance=Math.round(Number(f.tolerance)*scale);if(!Number.isSafeInteger(target)||!Number.isSafeInteger(tolerance))throw Error('Importe inválido');return api(path,'PUT',{revision:latest?.revision||0,goal:{target,tolerance,direction:f.direction,active:f.active==='true'},reason:f.reason})}:null);
+ if(can)prefill({target:(latest?.target??0)/scale,tolerance:(latest?.tolerance??0)/scale,direction:latest?.direction||v.default_direction,active:String(latest?.active??true)});else $('save').classList.add('hidden');
+ $('kpigoalback').onclick=()=>managementKpis(base,o,params);
  }catch(e){if(base===p())toast(e.message)}
 }
