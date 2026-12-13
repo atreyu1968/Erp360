@@ -57,6 +57,11 @@ try {
         $defines += '/DOffline=1'
         $suffix = '-Offline'
     }
+    $inventoryArgs = @('--requirements', (Join-Path $root 'requirements.txt'), '--output', (Join-Path $payload 'COMPONENTS.json'))
+    if ($Offline) { $inventoryArgs += @('--edition', 'offline', '--wheels', $wheels, '--runtime', $runtime) }
+    else { $inventoryArgs += @('--edition', 'online') }
+    & python (Join-Path $PSScriptRoot 'component_inventory.py') @inventoryArgs
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo inventariar la distribución' }
     & $Compiler '/Qp' @defines "/O$OutputDirectory" (Join-Path $stage 'ERP360.iss')
     if ($LASTEXITCODE -ne 0) { throw "ISCC terminó con código $LASTEXITCODE" }
     $exe = Join-Path $OutputDirectory "ERP360-Local-Setup-$version$suffix.exe"
