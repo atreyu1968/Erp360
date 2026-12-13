@@ -3273,10 +3273,10 @@ async function crmCampaignDetail(base,i,filters={},offset=0){
  modal(v.code+' · '+v.name,'<p class="notice">'+esc(crmCampaignStates[v.state])+' · Revisión '+v.revision+' · No se realizan envíos automáticos.</p>'+
  table(['Campo','Valor'],[['Objetivo',esc(v.objective)],['Canal',esc(crmCampaignChannels[v.channel])],['Inicio',esc(v.start_date)],['Fin',esc(v.end_date)],['Presupuesto previsto',eur(v.budget_cents)],['Centro',v.center_id??'General'],['Responsable',v.owner_id??'Sin asignar']])+
  (crmTeamAdmin()&&crmCampaignTransitions[v.state]?'<button type="button" class="mini" id="campaignedit">Editar campaña</button>':'')+
- '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button> <button type="button" class="mini" id="campaignactions">Acciones y respuestas</button> <button type="button" class="mini" id="campaigncosts">Control económico</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
+ '<button type="button" class="mini" id="campaignrecipients">Destinatarios</button> <button type="button" class="mini" id="campaignactions">Acciones y respuestas</button> <button type="button" class="mini" id="campaigncosts">Control económico</button> <button type="button" class="mini" id="campaignattribution">Conversiones</button>'+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
  '<button type="button" class="mini" id="campaignback">Volver a campañas</button>',null);
  $('save').classList.add('hidden');if($('campaignedit'))$('campaignedit').onclick=()=>crmCampaignForm(base,v);
- $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);$('campaignactions').onclick=()=>crmCampaignActions(base,v);$('campaigncosts').onclick=()=>crmCampaignCosts(base,v);
+ $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);$('campaignrecipients').onclick=()=>crmRecipientList(base,v);$('campaignactions').onclick=()=>crmCampaignActions(base,v);$('campaigncosts').onclick=()=>crmCampaignCosts(base,v);$('campaignattribution').onclick=()=>crmCampaignAttribution(base,v);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 async function crmCampaignForm(base,v=null){
@@ -3390,12 +3390,13 @@ async function crmRecipientList(base,camp,offset=0){
  const d=await api(base+'/crm/campaigns/'+camp.id+'/recipients?offset='+offset);if(base!==p()||g!==modalGeneration)return;
  modal('Destinatarios · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(crmRecipientLabels[k])+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  (crmTeamAdmin()&&['borrador','planificada'].includes(camp.state)&&['email','telefono','mixta'].includes(camp.channel)?'<button type="button" class="mini" id="recipientimport">Preparar desde segmento</button>':'')+
- table(['Nombre','Canal','Destino registrado','Estado actual','Acción'],d.items.map(v=>[esc(v.name),v.channel==='email'?'Correo':'Teléfono',esc(v.destination),esc(crmRecipientLabels[v.effective_state]),(crmTeamAdmin()&&v.effective_state!=='excluded'?'<button type="button" class="mini" data-recipient-exclude="'+v.id+'">Excluir</button> ':'')+(crmTeamAdmin()&&['activa','pausada','finalizada','cancelada'].includes(camp.state)?'<button type="button" class="mini" data-recipient-action="'+v.id+'">Registrar acción</button>':'')]))+
+ table(['Nombre','Canal','Destino registrado','Estado actual','Acción'],d.items.map(v=>[esc(v.name),v.channel==='email'?'Correo':'Teléfono',esc(v.destination),esc(crmRecipientLabels[v.effective_state]),(crmTeamAdmin()&&v.effective_state!=='excluded'?'<button type="button" class="mini" data-recipient-exclude="'+v.id+'">Excluir</button> ':'')+(crmTeamAdmin()&&['activa','pausada','finalizada','cancelada'].includes(camp.state)?'<button type="button" class="mini" data-recipient-action="'+v.id+'">Registrar acción</button> <button type="button" class="mini" data-recipient-attribution="'+v.id+'">Vincular oportunidad</button>':'')]))+
  '<div class="actionbar"><button type="button" class="mini" id="recipientprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="recipientnext">Siguiente</button><button type="button" class="mini" id="recipientback">Campaña</button></div>',null);
  $('save').classList.add('hidden');$('recipientback').onclick=()=>crmCampaignDetail(base,camp.id);
  $('recipientprev').disabled=offset===0;$('recipientnext').disabled=offset+d.page_size>=d.count;
  $('recipientprev').onclick=()=>crmRecipientList(base,camp,Math.max(0,offset-d.page_size));$('recipientnext').onclick=()=>crmRecipientList(base,camp,offset+d.page_size);
  if($('recipientimport'))$('recipientimport').onclick=()=>crmRecipientSelect(base,camp);
+ $('fields').querySelectorAll('[data-recipient-attribution]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.recipientAttribution));if(v)crmAttributionOptions(base,camp,v)});
  $('fields').querySelectorAll('[data-recipient-action]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.recipientAction));if(v)crmCampaignActionForm(base,camp,v)});
  $('fields').querySelectorAll('[data-recipient-exclude]').forEach(b=>b.onclick=()=>modal('Excluir destinatario','<p class="notice">La exclusión conserva el historial y no se deshace mediante otra importación.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/recipients/'+b.dataset.recipientExclude+'/exclude','POST',{reason:f.reason})));
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
@@ -3489,4 +3490,43 @@ function crmCampaignCostReverse(base,camp,v){
  modal('Rectificar coste','<p class="notice">Se conserva el registro original y se crea una contrapartida por '+esc(eur(v.amount_cents))+'. No se modifica la contabilidad. Para corregir un importe, registra después el coste correcto.</p>'+
  field('date','Fecha de rectificación','date',true)+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/costs/'+v.id+'/reverse','POST',{campaign_revision:camp.revision,request_key:key,date:f.date,reason:f.reason}));
  prefill({date:crmLocalDay()});
+}
+
+function crmMetricPercent(bp){return bp===null?'No disponible':(bp/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %'}
+async function crmCampaignAttribution(base,camp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/'+camp.id+'/attribution?offset='+offset);if(base!==p()||g!==modalGeneration)return;const m=d.metrics;
+ const money=v=>v===null?'No disponible':eur(v);
+ const kpis=[['Oportunidades vinculadas',m.opportunities],['Filas preparadas',m.prepared_rows],['Filas convertidas',m.converted_rows],['Conversión por fila',crmMetricPercent(m.conversion_bp)],['Tasa de cierre ganado',crmMetricPercent(m.win_bp)],['Coste por fila con acción saliente',money(m.cost_per_contact_cents)],['Coste por oportunidad',money(m.cost_per_opportunity_cents)],['Importe estimado ganado',eur(m.won_estimate_cents)],['Cartera abierta ponderada',eur(m.open_weighted_cents)],['Coste neto declarado',eur(m.net_cost_cents)],['Estimación ganada / coste',m.won_estimate_to_cost_bp===null?'No disponible':(m.won_estimate_to_cost_bp/10000).toLocaleString('es-ES',{maximumFractionDigits:2})+'×'],['ROI real','No disponible']];
+ modal('Conversiones · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+kpis.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<h3>Oportunidades por estado</h3>'+table(['Estado','Cantidad','Importe estimado'],Object.entries(m.stages).map(([k,v])=>[esc(opportunityStages[k]),v.count,eur(v.amount_cents)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="attrrecipients">Destinatarios</button><button type="button" class="mini" id="attrhistory">Historial de atribución</button></div>'+
+ table(['Oportunidad','Estado','Importe','Motivo','Acción'],d.items.map(v=>[esc(v.title),esc(opportunityStages[v.stage]),eur(v.amount_cents),esc(v.reason),'<button type="button" class="mini" data-attr-view="'+v.opportunity_id+'">Ver</button> '+(crmTeamAdmin()?'<button type="button" class="mini" data-attr-revoke="'+v.opportunity_id+'">Revocar vínculo</button>':'')]))+
+ '<div class="actionbar"><button type="button" class="mini" id="attrprev">Anterior</button><span>'+d.count+' oportunidades</span><button type="button" class="mini" id="attrnext">Siguiente</button><button type="button" class="mini" id="attrback">Campaña</button></div>',null);
+ $('save').classList.add('hidden');$('attrrecipients').onclick=()=>crmRecipientList(base,camp);$('attrhistory').onclick=()=>crmAttributionHistory(base,camp);$('attrback').onclick=()=>crmCampaignDetail(base,camp.id);
+ $('attrprev').disabled=offset===0;$('attrnext').disabled=offset+d.page_size>=d.count;$('attrprev').onclick=()=>crmCampaignAttribution(base,camp,Math.max(0,offset-d.page_size));$('attrnext').onclick=()=>crmCampaignAttribution(base,camp,offset+d.page_size);
+ $('fields').querySelectorAll('[data-attr-view]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.attrView)));
+ $('fields').querySelectorAll('[data-attr-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.opportunity_id===Number(b.dataset.attrRevoke));if(v)modal('Revocar atribución','<p class="notice">Se retira el vínculo del cálculo, sin borrar la oportunidad ni su historial.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/attribution/'+v.opportunity_id+'/revoke','POST',{revision:v.revision,campaign_revision:camp.revision,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmAttributionOptions(base,camp,v,q='',offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/'+camp.id+'/attribution/options?'+new URLSearchParams({recipient_row_id:v.id,q,offset}));if(base!==p()||g!==modalGeneration)return;
+ modal('Vincular oportunidad · '+v.name,'<p class="notice">'+esc(d.note||'Selecciona una oportunidad del mismo destinatario, aún no atribuida. La vinculación es manual y exclusiva.')+'</p>'+
+ '<div class="actionbar">'+field('attrq','Buscar oportunidad','text',false,'maxlength="150"')+'<button type="button" class="mini" id="attroptionsfilter">Buscar</button></div>'+
+ table(['Oportunidad','Estado','Importe','Acción'],d.items.map(x=>[esc(x.title),esc(opportunityStages[x.stage]),eur(x.amount_cents),'<button type="button" class="mini" data-attr-link="'+x.id+'">Vincular</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="attroptionsprev">Anterior</button><span>'+d.count+' oportunidades</span><button type="button" class="mini" id="attroptionsnext">Siguiente</button><button type="button" class="mini" id="attroptionsback">Destinatarios</button></div>',null);
+ $('save').classList.add('hidden');prefill({attrq:q});$('attroptionsfilter').onclick=()=>crmAttributionOptions(base,camp,v,$('f_attrq').value);
+ $('attroptionsprev').disabled=offset===0;$('attroptionsnext').disabled=offset+d.page_size>=d.count;
+ $('attroptionsprev').onclick=()=>crmAttributionOptions(base,camp,v,q,Math.max(0,offset-d.page_size));$('attroptionsnext').onclick=()=>crmAttributionOptions(base,camp,v,q,offset+d.page_size);$('attroptionsback').onclick=()=>crmRecipientList(base,camp);
+ $('fields').querySelectorAll('[data-attr-link]').forEach(b=>b.onclick=()=>{const x=d.items.find(z=>z.id===Number(b.dataset.attrLink));if(x)modal('Confirmar atribución','<p>'+esc(x.title)+'</p><p class="notice">Justifica la relación comercial. No acredita causalidad ni registra ingresos.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/attribution','POST',{revision:x.attribution_revision,campaign_revision:camp.revision,opportunity_id:x.id,recipient_row_id:v.id,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmAttributionHistory(base,camp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/'+camp.id+'/attribution/history?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Historial de atribución','<p class="notice">Vínculos y revocaciones conservados sin modificación.</p>'+table(['Oportunidad','Rev.','Estado','Motivo','Registro'],d.items.map(v=>[v.opportunity_id,v.revision,v.state==='linked'?'Vinculada':'Revocada',esc(v.reason),esc(v.created)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="attrhistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="attrhistnext">Siguiente</button><button type="button" class="mini" id="attrhistback">Conversiones</button></div>',null);
+ $('save').classList.add('hidden');$('attrhistprev').disabled=offset===0;$('attrhistnext').disabled=offset+d.page_size>=d.count;$('attrhistprev').onclick=()=>crmAttributionHistory(base,camp,Math.max(0,offset-d.page_size));$('attrhistnext').onclick=()=>crmAttributionHistory(base,camp,offset+d.page_size);$('attrhistback').onclick=()=>crmCampaignAttribution(base,camp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
