@@ -37,14 +37,65 @@ class AccountingCycle(base.V03):
    self.assertIsNone(q(a,'GET',path)['next'])
   x=q(a,'GET',pa+'/accounting/audit');self.assertTrue(x['structural_ok'],x['checks']);self.assertFalse(any(x['pending'].values()))
   d=q(a,'GET',pa+'/accounting/statements?year_id='+str(y));self.assertEqual(d['profit_loss']['result'],-132000);self.assertEqual(d['balance']['difference'],0)
+  # Fiscal and management reports must survive the statutory-style closing
+  # entries without treating technical regularization as operational turnover.
+  tax_path=pa+'/accounting/tax-books?start='+jan+'&end='+end
+  tax_before=q(a,'GET',tax_path)
+  self.assertEqual(tax_before['pending'],[])
+  self.assertEqual(tax_before['issues'],[])
+  self.assertEqual(tax_before['reconciliation'],{'input':700,'output':700,'expected_input':700,'expected_output':700})
+  self.assertFalse(tax_before['official_ready'])
+  budget_path=pa+'/management/budgets'
+  period=q(a,'GET',pa+'/accounting/years/'+str(y))['periods'][0]['id']
+  planned=[dict(period_id=period,account_id=chart[code],center_id=None,planned_cents=amount) for code,amount in [('700',10000),('600',10000),('625',10000),('681',120000)]]
+  created=q(a,'POST',budget_path,dict(year_id=y,code='CIERRE-CICLO',name='Presupuesto anual de ensayo',items=planned,reason='Control transversal'))
+  uid=q(a,'POST',pa+'/users',dict(email='cycle-budget-review@example.org',password=base.PW,role='consulta'))['id']
+  permissions={k:'none' for k in base.erp.MODULES}
+  permissions.update(contabilidad='read',gestion='read',gestion_aprobacion='write')
+  q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions=permissions))
+  q(self.v,'POST','/api/login',dict(email='cycle-budget-review@example.org',password=base.PW))
+  bp=budget_path+'/'+str(created['id'])
+  q(self.v,'POST',bp+'/approve',dict(revision=1,digest=created['digest'],reason='Revisión independiente'))
+  comparison=bp+'/comparison'
+  budget_before=q(a,'GET',comparison)
+  self.assertEqual(budget_before['revision'],2)
+  self.assertEqual(budget_before['totals']['actual_margin_cents'],-132000)
+  self.assertEqual(budget_before['totals']['planned_margin_cents'],-130000)
+  self.assertEqual(budget_before['totals']['margin_variance_cents'],-2000)
+  analytics=pa+'/management/analytics'
+  dim=q(a,'POST',analytics+'/dimensions',dict(code='CIERRE',name='Centro de coste de ensayo'))['id']
+  params='?year_id='+str(y)+'&dimension_id='+str(dim)
+  analytic_before=q(a,'GET',analytics+'/report'+params)
+  self.assertTrue(analytic_before['reconciled'])
+  self.assertEqual(analytic_before['totals']['margin_cents'],-132000)
   year_end.YearEnd.lock(self,y)
   path=pa+'/accounting/year-end/'+str(y);v=q(a,'POST',path+'/preview',{'next_year_id':nxt})
   q(a,'POST',path+'/close',{'next_year_id':nxt,'confirm':True,'reviewed_adjustments':True,'reason':'Ciclo completo','request_key':'cycle-close-year-0001','preview_hash':v['preview_hash']})
   old=q(a,'GET',pa+'/accounting/statements?year_id='+str(y));self.assertEqual(old['profit_loss']['result'],-132000)
   new=q(a,'GET',pa+'/accounting/statements?year_id='+str(nxt));self.assertEqual(new['balance']['equity'],68000);self.assertEqual(new['balance']['difference'],0)
+  self.assertTrue(old['archived_preclose'])
+  self.assertEqual(new['profit_loss']['result'],0)
+  self.assertEqual(q(a,'GET',tax_path),tax_before)
+  budget_after=q(a,'GET',comparison)
+  self.assertEqual(budget_after['totals'],budget_before['totals'])
+  self.assertEqual(budget_after['rows'],budget_before['rows'])
+  analytic_after=q(a,'GET',analytics+'/report'+params)
+  for key in ('totals','groups','line_count','reconciled'):
+   self.assertEqual(analytic_after[key],analytic_before[key],key)
+  self.assertEqual(q(a,'GET',analytics+'/report?year_id='+str(nxt)+'&dimension_id='+str(dim))['totals']['margin_cents'],0)
+  q(self.b,'GET',comparison,status=403)
+  q(self.b,'GET',tax_path,status=403)
+  q(self.b,'GET',analytics+'/report'+params,status=403)
   x=q(a,'GET',pa+'/accounting/audit');self.assertTrue(x['structural_ok'],x['checks']);self.assertFalse(x['production_ready'])
   self.assertTrue(inspect(base.erp.DB)['ok'])
   r=a.get(pa+'/accounting/reports?kind=cierre&format=xlsx&year_id='+str(y));self.assertEqual(r.status_code,200);self.assertIn('Apertura',load_workbook(io.BytesIO(r.content)).sheetnames)
+  import hashlib,json,zipfile
+  exported=a.get(pa+'/accounting/reports?kind=cierre&format=zip&year_id='+str(y))
+  self.assertEqual(exported.status_code,200)
+  with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+   manifest=json.loads(archive.read('manifest.json'))
+   self.assertEqual(set(manifest['files']),{'datos.json','informes.xlsx','informe.pdf'})
+   for name,meta in manifest['files'].items():self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(),meta['sha256'])
   q(self.b,'GET',pa+'/accounting/audit',status=403)
  def test_database_guards_and_audit(self):
   q=self.req;a=self.a;pa=self.pa
