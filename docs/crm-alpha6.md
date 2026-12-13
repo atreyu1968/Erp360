@@ -1,6 +1,6 @@
 # CRM Alfa 6 — Marketing y campañas
 
-Versión 0.11.0-alpha.6, esquema 103. Rama experimental dependiente de Alfa 5.
+Versión 0.11.0-alpha.6, esquema 104. Rama experimental dependiente de Alfa 5.
 
 ## Registro inicial
 - Campañas por empresa, código único, nombre, objetivo, canal, fechas, presupuesto previsto en céntimos, centro y responsable.
@@ -13,3 +13,7 @@ Versión 0.11.0-alpha.6, esquema 103. Rama experimental dependiente de Alfa 5.
 
 ## Límites
 El registro es de planificación manual. Activar una campaña no envía mensajes, no acredita consentimiento y no contabiliza gastos. No se restringen fechas de activación por reloj; las fechas son planificadas. Pendientes segmentación, autorización de comunicaciones, destinatarios, ejecución manual, costes reales, conversiones y retorno económico. Pruebas API incorporadas, pendientes de CI. No publicar antes de validar Alfa 5.
+
+## Segmentación comercial (esquema 104)
+
+Motor de segmentos reutilizables por empresa con código único, revisión optimista, estado activo/inactivo, historial protegido y filtros combinados mediante Y. Los clientes activos se filtran por nombre/correo, municipio, provincia, país y disponibilidad de correo/teléfono; los prospectos abiertos por nombre/correo, origen, estado y disponibilidad de datos. Los filtros geográficos solo se aplican al tipo cliente y los de origen/estado al tipo prospecto; se rechazan combinaciones ambiguas. Excluye clientes inactivos y prospectos convertidos o descartados; por defecto excluye prospectos marcados no contactar. La previsualización paginada puede mostrar bloqueados para revisión, nunca para envío. No presume autorización por datos de contacto ni por relación comercial; clientes y prospectos son candidatos no verificados. No se deduplican identidades entre ambos registros. Los segmentos son dinámicos; no constituyen una instantánea de destinatarios de campaña. Lectura bajo política global CRM; modificación por administrador. API /crm/segments y /preview; interfaz desde Campañas → Segmentos comerciales. Pruebas API añadidas, pendiente CI. Próximos bloques: registro de autorizaciones, listas de destinatarios con exclusiones y registro manual de acciones.
