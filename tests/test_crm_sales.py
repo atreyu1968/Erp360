@@ -109,3 +109,7 @@ class SalesTrace(base.V03):
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_sales_links WHERE quotation_id=?',(j,))
+
+  from integrity_report import inspect
+  report=inspect(base.erp.DB)
+  self.assertTrue(report['ok'],report)

@@ -9,3 +9,7 @@ Comprobación de secuencias, cambios no redundantes, pertenencia empresarial de 
 ## Marketing y comunicaciones
 
 El auditor de solo lectura verifica secuencias y transiciones de campañas, rectificaciones exactas de costes, existencia de interacciones de atribución, destinatarios y evidencia documental de comunicaciones, incluido levantamiento de bloqueos. Pruebas unitarias de reglas válidas e inválidas. No verifica jurídicamente el consentimiento, no compara destinos históricos con datos de contacto actuales y no reconstruye cronología de interacciones ni correspondencia completa de destinatario y oportunidad. Pendiente CI.
+
+## Integridad de ventas y orígenes financieros
+
+Verifica historial de vinculación/revocación, cliente de la oportunidad, cadena presupuesto–pedido–albarán–borrador, centro y empresa de todos los eslabones, preparación de factura y sus fuentes, serie, documento externo y asiento contabilizado. Las facturas agrupadas son válidas si sus fuentes comparten cliente y empresa. No exige emisión, contabilización ni cobro de toda oportunidad; reutiliza las comprobaciones generales de asientos y cartera de tesorería. Verifica la correspondencia de solicitudes idempotentes de presupuesto con el primer vínculo y el formato de su huella; no reconstruye un payload que no se conserva. Pruebas de reglas en memoria y auditoría de flujos legítimos de ventas/presupuestos. Pendiente CI.

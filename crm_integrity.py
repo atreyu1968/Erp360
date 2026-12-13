@@ -117,4 +117,6 @@ def checks(c):
         except Exception:result['crm_forecast_snapshot_integrity'].append({'company_id':v['company_id'],'snapshot_id':v['id']})
     from crm_marketing_integrity import checks as marketing_checks
     result.update(marketing_checks(c))
+    from crm_sales_integrity import checks as sales_checks
+    result.update(sales_checks(c))
     return result
