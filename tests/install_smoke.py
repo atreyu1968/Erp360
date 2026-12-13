@@ -174,4 +174,25 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     assert not (target/'server-stop.json').exists()
     logs=list((target/'logs').glob('server-*.log'))
     assert len(logs)==1 and 'ERP360 salida: 0' in logs[0].read_text(encoding='utf-8')
-    print('Installation, restore, managed and unattended server lifecycles verified')
+    # Task definition is tested without registering persistent jobs on CI.
+    import windows_task,server_task,xml.etree.ElementTree as ET
+    assert (target/'windows_task.py').is_file()
+    ns={'t':windows_task.NS}
+    definition=ET.fromstring(windows_task.task_xml(target,'S-1-5-21-1-2-3-1001',sys.executable))
+    assert definition.findtext('t:Principals/t:Principal/t:LogonType',namespaces=ns)=='InteractiveToken'
+    assert definition.findtext('t:Principals/t:Principal/t:RunLevel',namespaces=ns)=='LeastPrivilege'
+    assert definition.findtext('t:Triggers/t:LogonTrigger/t:UserId',namespaces=ns)=='S-1-5-21-1-2-3-1001'
+    assert definition.findtext('t:Settings/t:ExecutionTimeLimit',namespaces=ns)=='PT0S'
+    assert definition.findtext('t:Actions/t:Exec/t:WorkingDirectory',namespaces=ns)==str(target.resolve())
+    assert admin.command(target,'task-register','--confirm')[2:]==['register','--target',str(target.resolve()),'--confirm']
+    assert windows_task.task_name(target)!=windows_task.task_name(target/'otro')
+    try:windows_task.task_xml(target,'invalid',sys.executable)
+    except ValueError:pass
+    else:raise AssertionError('SID inválido aceptado')
+    logdir=target/'logs'
+    old=logdir/'server-20000101T000000Z-000001.log';old.write_text('old')
+    active_log=logdir/'server-20000101T000000Z-000001.running';active_log.write_text('running')
+    unrelated=logdir/'manual.log';unrelated.write_text('manual')
+    server_task.prune_logs(logdir,1)
+    assert not old.exists() and logs[0].is_file() and active_log.is_file() and unrelated.is_file()
+    print('Installation, server lifecycles, scheduled task definition and log retention verified')
