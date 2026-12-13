@@ -471,4 +471,6 @@ from crm_sales import register_crm_sales
 register_crm_sales(globals())
 from crm_quotes import register_crm_quotes
 register_crm_quotes(globals())
+from crm_profitability import register_crm_profitability
+register_crm_profitability(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
