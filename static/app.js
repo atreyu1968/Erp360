@@ -113,7 +113,7 @@ else if(active==='Recursos humanos'){
 else if(active==='Nóminas'){
  const base=p(),allow=access('nominas',true);
  html=hero('Nóminas',c.name+' · Preparación mensual de nóminas','')+
- '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button><button class="mini" id="payrollcatalog">Conceptos retributivos</button><button class="mini" id="payrollagreements">Convenios y tablas</button><button class="mini" id="payrollcontributions">Parámetros de cotización</button></div><div id="payrolllist"></div>';
+ '<p class="notice">Laboratorio: solo datos ficticios. Simulaciones internas; no calcula nóminas legales.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button><button class="mini" id="payrollcatalog">Conceptos retributivos</button><button class="mini" id="payrollagreements">Convenios y tablas</button><button class="mini" id="payrollcontributions">Parámetros de cotización</button></div><div id="payrolllist"></div>';
  post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow);$('payrollcatalog').onclick=()=>payrollCatalog(base,allow);$('payrollagreements').onclick=()=>payrollAgreements(base,allow);$('payrollcontributions').onclick=()=>payrollContributionCatalog(base,allow)};
 }
 else if(active==='Tesorería'){
@@ -1713,8 +1713,8 @@ async function payrollDetail(base,allow,i){
  try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;const x=d.inputs,w=x.worker,h=x.contract;
  modal('Borrador '+i,'<p class="notice">Sin cálculo salarial · '+(d.stale?'Cierre de origen desactualizado':'Cierre de origen vigente')+'</p>'+
  table(['Dato','Valor'],[['Mes',esc(x.month)],['Trabajador',esc(w.code+' · '+w.given_name+' '+w.surnames)],['Contrato',esc(h.code)],['Revisión de cierre',x.period_revision],['Minutos previstos',w.planned_minutes],['Segundos efectivos',w.worked_seconds_closed],['Vacaciones (días naturales)',w.vacation_days],['Permisos (días naturales)',w.permission_days],['Ausencias (días naturales)',w.absence_days],['Huella',esc(d.digest)]])+
- '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button><button type="button" class="mini" id="payrollsimulation">Simular cotizaciones</button><button type="button" class="mini" id="payrollwithholding">Simular IRPF</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
- $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);$('payrollsimulation').onclick=()=>payrollContributionSimulation(base,allow,i);$('payrollwithholding').onclick=()=>payrollWithholding(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button><button type="button" class="mini" id="payrollsimulation">Simular cotizaciones</button><button type="button" class="mini" id="payrollwithholding">Simular IRPF</button><button type="button" class="mini" id="payrollcalculation">Cálculo integrado</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
+ $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);$('payrollsimulation').onclick=()=>payrollContributionSimulation(base,allow,i);$('payrollwithholding').onclick=()=>payrollWithholding(base,allow,i);$('payrollcalculation').onclick=()=>payrollCalculation(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
  }catch(e){if(base===p())toast(e.message)}
 }
 
@@ -1867,5 +1867,23 @@ async function payrollWithholding(base,allow,i,revision=null){
  $('fields').querySelectorAll('[data-pw-rev]').forEach(b=>b.onclick=()=>payrollWithholding(base,allow,i,Number(b.dataset.pwRev)));
  if($('pwnew'))$('pwnew').onclick=()=>{modal('Nueva simulación de IRPF','<p class="notice">No introducir datos personales o familiares en la referencia. La fecha es una previsión, no acredita pago real.</p>'+field('payment_date','Fecha prevista de pago','date',true)+field('base','Base manual (€)','text',true,'inputmode="decimal"')+field('rate','Tipo manual (%)','text',true,'inputmode="decimal"')+field('reference','Referencia ficticia','text',true,'maxlength="300"'),
  v=>api(path,'POST',{revision:d.revision,input_revision:d.input_revision,payment_date:v.payment_date,base_cents:payrollScaled(v.base,2,1000000000),rate_bp:payrollScaled(v.rate,2,10000),reference:v.reference}));prefill({payment_date:x?.payment_date||d.month+'-01',base:x?(x.base_cents/100).toFixed(2):'',rate:x?(x.rate_bp/100).toFixed(2):'',reference:x?.reference||''})};
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function payrollCalculation(base,allow,i,revision=null){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/calculation';
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const x=d.calculation,t=x?.totals;
+ modal('Cálculo integrado · '+d.month,'<p class="notice">Simulación exclusivamente ficticia. No es una nómina oficial ni genera pagos. '+(d.outdated?'Cálculo histórico desactualizado.':'')+'</p>'+
+ (d.problems.length?'<h3>Requisitos pendientes</h3>'+table(['Comprobación'],d.problems.map(v=>[esc(v)])):'<p>Orígenes preparados para calcular.</p>')+
+ (t?'<h3>Revisión '+d.selected_revision+'</h3>'+table(['Concepto','Importe'],[['Devengos salariales',payrollEuro(t.salary_cents)],['Devengos extrasalariales',payrollEuro(t.non_salary_cents)],['Total devengado',payrollEuro(t.gross_cents)],['Deducciones manuales',payrollEuro(t.manual_deductions_cents)],['Cotizaciones trabajador',payrollEuro(t.worker_contributions_cents)],['IRPF simulado',payrollEuro(t.withholding_cents)],['Total deducciones',payrollEuro(t.deductions_cents)],['Líquido simulado',payrollEuro(t.net_cents)],['Cotizaciones empresa',payrollEuro(t.employer_contributions_cents)],['Coste empresarial parcial',payrollEuro(t.employer_cost_cents)]])+(t.negative_net?'<p class="notice">Líquido negativo: requiere revisión, no es importe pagadero.</p>':''):'<p>Sin cálculo guardado.</p>')+
+ '<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
+ (allow&&d.editable?'<label><input id="pcalcconfirm" type="checkbox"> Confirmo que las deducciones manuales no duplican IRPF ni cotizaciones.</label><button type="button" class="primary" id="pcalcsave">Guardar cálculo simulado</button>':'')+
+ '<h3>Historial de cálculos</h3>'+table(['Revisión','Entradas','Cotizaciones','IRPF','Acción'],d.history.map(v=>[v.revision,v.input_revision,v.contribution_revision,v.withholding_revision,'<button type="button" class="mini" data-calc-rev="'+v.revision+'">Consultar</button>']))+
+ (revision!==null?'<button type="button" class="mini" id="pcalclatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pcalcback">Volver al borrador</button>',null);
+ $('save').classList.add('hidden');$('pcalcback').onclick=()=>payrollDetail(base,allow,i);
+ if($('pcalclatest'))$('pcalclatest').onclick=()=>payrollCalculation(base,allow,i);
+ $('fields').querySelectorAll('[data-calc-rev]').forEach(b=>b.onclick=()=>payrollCalculation(base,allow,i,Number(b.dataset.calcRev)));
+ if($('pcalcsave')){$('pcalcsave').disabled=true;$('pcalcconfirm').onchange=()=>{$('pcalcsave').disabled=!$('pcalcconfirm').checked};$('pcalcsave').onclick=async()=>{const screen=modalGeneration,b=$('pcalcsave');b.disabled=true;try{await api(path,'POST',{revision:d.revision,...d.sources,confirm_no_double_count:true});if(base===p()&&screen===modalGeneration)payrollCalculation(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}}}
  }catch(e){if(base===p())toast(e.message)}
 }
