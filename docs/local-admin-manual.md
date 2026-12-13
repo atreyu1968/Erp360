@@ -1,0 +1,125 @@
+# ERP360 Business Suite Local
+## Manual de administración y explotación — candidato de ensayo 0.11.0-beta.2
+
+**Destinatario:** administrador de sistemas y responsable de implantación. **Motor:** SQLite, esquema 112. **Estado:** candidato de ensayo, no certificado para producción. La edición Enterprise y PostgreSQL quedan fuera de alcance.
+
+### 1. Arquitectura y responsabilidades
+
+Una instalación mantiene una sola base empresarial multiempresa en disco local. El proceso de aplicación es el único punto de acceso normal a SQLite; los terminales acceden mediante navegador. El equipo servidor puede actuar también como terminal. No colocar la base activa en SMB, NFS, carpetas de sincronización, almacenamiento extraíble inestable ni compartirla con programas externos. No arrancar dos servidores sobre la misma base.
+
+El administrador del sistema operativo protege el host, archivos, claves, red y copias. El superadministrador de ERP360 gestiona empresas y asignaciones; no adquiere automáticamente acceso a todos sus registros. Cada administrador de empresa gestiona las autorizaciones de su organización. Dar cuentas individuales, permisos mínimos y revisar bajas de personal. No compartir credenciales ni conceder acceso al sistema de archivos a los terminales.
+
+### 2. Selección de la distribución
+
+| Distribución | Requisito | Uso previsto |
+|---|---|---|
+| Offline x64 | Windows 10/11 x64 | Instalación convencional con entorno privado |
+| Online | Windows con Python 3.12, lanzador py, Tkinter y acceso a Internet | Instalación ligera |
+| Portable x64 | Windows x64, carpeta local escribible | Evaluación y traslado controlado de carpeta |
+
+Descargar desde una ejecución autorizada de GitHub Actions, comprobar MANIFEST.json, versión, commit y SHA256SUMS.txt. Los artefactos de ensayo no están firmados. Si no puede comprobarse su procedencia, no ejecutarlos; no desactivar la protección de Windows. La comprobación de hash no sustituye una firma de código. No usar datos de clientes reales durante el ensayo.
+
+En PowerShell, desde la carpeta que contiene los archivos extraídos:
+
+```powershell
+Get-FileHash .\ERP360-Local-Setup-0.11.0-beta.2-Offline.exe -Algorithm SHA256
+```
+
+Comparar los 64 caracteres del hash con la entrada exacta del manifiesto obtenido de una fuente de confianza. Si la versión cambia, sustituir el nombre por el real.
+
+### 3. Instalación, estructura y primer inicio
+
+Ejecutar el EXE correspondiente con el usuario que administrará la instalación. El instalador convencional no requiere elevación y no registra servicios ni abre puertos. Para Portable, extraer todo el ZIP a una carpeta nueva y ejecutar PORTABLE_WINDOWS.bat. No extraer sobre una instalación existente.
+
+| Ubicación | Función |
+|---|---|
+| %LOCALAPPDATA%\ERP360 Distribution | Distribución, accesos directos y desinstalador |
+| %LOCALAPPDATA%\ERP360 | Raíz persistente de instalación convencional |
+| data/erp.sqlite3 | Base activa, relativa a la raíz persistente |
+| releases/ | Versiones instaladas y entornos de ejecución |
+| runtimes/ | Intérpretes privados de instalaciones Offline |
+| backups/ | Copias manuales y automáticas |
+| logs/ | Registros del servidor autónomo |
+| active.json | Manifiesto de la versión activa |
+| server-config.json, tls-config.json | Configuraciones de red y TLS, si se han guardado |
+| license-trust.pem, license.json | Confianza y licencia de ensayo, si existen |
+
+En Portable la carpeta extraída es la raíz persistente. El directorio data se crea al iniciar. Mantener el árbol completo, no mover únicamente el archivo SQLite.
+
+Abrir Centro de Administración desde Inicio. Mantener Solo este equipo (127.0.0.1), puerto 8000 salvo conflicto. Pulsar Iniciar servidor y después Actualizar estado hasta comprobar respuesta. Abrir ERP360 y configurar administrador con contraseña única de 12–128 caracteres; seleccionar empresa y régimen IVA/IGIC explícitamente, y centro inicial opcional. Crear después los usuarios y permisos necesarios. Revisar ficha fiscal y domicilio. La selección de régimen no certifica que las operaciones o impuestos sean correctos.
+
+### 4. Operación diaria
+
+| Acción | Procedimiento |
+|---|---|
+| Arrancar | Iniciar servidor; comprobar respuesta; abrir ERP360 |
+| Cerrar | Detener servidor propio; esperar fin del proceso y bloqueo libre |
+| Diagnosticar | Actualizar estado; comprobar integridad cuando no haya procesos activos |
+| Copia manual | Detener todos los procesos; Crear copia manual |
+| Servidor autónomo | Detener autónomo; esperar liberación de bloqueo |
+| Mantenimiento | Detener servidor y deshabilitar temporalmente inicios automáticos |
+
+El estado de bloqueo ocupado puede significar mantenimiento o un proceso externo; no demuestra que HTTP esté funcionando. No borrar archivos de bloqueo ni usar terminación forzada como procedimiento normal. El cierre de un navegador no detiene el servidor. No apagar el equipo durante una actualización o restauración.
+
+### 5. Implantación en red local
+
+1. Inicializar y proteger la cuenta de administración mediante acceso local.
+2. Obtener un certificado PEM y su clave privada para un nombre DNS o dirección IPv4 que coincida con el certificado; proteger la clave con permisos del host.
+3. Detener todos los procesos ERP360. Configurar HTTPS en Centro de Administración; para una CA privada, configurar también la CA del diagnóstico y la confianza en los terminales. No aceptar certificados inválidos ni omitir la comprobación de nombre.
+4. Guardar Red local y un puerto autorizado. Restringir el firewall del servidor a los terminales o subred autorizados. No publicar el puerto a Internet, no configurar reenvío en el router.
+5. Arrancar, comprobar salud HTTPS y acceder desde dos terminales de prueba con cuentas diferentes. Verificar que un usuario no puede consultar otra empresa por URL ni modificar módulos no autorizados.
+6. Registrar dirección del servidor, puerto, ubicación de certificados, fecha de expiración y responsable de renovación. No registrar claves ni contraseñas en texto claro.
+
+El instalador por usuario no es un instalador de servicio Windows. El adaptador SCM es experimental: seguir [windows-service.md](windows-service.md) únicamente en un laboratorio. Requiere instalación separada en una ubicación protegida, revisión de ACL, cuenta LocalService y comprobación real del cierre; no conceder permisos generales ni ejecutar como LocalSystem. No combinar tarea de inicio de sesión y servicio. Las tareas de inicio automático no están disponibles en Portable.
+
+### 6. Copias de seguridad y custodia
+
+Configurar Política de copias: intervalo 0 desactiva; de 1 a 168 horas activa la comprobación automática mientras el servidor funciona; conservar entre 2 y 365 copias automáticas. Revisar que aparecen archivos auto-*.sqlite3 y que no hay errores en los registros. La rotación automática no sustituye copias independientes. Acordar un objetivo de pérdida de datos tolerable (RPO) y de recuperación (RTO) con la organización; comprobarlos mediante ensayo, no inferirlos del intervalo.
+
+Para copia manual, detener el servidor y usar el botón del Centro. Se emplea la API de respaldo SQLite y comprobaciones de integridad; no copiar en caliente solo erp.sqlite3 ignorando WAL. Guardar copias en almacenamiento separado, cifrado y con control de acceso; comprobar lectura e integridad periódicamente.
+
+Una copia de base no contiene necesariamente certificados, claves externas de RRHH ni todos los secretos de configuración. Inventariar y respaldar por separado las claves requeridas, incluida ERP_HR_KEY_FILE cuando corresponda, certificados y configuración TLS; guardar los secretos con custodia separada. También conservar la licencia y su clave pública. No incluir claves en capturas, tickets ni correos sin protección. Probar restauración con las claves correctas. Perder una clave externa puede impedir recuperar campos cifrados aunque SQLite sea íntegro.
+
+### 7. Recuperación y restauración
+
+**Recuperación independiente:** seleccionar una copia del mismo esquema, elegir un nuevo archivo .sqlite3 inexistente, y ejecutar Recuperar copia independiente. Se comprueba integridad y, cuando corresponda, material protegido de RRHH. No sustituye la base activa.
+
+**Restauración activa:** detener ERP360, tareas y servicio; comprobar bloqueo libre. Seleccionar una copia validada del mismo esquema, confirmar el reemplazo y conservar la copia preventiva. La operación sustituye los cambios posteriores a la copia, invalida sesiones y requiere revisar permisos y usuarios antes de reabrir el acceso. Si la base activa está corrupta hasta impedir una copia preventiva, este procedimiento puede rechazar la restauración; usar recuperación independiente y asistencia técnica, nunca destruir el original. Mantener una copia de la instalación antes de intentar reparaciones.
+
+Verificar después integridad, acceso del administrador, separación entre empresas, documentos representativos, datos cifrados y balance de prueba. Registrar fecha, origen de copia, resultado, duración y responsable, sin datos personales.
+
+### 8. Actualizaciones y desinstalación
+
+1. Identificar versión activa y esquema. Revisar cambios, compatibilidad y manifiesto del nuevo paquete.
+2. Detener procesos e inicios automáticos. Hacer copia independiente y comprobarla.
+3. Ejecutar el instalador autorizado sobre la misma raíz persistente (EXE convencional). El motor prepara una nueva versión aislada, realiza copia preventiva y ensaya la migración en una copia antes de activar la revisión.
+4. Iniciar y comprobar integridad, acceso, funcionamiento de empresa y flujos críticos. Si falla, detener y conservar registros y copias. No editar active.json manualmente ni forzar una versión anterior sobre un esquema posterior.
+5. Reactivar inicio automático solo tras comprobar funcionamiento.
+
+No existe aún un actualizador automático Portable: conservar carpeta completa y emplear un procedimiento de migración validado. La desinstalación convencional retira distribución y accesos directos, pero conserva la raíz persistente, datos, versiones y copias. No es un borrado de datos ni retirada automática de un servicio. La eliminación definitiva requiere autorización, conservación legal aplicable, respaldo y procedimiento separado.
+
+### 9. Licencias y diagnóstico
+
+Consultar [license-activation.md](license-activation.md). En modo de ensayo, detener servidor y fijar una clave pública Ed25519 obtenida del editor, comprobando la huella SHA-256 DER por canal independiente. Importar fichero firmado vigente. No importar nunca una clave privada. No se sustituye la licencia anterior si la nueva no supera la validación. Los estados de licencia y las estadísticas de utilización son informativos, no límites comerciales. No hay revocación, protección comercial definitiva ni control de puestos simultáneos.
+
+### 10. Diagnóstico de incidencias
+
+| Síntoma | Actuación segura |
+|---|---|
+| No inicia servidor | Revisar estado, registro, puerto, versión activa y permisos. No borrar datos |
+| No responde otro terminal | Verificar IP/DNS, HTTPS, certificado, puerto y firewall; no abrir a Internet |
+| Instalador falla | Guardar registro de Setup, detener procesos, comprobar espacio y requisitos; no eliminar la raíz persistente |
+| Bloqueo ocupado | Identificar proceso o mantenimiento, esperar parada cooperativa |
+| Copias ausentes | Comprobar política, ejecución del servidor, espacio, permisos y registros |
+| Restauración rechazada | Revisar esquema, origen, bloqueo y claves; conservar original |
+| Licencia inválida | Comprobar fichero, clave pública fijada y fechas UTC; contactar al editor |
+| Acceso no autorizado | Revisar empresa, rol y permisos; no ampliar permisos globalmente como solución |
+| No funcionan datos protegidos RRHH | Revisar disponibilidad de la clave externa, no regenerarla sobre datos existentes |
+
+Al informar de un error indicar versión, distribución, sistema, paso, resultado esperado y observado, y mensajes pertinentes anonimizados. No adjuntar bases reales ni registros con secretos sin autorización y canal seguro.
+
+### 11. Alcance y decisión de puesta en producción
+
+La aceptación de los workflows verifica escenarios definidos, no una certificación de toda la suite. No declarar cumplimiento de VERI*FACTU, Facturae, obligaciones tributarias IVA/IGIC, legislación laboral, cotización, retenciones, nómina, registro horario o protección de datos sin revisión específica y pruebas de producción autorizadas. Los módulos de simulación/laboratorio no equivalen a emisión fiscal, presentación oficial o intercambio efectivo con organismos. Revisar cada proceso con especialistas y responsables de la organización.
+
+Antes de uso real: Windows limpio sin Python global, prueba Offline sin conexión, servicio y ACL, seguridad LAN, respaldo y recuperación, inventario de licencias de dependencias, firma de código, revisión legal y comercial, formación y aceptación del usuario. Registrar todos los resultados en el protocolo de aceptación. Mantener Enterprise fuera de esta implantación.

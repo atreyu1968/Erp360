@@ -121,3 +121,7 @@ Los tres paquetes f06dab8a1097 completaron sus workflows; diagnóstico comercial
 ## Identidad de distribución y primeros pasos
 
 El candidato 2fd8cc5 completó regresión, instaladores, Portable y GUI. El gate 49164396054 de 1f12ceef había completado instaladores, Portable, navegador, ambas instalaciones, dependencias y GUI; checks en curso. Se añade generación de ICO multirresolución y bitmaps Inno a partir del logo corporativo existente, sin rediseñarlo. Setup, desinstalador y accesos directos usan el ICO. Guía HTML autónoma en castellano con logo incrustado y versión real, incluida en ambos EXE y Portable. Se amplía el trigger del gate para cambios de instaladores. Pendiente compilación de recursos y prueba visual Windows; el generador usa Pillow solo en compilación, no añade dependencia al ERP cliente. No se altera SQLite ni la versión. No se fusiona todavía la PR.
+
+## Manual de administración y protocolo de aceptación
+
+El gate 49164396054 de 1f12ceef completó todos los trabajos y publicó artefacto consolidado 16696429954 (sin firma). El gate de dda8942e1d4c había superado Portable, Online, navegador, instalaciones Windows/Linux, dependencias y GUI; Offline y checks pendientes al consultar. Se añade manual de administración y protocolo de aceptación con criterios verificables, sin declarar resultados manuales ni conformidad fiscal/laboral. No se modifica la aplicación ni la versión. La PR 57 sigue abierta hasta validar la revisión actual y no se inicia Enterprise.
