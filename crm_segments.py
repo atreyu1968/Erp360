@@ -94,9 +94,13 @@ def candidates(c,co,x,offset):
     for r in c.execute('SELECT kind,COUNT(*) n FROM ('+sql+') GROUP BY kind',args):result[r['kind']]=r['n']
     items=rows(c,'SELECT * FROM ('+sql+') ORDER BY name COLLATE NOCASE,kind,id LIMIT ? OFFSET ?',args+[PAGE,offset])
     # Deliberately no inference from existing customer status or contact data.
-    for v in items:v['communication_status']='blocked' if v['blocked'] else 'unverified'
+    from crm_communications import status,CHANNELS
+    for v in items:
+        states={k:status(c,co,v['kind'],v['id'],k)['effective_state'] for k in CHANNELS}
+        v['communication_channels']=states
+        v['communication_status']='blocked' if 'blocked' in states.values() else 'documented' if 'documented' in states.values() else 'unverified'
     return {'items':items,'counts':result,'count':sum(result.values()),'offset':offset,'page_size':PAGE,
-            'note':'Candidatos de segmentación, no destinatarios autorizados. No se envían mensajes. No se presume autorización por ser cliente. Prospectos convertidos o descartados y clientes inactivos se excluyen.'}
+            'note':'Candidatos de segmentación. Evidencia por canal, no autorización jurídica verificada ni lista de envío. No se envían mensajes. No se presume autorización por ser cliente. Prospectos convertidos o descartados y clientes inactivos se excluyen.'}
 
 def preview(co:int,r:Request,d:dict,offset:int=0):
     x=criteria(d)
