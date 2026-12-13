@@ -220,6 +220,20 @@ def inspect(path):
           OR EXISTS(SELECT 1 FROM hr_contract_events e WHERE e.contract_id=h.id AND (e.revision<0 OR e.revision>h.revision))""")]
         results['hr_private_key_binding']=[dict(x) for x in c.execute("""SELECT COUNT(*) AS orphaned_records FROM hr_private_records
           WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) HAVING COUNT(*)>0""")]
+        from hr_lifecycle import initial,apply
+        from hr_contracts import iso
+        results['hr_contract_lifecycle']=[]
+        for h in c.execute('SELECT * FROM hr_contracts'):
+            prev=initial(h)
+            for change in c.execute('SELECT * FROM hr_contract_changes WHERE company_id=? AND contract_id=? ORDER BY ordinal',(h['company_id'],h['id'])):
+                try:
+                    if h['state']!='recorded':raise ValueError()
+                    d=dict(change);y=apply(h,prev,d['kind'],iso(d['effective']),d)
+                    if any(d[k]!=v for k,v in y.items()):raise ValueError()
+                    prev=y
+                except (HTTPException,ValueError,TypeError):
+                    results['hr_contract_lifecycle'].append({'contract_id':h['id'],'ordinal':change['ordinal']})
+                    break
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
