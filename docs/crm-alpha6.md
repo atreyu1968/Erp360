@@ -1,6 +1,6 @@
 # CRM Alfa 6 — Marketing y campañas
 
-Versión 0.11.0-alpha.6, esquema 108. Rama experimental sobre Alfa 5 integrada en main.
+Versión 0.11.0-alpha.6, esquema 109. Rama experimental sobre Alfa 5 integrada en main.
 
 ## Registro inicial
 - Campañas por empresa, código único, nombre, objetivo, canal, fechas, presupuesto previsto en céntimos, centro y responsable.
@@ -33,3 +33,7 @@ Registro manual e inmutable de acciones salientes ya realizadas y respuestas ent
 ## Control económico de campañas (esquema 108)
 
 Registro interno de costes declarados en euros, en céntimos enteros, por categoría, fecha, concepto y referencia justificativa opcional. Admite costes preparatorios y tardíos; no equivale a período fiscal, factura verificada, pago ni asiento contable. Revisión optimista de campaña y clave de idempotencia. Rectificaciones íntegras con motivo mediante contrapartida negativa vinculada al coste positivo original, no modificable y no repetible; ambas filas quedan en el historial. Totales de toda la campaña, presupuesto de última revisión, importe bruto, rectificaciones, coste neto, saldo disponible, desviación y consumo porcentual (indeterminado si presupuesto cero). Administración registra y rectifica; lectura bajo política global CRM. Filtros y paginación en la interfaz. Pruebas API añadidas. Esquema 106 validado por CI 259; esquema 107 supera instalaciones, navegador y dependencias, regresión general pendiente al consultar. No integra compras/contabilidad, no verifica justificantes ni calcula aún ROI o márgenes.
+
+## Conversiones y atribución comercial (esquema 109)
+
+Vinculación manual exclusiva de una oportunidad a una campaña iniciada y a una fila de destinatario con interacción registrada (contacto realizado, interés o reunión). Identidad de cliente/prospecto compatible, incluida resolución del prospecto convertido; no se presume causalidad ni se exige que la oportunidad haya nacido después del contacto. Control optimista, revocación motivada y posterior reasignación explícita, historial protegido. Los indicadores se recalculan a partir de los vínculos vigentes, estados de oportunidad y costes netos declarados. Conversión por fila preparada, cierre ganado sobre oportunidades cerradas, coste por fila con acción saliente y por oportunidad, importe comercial ganado estimado, cartera ponderada y relación estimación ganada/coste. Los denominadores nulos producen valor no disponible. ROI real no disponible: requiere beneficio atribuible verificado, no se confunde con importes estimados. Lectura bajo política global CRM; mutaciones administrativas. UI y pruebas API añadidas. Esquema 107 validado por CI 265; 108 en validación. Pendientes auditoría integral y política de conservación.
