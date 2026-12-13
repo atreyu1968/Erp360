@@ -73,10 +73,13 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
       LEFT JOIN stock_returns rt ON rt.batch_id=b.id AND rt.company_id=b.company_id AND b.kind='devolucion_cliente'
       WHERE m.company_id=? AND b.id<=? ORDER BY m.id LIMIT ?""",(co,batch_cut,MAX_MOVEMENTS+1))
     if len(ms)>MAX_MOVEMENTS:raise HTTPException(422,'Histórico superior a 100000 movimientos; informe no disponible')
-    if any(m['product_id'] not in products or m['warehouse_id'] not in {w['id'] for w in warehouses} for m in ms):raise HTTPException(503,'Movimiento fuera de ámbito')
+    warehouse_ids={w['id'] for w in warehouses}
+    if any(m['product_id'] not in products or m['warehouse_id'] not in warehouse_ids for m in ms):raise HTTPException(503,'Movimiento fuera de ámbito')
     try:_,outgoing=calculate(ms,include_outgoing=True)
     except (ValueError,KeyError,ZeroDivisionError):raise HTTPException(409,'Histórico incompatible con la valoración')
     all_by_id={m['id']:m for m in ms}
+    by_batch=defaultdict(list)
+    for m in ms:by_batch[m['batch_id']].append(m)
     groups=defaultdict(empty);dispatches=defaultdict(list)
     def included(m):
         p=products[m['product_id']]
@@ -99,7 +102,8 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
         for l in lines:
             if l['product_id'] not in products or l['quantity']<=0:raise HTTPException(503,'Línea comercial incompatible')
             for n,k in enumerate(('quantity','base','tax_amount')):by_product[l['product_id']][n]+=l[k]
-        for m in ms_by_batch(ms,bid):
+        if len({m['warehouse_id'] for m in by_batch[bid]})!=1:raise HTTPException(503,'Expedición con almacenes incompatibles')
+        for m in by_batch[bid]:
             if m['quantity']>=0 or m['source_id']!=doc['id']:raise HTTPException(503,'Origen de expedición incompatible')
             physical[m['product_id']]+=-m['quantity']
         if dict(physical)!={k:v[0] for k,v in by_product.items()}:raise HTTPException(503,'Albarán y expedición no conciliados')
@@ -118,9 +122,6 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
     return {'start':start,'end':end,'batch_cut':batch_cut,'latest_batch':maximum,'warehouse_id':warehouse_id,'family_id':family_id,
         'warehouses':warehouses,'families':families,'rows':result,'family_totals':family_rows,'totals':summarize(result),
         'scope':'dispatch_created_utc','currency':'EUR','note':'Margen operativo de expediciones, no ingresos devengados ni beneficio contable. Devoluciones físicas separadas; clasificación actual. Costes desconocidos no se sustituyen por cero.'}
-
-def ms_by_batch(ms,bid):
-    return [v for v in ms if v['batch_id']==bid]
 
 def detail(co:int,r:Request,start:str|None=None,end:str|None=None,batch_cut:int|None=None,warehouse_id:int|None=None,family_id:int|None=None,offset:int=0):
     if offset<0:raise HTTPException(422,'Paginación inválida')
