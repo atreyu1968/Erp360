@@ -44,3 +44,36 @@ class Planning(base.V03):
   self.assertEqual(q(v,'GET',pa+'/crm/my-workspace')['activities']['count'],1)
   q(a,'DELETE',pa+'/users/'+str(delegate))
   q(v,'GET',url,status=403)
+
+ def test_reassignment_and_overdue(self):
+  from unittest.mock import patch
+  from crm_activity_planning import parse_slot
+  from fastapi import HTTPException
+  q=self.req;a,v=self.a,self.v;pa=self.pa
+  admin=q(a,'GET',pa+'/users')[0]['id']
+  uid=q(a,'POST',pa+'/users',{'email':'collision@example.org','password':base.PW,'role':'ventas'})['id']
+  per={k:'none' for k in base.erp.MODULES};per['crm']='write';per['clientes']='read'
+  q(a,'PUT',pa+'/users/'+str(uid),{'role':'ventas','permissions':per})
+  q(v,'POST','/api/login',{'email':'collision@example.org','password':base.PW})
+  t=q(a,'POST',pa+'/crm/teams',dict(code='C',name='Equipo colisiones',center_id=None,leader_id=admin,members=[admin,uid],active=True,reason='Alta'))['id']
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente colisiones'))['id']
+  ep=pa+'/crm/opportunities';ap=pa+'/crm/activities'
+  items=[]
+  for owner,title in ((admin,'Primera'),(uid,'Segunda')):
+   i=q(a,'POST',ep,dict(title=title,amount_cents=10000,probability_bp=5000,expected_close='2099-01-01',stage='deteccion',reason='Alta',prospect_id=None,contact_id=cid))['id']
+   q(a,'PUT',ep+'/'+str(i)+'/assignment',dict(team_id=t,owner_id=owner,revision=0,reason='Asignación'))
+   q(a,'POST',ap,dict(opportunity_id=i,kind='reunion',title=title,due_date='2026-12-13',state='pendiente',note='',plan=dict(owner_id=None,start_time='10:00',end_time='11:00',time_zone='Atlantic/Canary')))
+   items.append(i)
+  url=ep+'/'+str(items[0])+'/assignment'
+  q(a,'PUT',url,dict(team_id=t,owner_id=uid,revision=1,reason='Colisión'),status=409)
+  d=q(a,'GET',url)
+  self.assertEqual(d['assignment']['owner_id'],admin)
+  self.assertEqual(len(d['history']),1)
+  # Same-day timed activities become overdue by UTC end, not at midnight.
+  with patch('crm_activities.clock',return_value=('2026-12-13','2026-12-13T10:59:00+00:00')):
+   self.assertEqual(q(a,'GET',ap+'?overdue=true')['count'],0)
+  with patch('crm_activities.clock',return_value=('2026-12-13','2026-12-13T11:01:00+00:00')):
+   self.assertEqual(q(a,'GET',ap+'?overdue=true')['count'],2)
+   self.assertTrue(all(x['overdue'] for x in q(a,'GET',ap)['items']))
+  with self.assertRaises(HTTPException):parse_slot('2026-03-29','01:15','02:15','Atlantic/Canary')
+  with self.assertRaises(HTTPException):parse_slot('2026-10-25','01:15','02:15','Atlantic/Canary')
