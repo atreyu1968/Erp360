@@ -298,8 +298,6 @@ from accounting_assets import register_assets
 register_assets(globals())
 from accounting_adjustments import register_adjustments
 register_adjustments(globals())
-from payroll_incidents import register_incidents
-register_incidents(globals())
 from accounting_trial_balance import register_trial_balance
 register_trial_balance(globals())
 from accounting_statements import register_financial_statements
@@ -376,4 +374,6 @@ from payroll_calculation import register_calculation
 register_calculation(globals())
 from payroll_adjustments import register_adjustments
 register_adjustments(globals())
+from payroll_incidents import register_incidents
+register_incidents(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
