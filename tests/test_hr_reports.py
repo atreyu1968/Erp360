@@ -34,7 +34,7 @@ class HRReports(base.V03):
   self.assertEqual(t['vacation_days'],3);self.assertEqual(t['pending_requests'],1)
   self.assertEqual(t['ends_in_period'],1);self.assertEqual(t['permission_days'],0)
   self.assertEqual(d['expirations'][0]['code'],'CT1')
-  q(a,'GET',url+query+'&center_id='+str(zb),404)
+  q(a,'GET',url+query+'&center_id='+str(zb),status=404)
   q(b,'GET',url+query,status=403)
   self.assertEqual(q(b,'GET',other+'/reports'+query)['totals']['workers'],0)
   r=a.get(url+'/export'+query);self.assertEqual(r.status_code,200)
