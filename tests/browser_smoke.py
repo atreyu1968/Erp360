@@ -1007,7 +1007,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_role('button',name='Propuesta contable',exact=True).click()
             page.get_by_role('button',name='Preparar propuesta',exact=True).click()
             for role,code in [('salary','640'),('employer_cost','642'),('social_security','476'),('withholding','475'),('payable','465')]:
-                select=page.locator('#f_'+role)
+                select=page.locator('#fields select[id^="f_concept_"]').first if role=='salary' else page.locator('#f_'+role)
                 value=select.locator('option').filter(has_text=re.compile('^'+code+' · ')).get_attribute('value')
                 select.select_option(value)
             page.locator('#paccountconfirm').check()
