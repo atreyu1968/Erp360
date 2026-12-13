@@ -1,6 +1,7 @@
 """Bank statement import, separate from the accounting journal."""
 import base64,binascii,csv,hashlib,io,json,re,zipfile
 from datetime import date,datetime,timedelta
+from xml.etree import ElementTree as ET
 from decimal import Decimal,InvalidOperation
 from fastapi import Request,HTTPException
 from accounting_periods import parse_date
