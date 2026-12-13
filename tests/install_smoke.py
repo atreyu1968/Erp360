@@ -56,6 +56,26 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     with sqlite3.connect(database(target)) as c:
         assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'
     c.close()
+    # Restore a real ERP backup into a second clean installation. The original
+    # installation and the recovery source must remain unchanged.
+    replacement=Path(tmp)/'ERP360 servidor sustituto'
+    run(ROOT/'deploy.py','install',replacement)
+    assert not database(replacement).exists()
+    source_bytes=backup.read_bytes()
+    transfer=[sys.executable,str(replacement/'deploy.py'),'restore-new','--target',str(replacement),'--source',str(backup)]
+    assert subprocess.run(transfer,check=False,cwd=ROOT).returncode!=0
+    assert not database(replacement).exists()
+    subprocess.run(transfer+['--confirm-restore'],check=True,cwd=ROOT)
+    run(replacement/'deploy.py','check',replacement)
+    from contextlib import closing
+    with closing(sqlite3.connect(database(replacement))) as c:
+        assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'
+        assert c.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM hr_portal_sessions').fetchone()[0]==0
+    assert backup.read_bytes()==source_bytes
+    assert subprocess.run(transfer+['--confirm-restore'],check=False,cwd=ROOT).returncode!=0
+    assert not (replacement/'server-config.json').exists()
+    assert not (replacement/'tls-config.json').exists()
     # Policy is disabled until the administrator explicitly enables it.
     from deploy import backup_due, policy, active as active_release
     from datetime import datetime, timezone, timedelta
