@@ -6,7 +6,7 @@ from io import BytesIO
 from reportlab.pdfgen import canvas
 import os,sqlite3
 import test_v03 as base
-import hr_private
+import hr_private,hr_documents
 
 def pdf(text):
  b=BytesIO();c=canvas.Canvas(b,pageCompression=0);c.drawString(40,700,text);c.save();return b.getvalue()
@@ -64,8 +64,11 @@ class HRDocuments(base.V03):
      self.assertEqual(len(x['nonce']),12);self.assertNotIn(b'%PDF-',x['ciphertext']);self.assertNotIn(b'FICTICIO-DOCUMENTO',x['ciphertext'])
     with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM hr_document_versions')
     self.assertEqual(c.execute("SELECT COUNT(*) FROM audit WHERE action='hr.document.worker_download'").fetchone()[0],2)
+   self.assertEqual(hr_documents.verify_database(base.erp.DB),2)
    with patch.dict(os.environ,{'ERP_HR_KEY_FILE':str(p2)}):
     q(a,'GET',path,status=503);upload(path+'?category=contract',raw,503)
+    from fastapi import HTTPException
+    with self.assertRaises(HTTPException):hr_documents.verify_database(base.erp.DB)
    uid=q(a,'POST',pa+'/users',{'email':'docs-reader@example.org','password':base.PW,'role':'consulta'})['id']
    q(self.v,'POST','/api/login',{'email':'docs-reader@example.org','password':base.PW})
    per={k:'none' for k in base.erp.MODULES};per['rrhh']='read'
