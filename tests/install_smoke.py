@@ -192,6 +192,11 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     assert not (target/'server-stop.json').exists()
     logs=list((target/'logs').glob('server-*.log'))
     assert len(logs)==1 and 'ERP360 salida: 0' in logs[0].read_text(encoding='utf-8')
+    history_report=subprocess.run(admin.command(target,'server-history'),cwd=target,check=True,capture_output=True,text=True)
+    history_data=json.loads(history_report.stdout)
+    assert history_data['counts']['completed']==1
+    assert history_data['recent'][0]['exit_code']==0
+    assert str(target) not in history_report.stdout
     # Task definition is tested without registering persistent jobs on CI.
     import windows_task,server_task,xml.etree.ElementTree as ET
     assert (target/'windows_task.py').is_file()
