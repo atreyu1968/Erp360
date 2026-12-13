@@ -432,6 +432,18 @@ def inspect(path):
             except Exception:
                 results['payroll_incident_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_incident_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_incident_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from payroll_settlements import build as settlement_build
+        results['payroll_settlement_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_settlement_estimates'):
+            try:
+                d=json.loads(x['snapshot'])
+                h=c.execute('SELECT month,input_digest,contract_id FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                z=c.execute("SELECT ordinal,effective FROM hr_contract_changes WHERE company_id=? AND contract_id=? AND ordinal=? AND kind='termination' AND terminated=1",(x['company_id'],x['contract_id'],x['termination_ordinal'])).fetchone()
+                if not h or not z or h['contract_id']!=x['contract_id'] or z['effective'][:7]!=h['month'] or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+                if d!=settlement_build(d['inputs'],h['month'],h['input_digest'],h['contract_id'],dict(z)):raise ValueError()
+            except Exception:
+                results['payroll_settlement_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_settlement_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_settlement_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
