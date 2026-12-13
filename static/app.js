@@ -3677,9 +3677,9 @@ async function crmSalesMargin(base,opp,j){
 }
 
 function crmProfitAccess(){return !crmScoped&&['ventas','gestion','compras','almacen','facturacion','contabilidad'].every(k=>access(k))}
-async function crmProfitReport(base,dimension='cliente',camp=null,method='fifo'){
+async function crmProfitReport(base,dimension='cliente',camp=null,method='fifo',offset=0){
  const g=++modalGeneration;try{
- const d=await api(base+'/crm/profitability?'+new URLSearchParams({group_by:dimension,...(camp?{campaign_id:camp.id}:{})}));if(base!==p()||g!==modalGeneration)return;
+ const d=await api(base+'/crm/profitability?'+new URLSearchParams({group_by:dimension,offset,...(camp?{campaign_id:camp.id}:{})}));if(base!==p()||g!==modalGeneration)return;
  const dimensions={cliente:'Cliente',comercial:'Comercial actual',centro:'Centro de venta',campana:'Campaña'};
  const money=v=>v==null?'No disponible':eur(v);
  const t=d.totals.methods[method];
@@ -3691,11 +3691,13 @@ async function crmProfitReport(base,dimension='cliente',camp=null,method='fifo')
    const c=d.campaign,m=c.methods[method];
    html+='<h3>Contribución de campaña</h3><p class="notice">'+esc(c.note)+'</p>'+table(['Concepto','Resultado'],[['Coste neto declarado',money(c.net_cost_cents)],['Oportunidades atribuidas',c.attributed_opportunities],['Sin cadena de venta',c.opportunities_without_chain],['Contribución orientativa',money(m.contribution_cents)],['Contribución / coste de campaña',crmMetricPercent(m.contribution_to_campaign_cost_bp)]]);
  }
- html+='<h3>Detalle de cobertura</h3>'+table(['Oportunidad','Presupuesto','Estado','Margen cubierto'],d.items.map(v=>['#'+v.opportunity_id,'#'+v.quotation_id,esc(v.state.replaceAll('_',' ')),money(v.methods[method])]))+
- '<button type="button" class="mini" id="profitback">Volver</button>';
+ html+='<h3>Detalle de cobertura</h3><p class="muted">'+(d.items.length?`${d.offset+1}–${d.offset+d.items.length} de ${d.count}`:`0 de ${d.count}`)+' cadenas · totales de toda la selección</p>'+table(['Oportunidad','Presupuesto','Estado','Margen cubierto'],d.items.map(v=>['#'+v.opportunity_id,'#'+v.quotation_id,esc(v.state.replaceAll('_',' ')),money(v.methods[method])]))+
+ '<div class="actionbar"><button type="button" class="mini" id="profitprev" '+(d.offset===0?'disabled':'')+'>Anterior</button> <button type="button" class="mini" id="profitnext" '+(d.offset+d.page_size>=d.count?'disabled':'')+'>Siguiente</button> <button type="button" class="mini" id="profitback">Volver</button></div>';
  modal(camp?'Rentabilidad · '+camp.name:'Rentabilidad comercial',html,null);
  $('save').classList.add('hidden');prefill({profitdimension:dimension,profitmethod:method});
  $('profitapply').onclick=()=>crmProfitReport(base,$('f_profitdimension').value,camp,$('f_profitmethod').value);
+ $('profitprev').onclick=()=>crmProfitReport(base,dimension,camp,method,Math.max(0,d.offset-d.page_size));
+ $('profitnext').onclick=()=>crmProfitReport(base,dimension,camp,method,d.offset+d.page_size);
  $('profitback').onclick=()=>camp?crmCampaignAttribution(base,camp):crmList(base);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }

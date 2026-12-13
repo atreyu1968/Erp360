@@ -165,3 +165,35 @@ class FinancialTrace(base.V03):
   self.assertIsNone(r['campaign']['methods']['fifo']['contribution_cents'])
   q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)
+
+ def test_profitability_pagination_over_previous_limit(self):
+  q=self.req;a=self.a;pa=self.pa;co=int(pa.rsplit('/',1)[1])
+  cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente volumen'))['id']
+  uid=q(a,'GET',pa+'/users')[0]['id']
+  day=__import__('datetime').date.today().isoformat()
+  # Synthetic quotations with no dispatched stock are valid uncovered chains.
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   oid=c.execute('INSERT INTO crm_opportunities(company_id,contact_id,created_by) VALUES(?,?,?)',(co,cid,uid)).lastrowid
+   c.execute("""INSERT INTO crm_opportunity_events(company_id,opportunity_id,revision,title,amount_cents,probability_bp,expected_close,stage,reason,actor)
+    VALUES(?,?,1,'Volumen',10000,5000,?,'deteccion','Alta',?)""",(co,oid,day,uid))
+   for n in range(225):
+    j=c.execute("INSERT INTO documents(company_id,kind,contact_id,date,created_by) VALUES(?,'presupuesto',?,?,?)",(co,cid,day,uid)).lastrowid
+    c.execute("INSERT INTO crm_sales_links(company_id,quotation_id,revision,opportunity_id,state,reason,actor) VALUES(?,?,1,?,'linked','Alta',?)",(co,j,oid,uid))
+  root=pa+'/crm/profitability'
+  pages=[q(a,'GET',root+'?offset='+str(offset)) for offset in (0,100,200)]
+  self.assertEqual([len(x['items']) for x in pages],[100,100,25])
+  self.assertEqual(len({i['quotation_id'] for x in pages for i in x['items']}),225)
+  for p in pages:
+   self.assertEqual(p['count'],225)
+   self.assertEqual(p['totals'],pages[0]['totals'])
+   self.assertEqual(p['groups'],pages[0]['groups'])
+   self.assertEqual(p['totals']['chains'],225)
+   self.assertIsNone(p['totals']['methods']['fifo']['margin_cents'])
+  self.assertEqual(q(a,'GET',root+'?offset=225')['items'],[])
+  q(a,'GET',root+'?offset=-1',status=422)
+  q(a,'GET',root+'?page_size=101',status=422)
+  q(self.b,'GET',root+'?offset=100',status=403)
+  integrated=q(a,'GET',pa+'/crm/dashboard/integrated')['profitability']
+  self.assertEqual(integrated['totals']['chains'],225)
+  self.assertNotIn('items',integrated)

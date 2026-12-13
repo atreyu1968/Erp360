@@ -12,7 +12,8 @@ from crm_sales_finance import trace_finance
 from crm_sales_margin import margin,valuation_context
 from management_profitability import rnd
 
-LIMIT=200
+LIMIT=2000
+PAGE=100
 DIMENSIONS=('cliente','comercial','centro','campana')
 METHODS=('fifo','pmp')
 
@@ -53,7 +54,8 @@ def contribution(g,cost,missing_opportunities):
                 'contribution_to_campaign_cost_bp':rnd(Fraction(balance*10000,cost)) if balance is not None and cost else None}
     return out
 
-def build(c,co,group_by='cliente',campaign_id=None):
+def build(c,co,group_by='cliente',campaign_id=None,offset=0,page_size=PAGE):
+    if type(offset) is not int or type(page_size) is not int or not 0<=offset<=LIMIT or not 1<=page_size<=PAGE:raise HTTPException(422,'Página inválida')
     if group_by not in DIMENSIONS or (campaign_id is not None and campaign_id<=0):raise HTTPException(422,'Filtro inválido')
     from crm_sales import trace,resolved
     camp=campaign(c,co,campaign_id) if campaign_id is not None else None
@@ -65,7 +67,7 @@ def build(c,co,group_by='cliente',campaign_id=None):
     args=[co]
     if camp:sql+=' AND a.campaign_id=?';args.append(campaign_id)
     links=rows(c,'SELECT l.quotation_id,l.opportunity_id,a.campaign_id'+sql+' ORDER BY l.quotation_id LIMIT ?',args+[LIMIT+1])
-    if len(links)>LIMIT:raise HTTPException(422,'Más de 200 cadenas vinculadas: selecciona una campaña; si sigue superando el límite, consulta las operaciones individuales')
+    if len(links)>LIMIT:raise HTTPException(422,'Más de 2.000 cadenas vinculadas: selecciona una campaña; no se muestran totales parciales como globales')
     context=valuation_context(c,co) if links else None
     clients={v['id']:v['name'] for v in rows(c,"SELECT id,name FROM contacts WHERE company_id=? AND kind='cliente'",(co,))}
     users={v['id']:v['email'] for v in rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=?',(co,))}
@@ -74,11 +76,16 @@ def build(c,co,group_by='cliente',campaign_id=None):
     labels={'cliente':clients,'comercial':users,'centro':centers,'campana':campaigns}
     groups={};total=empty();details=[];represented=set()
     assignments=bulk_assignments(c,co,(l['opportunity_id'] for l in links))
-    for l in links:
-        h=opportunity(c,co,l['opportunity_id'])
+    origins={}
+    for pos,l in enumerate(links):
+        oid=l['opportunity_id']
+        if oid not in origins:
+            h=opportunity(c,co,oid)
+            origins[oid]=resolved(c,co,h)['resolved_contact_id']
+        client=origins[oid]
+        represented.add(oid)
         docs,ok=trace(c,co,l['quotation_id'])
-        client=resolved(c,co,h)['resolved_contact_id'];represented.add(l['opportunity_id'])
-        assignment=assignments[l['opportunity_id']]
+        assignment=assignments[oid]
         owner=assignment['owner_id'] if assignment['effective'] else None
         center=docs[0]['center_id'] if docs else None
         key={'cliente':client,'comercial':owner,'centro':center,'campana':l['campaign_id']}[group_by]
@@ -89,12 +96,13 @@ def build(c,co,group_by='cliente',campaign_id=None):
         else:m={'state':'cadena_incoherente','methods':None}
         if key not in groups:groups[key]={'id':key,'label':labels[group_by].get(key,'Sin asignar / general' if key is None else '#'+str(key)),**empty()}
         add(groups[key],m);add(total,m)
-        details.append({**l,'contact_id':client,'owner_id':owner,'center_id':center,'state':m['state'],
-            'methods':{k:(m.get('methods') or {}).get(k,{}).get('margin_cents') for k in METHODS}})
+        if offset<=pos<offset+page_size:
+            details.append({**l,'contact_id':client,'owner_id':owner,'center_id':center,'state':m['state'],
+                'methods':{k:(m.get('methods') or {}).get(k,{}).get('margin_cents') for k in METHODS}})
     result={'group_by':group_by,'campaign_id':campaign_id,'as_at':date.today().isoformat(),
             'groups':[finish(g) for g in sorted(groups.values(),key=lambda g:(g['label'],g['id'] or 0))],
-            'totals':finish(total),'items':details,'limit':LIMIT,'campaign':None,
-            'note':'Consulta de vínculos actuales sin filtro temporal. Subtotales solo de cadenas conciliadas por método. Responsable efectivo actual, centro del presupuesto, atribución vigente. Margen bruto orientativo, no beneficio contable ni ROI.'}
+            'totals':finish(total),'items':details,'count':len(links),'offset':offset,'page_size':page_size,'limit':LIMIT,'campaign':None,
+            'note':'Consulta de todos los vínculos actuales sin filtro temporal, hasta 2.000 cadenas. Totales y grupos de toda la selección; solo se pagina el detalle. Subtotales solo de cadenas conciliadas por método. Responsable efectivo actual, centro del presupuesto, atribución vigente. Margen bruto orientativo, no beneficio contable ni ROI.'}
     if camp:
         opps={v['opportunity_id'] for v in rows(c,"""SELECT a.opportunity_id FROM crm_campaign_attribution a
           WHERE a.company_id=? AND a.campaign_id=? AND a.state='linked' AND a.revision=(SELECT MAX(x.revision)
@@ -112,7 +120,7 @@ def authorize(c,r,co):
     for k in ('ventas','gestion','compras','almacen','facturacion','contabilidad'):permit(c,u,co,k)
     return u
 
-def report(co:int,r:Request,group_by:str='cliente',campaign_id:int|None=None):
+def report(co:int,r:Request,group_by:str='cliente',campaign_id:int|None=None,offset:int=0,page_size:int=PAGE):
     with db() as c:
         c.execute('BEGIN');authorize(c,r,co)
-        return build(c,co,group_by,campaign_id)
+        return build(c,co,group_by,campaign_id,offset,page_size)

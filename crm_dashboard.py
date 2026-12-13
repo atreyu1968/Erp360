@@ -180,7 +180,7 @@ def integrated_build(c,co,start,end,group_by,goal_month,goal_scope,budget_id,rev
     d=build(c,co,start,end,group_by,goal_month,goal_scope)
     # Profitability dimensions are intentionally independent of the dashboard's team dimension.
     p=profit_build(c,co,{'owner':'comercial','center':'centro','team':'cliente'}[group_by])
-    p.pop('items')  # Executive aggregate only, no duplicate detail.
+    for k in ('items','offset','page_size'):p.pop(k)  # Executive aggregate only.
     b=build_budget_compare(c,co,budget_id,d['goals']['month'],1,revision=revision,threshold_bp=threshold_bp) if budget_id is not None else None
     return {'dashboard':d,'profitability':p,'budget':b,'threshold_bp':threshold_bp,
       'note':'Consulta conjunta en una transacción de lectura. Cartera actual y cierres CRM del intervalo; objetivos del mes elegido; márgenes de cadenas vinculadas actuales sin filtro temporal, por centro de venta si se agrupa por centro, por cliente si se agrupa por equipo; presupuesto global del mes de objetivos si se selecciona una revisión aprobada. Magnitudes y alcances no equivalentes: no sumar ni calcular beneficio contable con estos bloques. Cobertura de margen solo sobre cadenas vinculadas, no sobre todas las ventas.'}
