@@ -1243,7 +1243,50 @@ function hrWorkerEdit(base,o,x,h,allow){
  select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
  select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
+ (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button></div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
  allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
+ if(x)$('hrcontracts').onclick=()=>hrContracts(base,x,allow);
+}
+
+async function hrContracts(base,w,allow,offset=0){
+ const token=++modalGeneration;
+ try{
+ const d=await api(base+'/hr/contracts?'+new URLSearchParams({worker_id:String(w.id),offset:String(offset),limit:'50'}));
+ if(base!==p()||token!==modalGeneration)return;
+ const states={draft:'Borrador',recorded:'Registrado internamente',cancelled:'Descartado'};
+ modal('Contratos internos · '+w.code,'<p class="notice">Solo datos ficticios. El registro no comunica ni formaliza contratos laborales. No incluyas identificadores personales.</p>'+
+ (allow&&w.active?'<button type="button" class="primary" id="hrcontractnew">Nuevo borrador</button>':'')+
+ table(['Código','Modalidad interna','Inicio','Fin','Horas/semana','Estado','Ficha'],d.items.map(x=>[esc(x.code),esc(x.kind),esc(x.start_date),esc(x.end_date||'—'),(x.weekly_minutes/60).toLocaleString('es-ES'),esc(states[x.state]),'<button type="button" class="mini" data-contract="'+x.id+'">Ver contrato</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrcontractprev">Anterior</button><button type="button" class="mini" id="hrcontractnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');
+ $('hrcontractprev').disabled=offset===0;$('hrcontractnext').disabled=offset+50>=d.total;
+ $('hrcontractprev').onclick=()=>hrContracts(base,w,allow,Math.max(0,offset-50));
+ $('hrcontractnext').onclick=()=>hrContracts(base,w,allow,offset+50);
+ if($('hrcontractnew'))$('hrcontractnew').onclick=()=>hrContractNew(base,w);
+ $('fields').querySelectorAll('[data-contract]').forEach(b=>b.onclick=()=>hrContractDetail(base,w,Number(b.dataset.contract),allow));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrContractNew(base,w){
+ modal('Nuevo borrador contractual','<p class="notice">Datos internos de prueba, sin validez legal. Los campos serán inmutables: descarta el borrador y crea otro si necesitas corregirlo.</p>'+
+ field('code','Código interno','text',true,'maxlength="40"')+field('kind','Modalidad descriptiva (no código oficial)','text',true,'maxlength="80"')+
+ field('start_date','Inicio','date')+field('end_date','Fin previsto','date',false)+
+ field('weekly_minutes','Jornada semanal en minutos (40 h = 2400)','number',true,'min="1" max="10080" step="1"')+
+ field('reason','Motivo del registro','text',true,'maxlength="200"'),
+ f=>api(base+'/hr/contracts','POST',{...f,worker_id:w.id,weekly_minutes:Number(f.weekly_minutes)}));
+}
+async function hrContractDetail(base,w,id,allow){
+ const token=++modalGeneration;
+ try{
+ const d=await api(base+'/hr/contracts/'+id);if(base!==p()||token!==modalGeneration)return;
+ const x=d.contract,states={draft:'Borrador',recorded:'Registrado internamente',cancelled:'Descartado'};
+ const write=allow&&x.state==='draft';
+ modal('Contrato · '+x.code,'<p class="notice">Registro interno, no comunicación a organismos públicos.</p>'+
+ table(['Dato','Valor'],[['Modalidad',esc(x.kind)],['Inicio',esc(x.start_date)],['Fin',esc(x.end_date||'—')],['Minutos semanales',x.weekly_minutes],['Estado',esc(states[x.state])]])+
+ '<h3>Historial</h3>'+table(['Revisión','Estado','Motivo','Fecha'],d.history.map(e=>[e.revision,esc(states[e.state]),esc(e.reason),esc(e.created)]))+
+ (write?select('state','Operación',[['recorded','Registrar internamente'],['cancelled','Descartar borrador']])+field('reason','Motivo','text',true,'maxlength="200"'):''),
+ write?f=>api(base+'/hr/contracts/'+id+'/transition','POST',{...f,revision:x.revision}):null);
+ if(!write)$('save').classList.add('hidden');
+ }catch(e){if(base===p())toast(e.message)}
 }
