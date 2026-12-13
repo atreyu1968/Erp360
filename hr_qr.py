@@ -3,7 +3,9 @@ import secrets,time,hashlib,base64,io,re
 from urllib.parse import urlsplit
 import qrcode
 from qrcode.image.svg import SvgPathImage
-from fastapi import Request,HTTPException
+from fastapi import Request,HTTPException,Response
+from functools import lru_cache
+import struct,zlib,math
 from fastapi.responses import FileResponse
 from hr_portal import identity
 import hr_attendance as attendance
@@ -36,6 +38,7 @@ def register_qr(g):
       ('POST','/api/worker/qr-punch',punch)]:
         app.add_api_route(path,fn,methods=[method])
     app.add_api_route('/terminal',lambda:FileResponse(ROOT/'static'/'terminal.html'),methods=['GET'])
+    app.add_api_route('/worker-icon/{size}.png',icon,methods=['GET'])
     app.add_api_route('/worker-sw.js',lambda:FileResponse(ROOT/'static'/'worker-sw.js',media_type='application/javascript'),methods=['GET'])
 def access(c,r,co,write=False):
     u=auth(c,r);permit(c,u,co,'rrhh',write);return u
@@ -96,3 +99,21 @@ def punch(r:Request,d:dict):
         c.execute('INSERT INTO hr_qr_redemptions VALUES(?,?,?)',(t['id'],i,result['event']['id']))
         audit(c,{'id':x['actor_id']},co,'hr.qr.punch',result['event']['id'])
         return {'event':{k:result['event'][k] for k in ('ordinal','kind','occurred','source')},'qr':True}
+
+@lru_cache(maxsize=2)
+def png_icon(size):
+    # Self-contained RGB clock mark; no external asset or binary dependency.
+    def chunk(tag,data):
+        return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)
+    pixels=bytearray()
+    for y in range(size):
+        pixels.append(0)
+        for x in range(size):
+            a,b=(x+.5)/size-.5,(y+.5)/size-.5
+            ring=abs(math.hypot(a,b)-.29)<.025
+            hand=(abs(a)<.018 and -.19<b<.01) or (0<=a<.15 and abs(b-a*.55)<.022)
+            pixels.extend((255,255,255) if ring else (96,165,250) if hand else (23,37,84))
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(bytes(pixels)))+chunk(b'IEND',b'')
+def icon(size:int):
+    if size not in (192,512):raise HTTPException(404,'Icono no disponible')
+    return Response(png_icon(size),media_type='image/png')
