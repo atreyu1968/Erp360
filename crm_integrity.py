@@ -115,4 +115,6 @@ def checks(c):
     for v in c.execute('SELECT * FROM crm_forecast_snapshots ORDER BY id'):
         try:snapshot(c,v)
         except Exception:result['crm_forecast_snapshot_integrity'].append({'company_id':v['company_id'],'snapshot_id':v['id']})
+    from crm_marketing_integrity import checks as marketing_checks
+    result.update(marketing_checks(c))
     return result

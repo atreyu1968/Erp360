@@ -5,3 +5,7 @@ Rama de desarrollo separada del candidato Alfa 9. Versión y esquema 112 sin cam
 ## Historial de asignaciones y objetivos
 
 Comprobación de secuencias, cambios no redundantes, pertenencia empresarial de oportunidad/cliente, existencia histórica de responsable dentro de la composición del equipo, motivos, mes válido y límites de objetivos. No se exige vigencia actual ni se pretende reconstruir permisos en el instante histórico, que no están versionados. Las bajas de miembros no son por sí mismas corrupción. Pruebas sobre responsable ajeno en asignación de oportunidad y cartera y objetivo con mes inválido; también se comprueban casos legítimos antes de alterar la copia de prueba. Pendiente CI.
+
+## Marketing y comunicaciones
+
+El auditor de solo lectura verifica secuencias y transiciones de campañas, rectificaciones exactas de costes, existencia de interacciones de atribución, destinatarios y evidencia documental de comunicaciones, incluido levantamiento de bloqueos. Pruebas unitarias de reglas válidas e inválidas. No verifica jurídicamente el consentimiento, no compara destinos históricos con datos de contacto actuales y no reconstruye cronología de interacciones ni correspondencia completa de destinatario y oportunidad. Pendiente CI.
