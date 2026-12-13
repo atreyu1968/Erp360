@@ -85,11 +85,8 @@ def profile_history(c,co,i):
     return out
 
 def profile(c,co,i):
-    v=c.execute('SELECT * FROM treasury_sepa_profiles WHERE company_id=? AND contact_id=? ORDER BY revision DESC LIMIT 1',(co,i)).fetchone()
-    if not v:return None
-    s=json.loads(v['data'])
-    if digest(v['data'])!=v['data_hash'] or s['contact_id']!=i or s['revision']!=v['revision']:raise HTTPException(409,'Perfil no íntegro')
-    return {**s,'hash':v['data_hash']}
+    h=profile_history(c,co,i)
+    return h[-1] if h else None
 
 def profile_detail(co:int,i:int,r:Request):
     with db() as c:
