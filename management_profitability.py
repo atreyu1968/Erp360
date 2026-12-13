@@ -53,7 +53,7 @@ def summarize(records):
         for k in g:g[k]+=r[k]
     return finish(g)
 
-def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
+def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None,by_customer=False,contact_id=None):
     today=date.today().isoformat()
     start=parse_date(start if start is not None else today[:4]+'-01-01').isoformat()
     end=parse_date(end if end is not None else today).isoformat()
@@ -81,6 +81,16 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
     by_batch=defaultdict(list)
     for m in ms:by_batch[m['batch_id']].append(m)
     groups=defaultdict(empty);dispatches=defaultdict(list)
+    customers={v['id']:v for v in rows(c,"SELECT id,name FROM contacts WHERE company_id=? AND kind='cliente' ORDER BY name,id",(co,))} if by_customer else {}
+    if by_customer and contact_id is not None and contact_id not in customers:raise HTTPException(404,'Cliente fuera de ámbito')
+    doc_cache={}
+    def document(i):
+        if i not in doc_cache:doc_cache[i]=one(c,"SELECT id,contact_id FROM documents WHERE company_id=? AND id=? AND kind='albaran'",(co,i))
+        d=doc_cache[i]
+        if by_customer and d['contact_id'] not in customers:raise HTTPException(503,'Cliente de expedición incompatible')
+        return d
+    def group_for(m,doc):return doc['contact_id'] if by_customer else m['product_id']
+    def selected_customer(doc):return not by_customer or contact_id is None or doc['contact_id']==contact_id
     def included(m):
         p=products[m['product_id']]
         return start<=m['created'][:10]<=end and (warehouse_id is None or m['warehouse_id']==warehouse_id) and (family_id is None or (p['family_id'] or 0)==family_id)
@@ -92,11 +102,14 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
         elif m['kind']=='devolucion_cliente':
             origin=all_by_id.get(m['original_movement_id'])
             if m['quantity']<=0 or not origin or origin['kind']!='expedicion' or origin['product_id']!=m['product_id'] or origin['warehouse_id']!=m['warehouse_id']:raise HTTPException(503,'Devolución incoherente')
-            g=groups[m['product_id']];g['return_quantity']+=m['quantity']
+            doc=document(origin['source_id'])
+            if not selected_customer(doc):continue
+            g=groups[group_for(m,doc)];g['return_quantity']+=m['quantity']
             add_cost(g,outgoing[origin['id']],m['quantity'],True)
     # Match the entire dispatch, including repeated product lines, before filtering.
     for bid,selected in dispatches.items():
-        doc=one(c,"SELECT id FROM documents WHERE company_id=? AND id=? AND kind='albaran'",(co,selected[0]['source_id']))
+        doc=document(selected[0]['source_id'])
+        if not selected_customer(doc):continue
         lines=rows(c,'SELECT product_id,quantity,base,tax_amount FROM lines WHERE document_id=?',(doc['id'],))
         by_product=defaultdict(lambda:[0,0,0]);physical=defaultdict(int)
         for l in lines:
@@ -109,11 +122,15 @@ def compute(c,co,start,end,batch_cut=None,warehouse_id=None,family_id=None):
         if dict(physical)!={k:v[0] for k,v in by_product.items()}:raise HTTPException(503,'Albarán y expedición no conciliados')
         seen=set()
         for m in selected:
-            p=m['product_id'];g=groups[p];g['dispatch_quantity']+=-m['quantity']
+            p=m['product_id'];g=groups[group_for(m,doc)];g['dispatch_quantity']+=-m['quantity']
             if p not in seen:
                 g['dispatch_base_cents']+=by_product[p][1];g['dispatch_tax_cents']+=by_product[p][2];seen.add(p)
             add_cost(g,outgoing[m['id']],-m['quantity'])
     if len(groups)>MAX_GROUPS:raise HTTPException(422,'Demasiados productos')
+    if by_customer:
+        result=[{'contact_id':p,'name':customers[p]['name'],**finish(g)} for p,g in groups.items()]
+        result.sort(key=lambda v:(v['name'],v['contact_id']))
+        return {'start':start,'end':end,'batch_cut':batch_cut,'latest_batch':maximum,'rows':result,'totals':summarize(result),'customers':list(customers.values()),'contact_id':contact_id,'warehouse_id':warehouse_id,'warehouses':warehouses,'scope':'dispatch_created_utc','currency':'EUR'}
     result=[{'product_id':p,**products[p],**finish(g)} for p,g in groups.items()]
     result.sort(key=lambda v:(v['sku'],v['product_id']))
     by_family=defaultdict(list)
