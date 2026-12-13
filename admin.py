@@ -9,6 +9,7 @@ import socket
 import shutil
 import datetime
 import ssl
+import stat
 import urllib.request
 import os
 import queue
@@ -19,7 +20,7 @@ import webbrowser
 from pathlib import Path
 import deploy
 
-ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unattended','runtime-audit'}
+ACTIONS={'start','backup','check','backup-policy','recover','restore','restore-new','stop-unattended','runtime-audit'}
 
 def command(root,action,*args):
     root=Path(root).resolve()
@@ -275,6 +276,29 @@ def support_report(root):
         'No se incluyen rutas, nombres de equipo, direcciones, credenciales, logs ni registros de negocio.',
         'No verifica ACL, integridad completa de SQLite, restauración, firma de código ni cumplimiento legal.']
     return report
+
+def transfer_preview(root,source):
+    """Read-only advisory preflight; restore-new rechecks under the maintenance lock."""
+    root=Path(root).resolve()
+    s=status(root)
+    if s['occupied']:raise RuntimeError('Detén todos los procesos ERP360 antes de recuperar')
+    if network(root)['host']!='127.0.0.1' or os.path.lexists(root/'tls-config.json'):
+        raise ValueError('El destino debe estar en modo local sin configuración HTTPS')
+    live=deploy.database(root)
+    if os.path.lexists(live.parent):
+        info=live.parent.lstat()
+        if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or
+                getattr(info,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0x400)):
+            raise ValueError('Directorio de datos redirigido o inválido')
+    if any(os.path.lexists(str(live)+suffix) for suffix in ('','-wal','-shm','-journal')):
+        raise ValueError('El destino debe estar sin inicializar y sin ficheros auxiliares')
+    path=Path(source).expanduser().resolve()
+    if not path.is_file():raise ValueError('Selecciona una copia SQLite existente')
+    with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=1)) as conn:
+        found=conn.execute('PRAGMA user_version').fetchone()[0]
+    if found!=s['schema']:raise ValueError('El esquema de la copia no coincide con la instalación')
+    return {'version':s['version'],'schema':s['schema'],'source_bytes':path.stat().st_size,
+            'integrity_verified':False,'hr_keys_verified':False}
 
 def initial_setup_status(root):
     """Read only boolean setup indicators; never return customer or user records."""
@@ -585,6 +609,60 @@ def main():
         source=choose_backup()
         if source and messagebox.askyesno('Restauración irreversible sin respaldo','La base activa se sustituirá por:\n'+source+'\n\nSe perderán cambios posteriores a la copia. Detén TODOS los procesos ERP360. Se creará una copia preventiva y deberán revisarse usuarios y permisos. ¿Confirmas?',icon='warning',default='no'):
             execute('restore','--source',source,'--confirm-restore')
+    def transfer_wizard():
+        if busy:return
+        dialog=tk.Toplevel(window)
+        dialog.title('ERP360 · Recuperación en un nuevo equipo')
+        dialog.transient(window)
+        dialog.geometry('690x510')
+        dialog.minsize(620,480)
+        panel=ttk.Frame(dialog,padding=18);panel.pack(fill='both',expand=True)
+        ttk.Label(panel,text='Recuperación empresarial',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(panel,text='Usa esta opción únicamente en una instalación nueva, sin base de datos. No sustituye una base existente.',wraplength=620).pack(anchor='w',pady=(4,12))
+        source=tk.StringVar()
+        summary=tk.StringVar(value='1 · Selecciona la copia de seguridad.')
+        reviewed=tk.BooleanVar(value=False)
+        ttk.Label(panel,text='Copia de seguridad SQLite').pack(anchor='w')
+        selection=ttk.Frame(panel);selection.pack(fill='x',pady=(3,8))
+        ttk.Entry(selection,textvariable=source,state='readonly').pack(side='left',fill='x',expand=True)
+        def select():
+            path=filedialog.askopenfilename(parent=dialog,title='Seleccionar copia de seguridad',filetypes=[('SQLite','*.sqlite3 *.db'),('Todos','*.*')])
+            if path:
+                source.set(path);reviewed.set(False);preview()
+        ttk.Button(selection,text='Examinar…',command=select).pack(side='left',padx=(6,0))
+        ttk.Label(panel,textvariable=summary,wraplength=620,justify='left').pack(anchor='w',pady=(0,12))
+        ttk.Label(panel,text='2 · Preparación del destino',font=('Segoe UI',11,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Aísla el servidor anterior y detén servicios y tareas. Si RRHH utiliza cifrado, prepara la clave externa original mediante custodia segura. No copies contraseñas ni claves al formulario.',wraplength=620).pack(anchor='w',pady=(3,8))
+        ttk.Checkbutton(panel,text='He revisado los requisitos y la custodia de claves.',variable=reviewed,command=lambda:refresh_button()).pack(anchor='w')
+        ttk.Label(panel,text='3 · La recuperación comprobará integridad y cifrado, invalidará las sesiones anteriores y conservará la copia. Mantén acceso local hasta revisar usuarios, licencias y HTTPS.',wraplength=620).pack(anchor='w',pady=(12,8))
+        bar=ttk.Frame(panel);bar.pack(fill='x',side='bottom')
+        ready=False
+        def refresh_button():
+            go.configure(state='normal' if ready and reviewed.get() else 'disabled')
+        def preview():
+            nonlocal ready
+            ready=False
+            try:
+                result=transfer_preview(root,source.get())
+                summary.set('Esquema compatible: '+str(result['schema'])+' · Versión '+result['version']+'\nTamaño: '+format(result['source_bytes']/1048576,'.2f')+' MiB. Integridad y claves aún no verificadas.')
+                ready=True
+            except (OSError,ValueError,RuntimeError,sqlite3.Error) as e:
+                summary.set('No se puede continuar: '+str(e))
+            refresh_button()
+        def finish():
+            if busy or not reviewed.get():return
+            preview()
+            if not ready:return
+            if not messagebox.askyesno('Confirmar recuperación','Se creará la base de datos de este equipo a partir de la copia seleccionada. No se sobrescribirá ninguna base existente. ¿Continuar?',parent=dialog,icon='warning',default='no'):return
+            path=source.get()
+            dialog.destroy()
+            execute('restore-new','--source',path,'--confirm-restore')
+        ttk.Button(bar,text='Cerrar',command=dialog.destroy).pack(side='right')
+        go=ttk.Button(bar,text='Verificar y recuperar',command=finish,state='disabled')
+        go.pack(side='right',padx=6)
+        ttk.Button(bar,text='Revisar compatibilidad',command=lambda:preview() if source.get() else None).pack(side='left')
+        dialog.grab_set()
+
     def save_policy():
         try:h=int(hours.get());k=int(keep.get())
         except ValueError:
@@ -691,8 +769,12 @@ def main():
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
     b=ttk.Button(content,text='Centro de Diagnóstico y Asistencia…',command=diagnostics)
     b.pack(fill='x',pady=(8,0));buttons.append(b)
-    b=ttk.Button(content,text='Asistente de implantación empresarial…',command=implantation)
-    b.pack(fill='x',pady=(4,0));buttons.append(b)
+    assistants=ttk.Frame(content);assistants.pack(fill='x',pady=(4,0))
+    assistants.columnconfigure(0,weight=1);assistants.columnconfigure(1,weight=1)
+    b=ttk.Button(assistants,text='Asistente de implantación empresarial…',command=implantation)
+    b.grid(row=0,column=0,sticky='ew',padx=(0,3));buttons.append(b)
+    b=ttk.Button(assistants,text='Recuperación en otro equipo…',command=transfer_wizard)
+    b.grid(row=0,column=1,sticky='ew',padx=(3,0));buttons.append(b)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
