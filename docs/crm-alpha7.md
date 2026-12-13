@@ -1,6 +1,10 @@
 # CRM Alfa 7 — Integración comercial con ventas
 
-Versión 0.11.0-alpha.7, esquema 110; rama experimental dependiente de Alfa 6.
+Versión 0.11.0-alpha.7, esquema 111; rama experimental dependiente de Alfa 6.
 
 ## Primera entrega
 Vinculación manual de presupuestos existentes de un cliente activo a oportunidades no perdidas del mismo cliente, incluidos prospectos convertidos. Cada presupuesto raíz tiene un único vínculo vigente; permite varias cadenas por oportunidad. Revisiones optimistas, revocación motivada, historial inmutable y auditoría. La lectura requiere acceso CRM, clientes, ventas y a la oportunidad; las mutaciones corresponden a administradores. La cadena se reconstruye desde source_id en el orden presupuesto, pedido, albarán y factura borrador, comprobando empresa, cliente y centro. Se muestran bases, impuestos y totales por etapa sin sumar varias veces el mismo flujo. La vista no crea, convierte ni modifica documentos. No implica reserva de existencias, expedición, facturación fiscal, cobro ni contabilización. Pendiente generación transaccional de presupuestos desde oportunidad, trazabilidad fiscal y tesorería, y rentabilidad real. Pruebas API añadidas, pendiente CI. En Alfa 6 se incorporó una regresión completa de interfaz de marketing; no integrar Alfa 7 antes de validar esa fase.
+
+## Generación de presupuestos (esquema 111)
+
+Selección de artículos activos del catálogo por nombre o referencia, cantidades hasta tres decimales y centro activo opcional. Se reutilizan las funciones document_plan e insert_document del módulo de ventas para calcular bases e impuestos por línea con redondeo Decimal y guardar documentos. La previsualización no persiste y devuelve una huella de la selección y precios; se recalcula dentro de una transacción al confirmar. Una discrepancia exige volver a previsualizar. El presupuesto, vínculo CRM, registro idempotente y auditoría se guardan o revierten conjuntamente. No altera la etapa ni el importe estimado de la oportunidad. Requiere administración y cliente activo de oportunidad no perdida, con permisos de ventas. No reserva stock, expide, factura ni contabiliza. Pruebas API añadidas para cambio de catálogo, repetición y aislamiento. Interfaz de selección múltiple y confirmación; pendiente validación CI.
