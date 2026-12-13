@@ -307,6 +307,10 @@ def inspect(path):
           GROUP BY company_id,worker_id,document_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         results['hr_document_key_marker']=[dict(x) for x in c.execute("""SELECT 1 missing FROM hr_document_versions
           WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) LIMIT 1""")]
+        results['hr_mfa_key_marker']=[dict(x) for x in c.execute("""SELECT 1 missing FROM hr_portal_mfa
+          WHERE NOT EXISTS(SELECT 1 FROM hr_private_key_check WHERE id=1) LIMIT 1""")]
+        results['hr_mfa_state']=[dict(x) for x in c.execute("""SELECT company_id,worker_id FROM hr_portal_mfa
+          WHERE (enabled=1 AND (last_step<0 OR pending_until<>0)) OR (enabled=0 AND (last_step<>-1 OR pending_until<=0))""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
