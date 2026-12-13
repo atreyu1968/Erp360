@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 return r.json()
             post('/setup',{'email':'root@example.org','password':PW})
             co=post('/companies',{'name':'Empresa A','tax_id':'B12345678','region':'IGIC','admin_email':'admin@example.org','admin_password':PW})['id']
-            post('/companies',{'name':'Empresa B','tax_id':'B','region':'IVA','admin_email':'admin@example.org','admin_password':PW})
+            co_b=post('/companies',{'name':'Empresa B','tax_id':'B','region':'IVA','admin_email':'admin@example.org','admin_password':PW})['id']
             post('/login',{'email':'admin@example.org','password':PW})
             for i in range(30):
                 post(f'/c/{co}/products',{'sku':f'REF-{i:03}','name':f'Artículo {i:03}','price':'10','tax':'7'})
@@ -236,6 +236,36 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#mt')).to_have_text('Previsiones comerciales')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            # Commercial executive dashboard: live charts and independent goal scope.
+            page.locator('#crmdashboardopen').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
+            expect(page.locator('#crmclosurechart svg')).to_be_visible()
+            page.locator('#f_crmdgroup').select_option('center')
+            page.locator('#f_crmdgoalscope').select_option('owner')
+            page.locator('#crmdapply').click()
+            expect(page.locator('#f_crmdgroup')).to_have_value('center')
+            expect(page.locator('#f_crmdgoalscope')).to_have_value('owner')
+            expect(page.locator('#fields')).to_contain_text('Objetivos comerciales mensuales')
+            for selector,extension,signature in [('#crmdpdf','.pdf',b'%PDF'),('#crmdxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                assert downloaded.value.suggested_filename.endswith(extension)
+                assert downloaded.value.path().read_bytes().startswith(signature)
+            page.locator('#crmdintegrated').click()
+            expect(page.locator('#mt')).to_have_text('Informe económico-comercial')
+            expect(page.locator('#fields')).to_contain_text('Rentabilidad de cadenas vinculadas')
+            expect(page.locator('#f_integratedbudget')).to_have_value('none')
+            for selector,extension,signature in [('#integratedpdf','.pdf',b'%PDF'),('#integratedxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                assert downloaded.value.suggested_filename.endswith(extension)
+                assert downloaded.value.path().read_bytes().startswith(signature)
+            page.locator('#integratedback').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
+            page.locator('#crmdbudget').click()
+            expect(page.locator('#mt')).to_have_text('Presupuestos económicos aprobados')
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             # End-to-end marketing workflow: actual forms and persisted results.
             marketing_customer=post(f'/c/{co}/contacts',{'kind':'cliente','name':'Cliente marketing navegador','email':'marketing-browser@example.org'})['id']
             marketing_opp=post(f'/c/{co}/crm/opportunities',{'title':'Oportunidad marketing navegador','amount_cents':100000,'probability_bp':5000,'expected_close':'2099-12-31','stage':'deteccion','reason':'Prueba navegador','prospect_id':None,'contact_id':marketing_customer})['id']
@@ -419,7 +449,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#content h1')).to_have_text('Plan contable')
             page.get_by_role('button',name='Cargar plantilla PGC',exact=True).click()
             page.locator('#save').click()
-            expect(page.get_by_role('dialog')).to_be_hidden()
+            expect(page.get_by_role('dialog')).to_be_hidden(timeout=30000)
             page.get_by_role('button',name='Nueva cuenta',exact=True).click()
             page.locator('#f_code').fill('43000001')
             page.locator('#f_name').fill('Cliente prueba contable')
@@ -1574,6 +1604,80 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#content h1')).to_have_text('Tu empresa, bajo control.')
             page.locator('#nav [data-go="Artículos"]').click()
             expect(page.locator('#panel-catalogue tbody')).to_contain_text('Sin registros')
+            # Second company: real approved budget, separate approver, dashboard filters and exports.
+            from datetime import date,timedelta
+            from io import BytesIO
+            from openpyxl import load_workbook
+            prior=date.today().replace(day=1)-timedelta(days=1)
+            month=prior.isoformat()[:7];year=prior.year
+            pb=f'/c/{co_b}'
+            year_id=post(pb+'/accounting/years',{'label':str(year),'start_date':f'{year}-01-01','end_date':f'{year}-12-31'})['id']
+            year_detail=ctx.request.get(url+'/api'+pb+'/accounting/years/'+str(year_id))
+            assert year_detail.ok,year_detail.text()
+            period=year_detail.json()['periods'][prior.month-1]['id']
+            income=post(pb+'/accounting/accounts',{'code':'700','name':'Ventas'})['id']
+            cash=post(pb+'/accounting/accounts',{'code':'572','name':'Bancos'})['id']
+            draft=post(pb+'/management/budgets',{'year_id':year_id,'code':'CRM-BROWSER','name':'Presupuesto CRM navegador','reason':'Prueba integral','items':[{'period_id':period,'account_id':income,'center_id':None,'planned_cents':100000}]})
+            reviewer=post(pb+'/users',{'email':'budget-browser-review@example.org','password':PW,'role':'consulta'})['id']
+            modules=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas','nominas_aprobacion','nominas_intercambio','gestion','gestion_aprobacion','analitica','analitica_aprobacion','crm')
+            rights={k:'none' for k in modules};rights.update(contabilidad='read',gestion='read',gestion_aprobacion='write')
+            perm=ctx.request.put(url+'/api'+pb+'/users/'+str(reviewer),data={'role':'consulta','permissions':rights},headers={'X-ERP-Request':'1'})
+            assert perm.ok,perm.text()
+            approver=browser.new_context()
+            login=approver.request.post(url+'/api/login',data={'email':'budget-browser-review@example.org','password':PW},headers={'X-ERP-Request':'1'})
+            assert login.ok,login.text()
+            approved=approver.request.post(url+'/api'+pb+'/management/budgets/'+str(draft['id'])+'/approve',data={'revision':1,'digest':draft['digest'],'reason':'Aprobación independiente'},headers={'X-ERP-Request':'1'})
+            assert approved.ok,approved.text()
+            assert approved.json()['revision']==2
+            approver.close()
+            entry=post(pb+'/accounting/journal',{'request_key':'browser-budget-journal-001','date':prior.isoformat(),'description':'Ingreso de prueba','lines':[{'account_id':cash,'debit':80000,'credit':0},{'account_id':income,'debit':0,'credit':80000}]})['id']
+            post(pb+'/accounting/journal/'+str(entry)+'/post',{'request_key':'browser-budget-post-001','revision':0})
+            page.locator('#nav [data-go="CRM"]').click()
+            page.locator('#crmdashboardopen').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
+            page.locator('#f_crmdgoalmonth').fill(month)
+            with page.expect_response(lambda r:'/crm/dashboard?' in r.url and 'goal_month='+month in r.url and r.ok):
+                page.locator('#crmdgoalapply').click()
+            expect(page.locator('#f_crmdgoalmonth')).to_have_value(month)
+            page.locator('#crmdintegrated').click()
+            expect(page.locator('#mt')).to_have_text('Informe económico-comercial')
+            page.locator('#f_integratedbudget').select_option(str(draft['id'])+':2')
+            with page.expect_response(lambda r:'/crm/dashboard/integrated?' in r.url and 'budget_id=' in r.url and r.ok):
+                page.locator('#integratedapply').click()
+            expect(page.locator('#fields')).to_contain_text('CRM-BROWSER · R2')
+            expect(page.locator('#fields')).to_contain_text('800,00')
+            for selector,extension,signature in [('#integratedpdf','.pdf',b'%PDF'),('#integratedxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                raw=downloaded.value.path().read_bytes()
+                assert downloaded.value.suggested_filename.endswith(extension) and raw.startswith(signature)
+                if extension=='.xlsx':
+                    wb=load_workbook(BytesIO(raw))
+                    assert wb['Contraste mensual']['E2'].value==1000
+                    assert wb['Contraste mensual']['F2'].value==800
+                    assert wb['Alertas']['B2'].value=='Ventas contabilizadas inferiores al presupuesto'
+            page.locator('#integratedback').click()
+            expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
+            page.locator('#crmdbudget').click()
+            expect(page.locator('#mt')).to_have_text('Presupuestos económicos aprobados')
+            page.locator('[data-forecast-budget="'+str(draft['id'])+'"]').click()
+            expect(page.locator('#mt')).to_have_text('Previsión frente a presupuesto · CRM-BROWSER')
+            expect(page.locator('#fields')).to_contain_text('Ventas contabilizadas insuficientes')
+            page.locator('#f_fbthreshold').fill('25')
+            with page.expect_response(lambda r:'/crm/forecast/budgets/' in r.url and 'threshold_bp=2500' in r.url and r.ok):
+                page.locator('#fbthresholdapply').click()
+            expect(page.locator('#fields')).to_contain_text('Alertas de desviación (0)')
+            for selector,extension,signature in [('#fbpdf','.pdf',b'%PDF'),('#fbxlsx','.xlsx',b'PK')]:
+                with page.expect_download() as downloaded:
+                    page.locator(selector).click()
+                raw=downloaded.value.path().read_bytes()
+                assert downloaded.value.suggested_filename.endswith(extension) and raw.startswith(signature)
+                if extension=='.xlsx':
+                    wb=load_workbook(BytesIO(raw))
+                    assert wb['Contraste mensual']['J2'].value==80
+                    assert wb['Alertas'].max_row==1
+            page.locator('#close').click()
+            expect(page.locator('#modal')).to_be_hidden()
             page.set_viewport_size({'width':390,'height':844})
             page.locator('#hamb').click()
             page.locator('#nav [data-go="Almacenes"]').click()

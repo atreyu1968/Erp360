@@ -51,6 +51,19 @@ class FinancialTrace(base.V03):
    self.assertTrue(r['totals']['methods']['fifo']['complete'])
    self.assertEqual(len(r['groups']),1)
   self.assertEqual(q(a,'GET',report)['groups'][0]['id'],c)
+  unified=pa+'/crm/dashboard/integrated'
+  combined=q(a,'GET',unified)
+  self.assertIsNone(combined['budget'])
+  self.assertEqual(combined['profitability']['totals']['methods']['fifo']['margin_cents'],6000)
+  self.assertEqual(combined['profitability']['totals']['methods']['pmp']['margin_cents'],5000)
+  from io import BytesIO
+  from openpyxl import load_workbook
+  response=a.get(unified+'/export?format=xlsx')
+  self.assertEqual(response.status_code,200)
+  workbook=load_workbook(BytesIO(response.content))
+  self.assertEqual(workbook['Rentabilidad resumen']['H2'].value,60)
+  self.assertEqual(workbook['Rentabilidad resumen']['H3'].value,50)
+  q(self.b,'GET',unified,status=403)
   admin=q(a,'GET',pa+'/users')[0]['id']
   with base.erp.db() as db:
    db.execute("UPDATE contacts SET email='crm-profit@example.org' WHERE id=?",(c,))
@@ -118,6 +131,7 @@ class FinancialTrace(base.V03):
   r=q(a,'GET',report_campaign)
   self.assertEqual(r['totals']['methods']['fifo']['covered'],0)
   self.assertIsNone(r['totals']['methods']['fifo']['margin_cents'])
+  self.assertIsNone(q(a,'GET',unified)['profitability']['totals']['methods']['fifo']['margin_cents'])
   self.assertIsNone(r['campaign']['methods']['fifo']['contribution_cents'])
   q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)

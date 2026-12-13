@@ -2704,7 +2704,7 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button> <button class="mini" id="crmforecastopen">Previsiones comerciales</button>'+(crmProfitAccess()?' <button class="mini" id="crmprofitopen">Rentabilidad comercial</button>':'')+' <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button> <button class="mini" id="crmforecastopen">Previsiones comerciales</button> <button class="mini" id="crmdashboardopen">Cuadro de mando comercial</button>'+(crmProfitAccess()?' <button class="mini" id="crmprofitopen">Rentabilidad comercial</button>':'')+' <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
@@ -2712,7 +2712,7 @@ async function crmList(base,filters={},offset=0){
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
  if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
  if($('crmboardopen'))$('crmboardopen').onclick=()=>{crmAgendaState=null;crmBoardState={base,filters:{}};render()};
- if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmforecastopen'))$('crmforecastopen').onclick=()=>crmForecast(base);if($('crmprofitopen'))$('crmprofitopen').onclick=()=>crmProfitReport(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
+ if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmforecastopen'))$('crmforecastopen').onclick=()=>crmForecast(base);if($('crmdashboardopen'))$('crmdashboardopen').onclick=()=>crmExecutiveDashboard(base);if($('crmprofitopen'))$('crmprofitopen').onclick=()=>crmProfitReport(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -3777,10 +3777,93 @@ async function crmForecastBudgets(base,params,offset=0){
 async function crmForecastBudgetCompare(base,params,v){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/forecast/budgets/'+v.id+'?'+new URLSearchParams({...params,revision:v.revision}));if(base!==p()||g!==modalGeneration)return;
- const money=x=>x==null?'No disponible':eur(x);
+ const money=x=>x==null?'No disponible':eur(x),pct=x=>x==null?'No disponible':crmMetricPercent(x);
+ const alerts={period_unavailable:'Período no compatible',budget_missing:'Sin presupuesto de ventas',forecast_shortfall:'Previsión insuficiente',posted_shortfall:'Ventas contabilizadas insuficientes',zero_budget_activity:'Actividad con presupuesto cero'};
+ const paramsUsed={start:d.start,months:d.months,down_bp:d.down_bp,up_bp:d.up_bp,revision:d.revision,threshold_bp:d.threshold_bp};
  modal('Previsión frente a presupuesto · '+d.code,'<p class="notice">'+esc(d.note)+'</p><p>Revisión aprobada '+d.revision+' · Corte contable '+d.as_of+'</p>'+
  table(['Mes','Objetivo CRM','Previsión CRM','Ganadas CRM','Presupuesto ventas','Ventas contabilizadas','Desv. prevista','Desv. contable'],d.monthly.map(x=>[esc(x.month),money(x.goal_cents),money(x.forecast_cents),money(x.won_cents),money(x.budget_cents),money(x.posted_sales_cents),money(x.forecast_gap_cents),money(x.posted_gap_cents)]))+
- '<button type="button" class="mini" id="fbcompareback">Volver a presupuestos</button>',null);
- $('save').classList.add('hidden');$('fbcompareback').onclick=()=>crmForecastBudgets(base,params);
+ '<h3>Alertas de desviación ('+d.alert_count+')</h3>'+field('fbthreshold','Umbral de desviación (%)','number',true,'min="0" max="100" step="0.01"')+'<button type="button" class="mini" id="fbthresholdapply">Aplicar umbral</button>'+
+ table(['Mes','Ejecución prevista','Ejecución contable','Mes terminado','Alertas'],d.monthly.map(x=>[esc(x.month),pct(x.forecast_execution_bp),pct(x.posted_execution_bp),x.closed_month?'Sí':'No',esc(x.alerts.map(a=>alerts[a]||a).join(' · ')||'Sin alertas')]))+
+ '<div class="actionbar"><button type="button" class="mini" id="fbpdf">Exportar PDF</button><button type="button" class="mini" id="fbxlsx">Exportar Excel</button><button type="button" class="mini" id="fbcompareback">Volver a presupuestos</button></div>',null);
+ $('save').classList.add('hidden');prefill({fbthreshold:d.threshold_bp/100});
+ $('fbthresholdapply').onclick=()=>{const el=$('f_fbthreshold');if(!el.checkValidity()){el.reportValidity();return}crmForecastBudgetCompare(base,{...params,threshold_bp:Math.round(Number(el.value)*100)},v)};
+ $('fbpdf').onclick=()=>crmForecastDownload(base,'/crm/forecast/budgets/'+v.id+'/export',paramsUsed,'pdf','ERP360-contraste-presupuestario');
+ $('fbxlsx').onclick=()=>crmForecastDownload(base,'/crm/forecast/budgets/'+v.id+'/export',paramsUsed,'xlsx','ERP360-contraste-presupuestario');
+ $('fbcompareback').onclick=()=>crmForecastBudgets(base,params);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+
+function crmClosureChart(monthly){
+ const width=760,h=180,base=140,step=(width-70)/Math.max(1,monthly.length),max=Math.max(1,...monthly.flatMap(v=>[v.won_count,v.lost_count]));
+ const bars=monthly.map((v,i)=>{
+  const x=48+i*step,bw=Math.min(22,step*.34),w=v.won_count*112/max,l=v.lost_count*112/max;
+  return '<rect x="'+x+'" y="'+(base-w)+'" width="'+bw+'" height="'+w+'" rx="2" fill="#14866d"><title>'+esc(v.month)+' · Ganadas: '+v.won_count+'</title></rect>'+
+   '<rect x="'+(x+bw+3)+'" y="'+(base-l)+'" width="'+bw+'" height="'+l+'" rx="2" fill="#b45335"><title>'+esc(v.month)+' · Perdidas: '+v.lost_count+'</title></rect>'+
+   '<text x="'+(x+bw)+'" y="158" font-size="10" text-anchor="middle" fill="currentColor">'+esc(v.month.slice(2))+'</text>';
+ }).join('');
+ return '<div id="crmclosurechart"><p class="muted">Ganadas (verde) · Perdidas (ocre). Detalle numérico en la tabla.</p><svg role="img" aria-label="Evolución mensual de oportunidades ganadas y perdidas" viewBox="0 0 '+width+' '+h+'" width="100%" xmlns="http://www.w3.org/2000/svg"><line x1="30" x2="745" y1="'+base+'" y2="'+base+'" stroke="currentColor" opacity=".3"/>'+bars+'</svg></div>';
+}
+
+async function crmExecutiveDashboard(base,filters={}){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/dashboard?'+new URLSearchParams(filters));if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals,rate=v=>v==null?'Sin cierres':(v/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %';
+ const goal=d.goals,progress=v=>v==null?'No definido':rate(v),gt=goal.totals;
+ const cards=[['Cartera actual',eur(t.open_cents)],['Cartera ponderada',eur(t.weighted_cents)],['Oportunidades abiertas',t.open_count],['Vencidas',t.overdue_count],['Ganadas en el período',eur(t.won_cents)],['Tasa de éxito',rate(t.win_rate_bp)]];
+ modal('Cuadro de mando comercial','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<div class="recordgrid">'+field('crmdstart','Cierres desde','date',true)+field('crmdend','Cierres hasta','date',true)+select('crmdgroup','Agrupar por',[['team','Equipo'],['owner','Comercial'],['center','Centro del equipo']])+'</div><button type="button" class="mini" id="crmdapply">Actualizar indicadores</button>'+
+ '<h3>Comparativa comercial</h3>'+table(['Grupo','Abiertas','Cartera','Ponderada','Vencidas','Ganadas','Perdidas','Tasa de éxito'],d.groups.map(v=>[esc(v.label),v.open_count,eur(v.open_cents),eur(v.weighted_cents),v.overdue_count,v.won_count,v.lost_count,rate(v.win_rate_bp)]))+
+ '<h3>Evolución de cierres CRM</h3>'+crmClosureChart(d.monthly)+table(['Mes','Ganadas','Importe ganado','Perdidas','Importe perdido','Tasa de éxito'],d.monthly.map(v=>[esc(v.month),v.won_count,eur(v.won_cents),v.lost_count,eur(v.lost_cents),rate(v.win_rate_bp)]))+
+ '<h3>Objetivos comerciales mensuales</h3><p class="notice">'+esc(goal.note)+'</p><div class="recordgrid">'+field('crmdgoalmonth','Mes de objetivos','month',true)+select('crmdgoalscope','Ámbito',[['team','Equipos'],['owner','Individuales']])+'</div><button type="button" class="mini" id="crmdgoalapply">Consultar objetivos</button>'+
+ '<div class="cards">'+[['Importe objetivo',goal.items.length?eur(gt.target_cents):'Sin objetivos'],['Importe ganado con objetivo monetario',gt.target_cents>0?eur(gt.actual_cents):'Sin objetivo monetario'],['Cumplimiento de importe',progress(gt.amount_bp)],['Cumplimiento de operaciones',progress(gt.count_bp)]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ table(['Equipo','Comercial','Objetivo operaciones','Ganadas','Cumplimiento','Objetivo importe','Importe ganado','Cumplimiento importe'],goal.items.map(v=>[esc(v.team_name),esc(v.owner_name||'Equipo'),v.target_count,v.actual_count,progress(v.count_bp),eur(v.target_cents),eur(v.actual_cents),progress(v.amount_bp)]))+
+ '<h3>Prioridades de seguimiento ('+d.priority_count+')</h3>'+table(['Oportunidad','Fecha prevista','Grupo','Cartera ponderada','Estado'],d.priorities.map(v=>[esc(v.title),esc(v.expected_close),esc(v.group),eur(v.weighted_cents),v.overdue?'Vencida':'Próxima']))+
+ '<div class="actionbar"><button type="button" class="mini" id="crmdpdf">Exportar PDF</button><button type="button" class="mini" id="crmdxlsx">Exportar Excel</button>'+
+ (access('gestion')&&access('contabilidad')&&goal.month>='2000-01'?'<button type="button" class="mini" id="crmdbudget">Contraste presupuestario del mes</button>':'')+
+ (crmProfitAccess()?'<button type="button" class="mini" id="crmdprofit">Rentabilidad comercial</button> <button type="button" class="mini" id="crmdintegrated">Informe económico-comercial</button>':'')+
+ '<button type="button" class="mini" id="crmdback">Volver a CRM</button></div><p class="muted">Exportación de los filtros consultados: recalcula los datos al descargar. Rentabilidad y presupuesto son consultas independientes con su propio alcance y permisos.</p>',null);
+ $('save').classList.add('hidden');prefill({crmdstart:d.start,crmdend:d.end,crmdgroup:d.group_by,crmdgoalmonth:goal.month,crmdgoalscope:goal.scope});
+ const refresh=()=>crmExecutiveDashboard(base,{start:$('f_crmdstart').value,end:$('f_crmdend').value,group_by:$('f_crmdgroup').value,goal_month:$('f_crmdgoalmonth').value,goal_scope:$('f_crmdgoalscope').value});
+ $('crmdapply').onclick=refresh;$('crmdgoalapply').onclick=refresh;
+ const params={start:d.start,end:d.end,group_by:d.group_by,goal_month:goal.month,goal_scope:goal.scope};
+ $('crmdpdf').onclick=()=>crmForecastDownload(base,'/crm/dashboard/export',params,'pdf','ERP360-direccion-comercial');
+ $('crmdxlsx').onclick=()=>crmForecastDownload(base,'/crm/dashboard/export',params,'xlsx','ERP360-direccion-comercial');
+ if($('crmdbudget'))$('crmdbudget').onclick=()=>crmForecastBudgets(base,{start:goal.month,months:1});
+ if($('crmdprofit'))$('crmdprofit').onclick=()=>crmProfitReport(base,d.group_by==='owner'?'comercial':d.group_by==='center'?'centro':'cliente');
+ if($('crmdintegrated'))$('crmdintegrated').onclick=()=>crmIntegratedDashboard(base,params);
+ $('crmdback').onclick=()=>{$('close').click();crmList(base)};
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmIntegratedDashboard(base,filters,selection={},offset=0){
+ const g=++modalGeneration;try{
+ const params={...filters,...selection};
+ const [d,budgets]=await Promise.all([api(base+'/crm/dashboard/integrated?'+new URLSearchParams(params)),api(base+'/crm/forecast/budgets?offset='+offset)]);
+ if(base!==p()||g!==modalGeneration)return;
+ const t=d.dashboard.totals,goal=d.dashboard.goals,profit=d.profitability,b=d.budget;
+ const money=v=>v==null?'No disponible':eur(v),pct=v=>v==null?'No disponible':crmMetricPercent(v);
+ const options=[['none','Sin presupuesto seleccionado'],...budgets.items.map(v=>[v.id+':'+v.revision,v.code+' · '+v.name+' · R'+v.revision])];
+ const chosen=b?b.budget_id+':'+b.revision:'none';
+ if(b&&!options.some(v=>v[0]===chosen))options.push([chosen,b.code+' · R'+b.revision]);
+ const cards=[['Cartera CRM actual',money(t.open_cents)],['Ganadas CRM del intervalo',money(t.won_cents)],['Cumplimiento de objetivo mensual',pct(goal.totals.amount_bp)],['Cadenas vinculadas actuales',profit.totals.chains]];
+ const marginRows=v=>Object.entries(v.methods).map(([k,x])=>[esc(v.label||'Total'),k.toUpperCase(),v.chains,x.covered,pct(x.coverage_bp),money(x.base_cents),money(x.cost_cents),money(x.margin_cents),pct(x.margin_bp),x.complete?'Completa':'Parcial / no disponible']);
+ const heads=['Grupo','Método','Cadenas','Conciliadas','Cobertura','Base cubierta','Coste','Margen bruto','Margen %','Cobertura'];
+ const budgetSection=b?'<p>'+esc(b.code)+' · R'+b.revision+' · Corte contable '+b.as_of+'</p><p class="notice">'+esc(b.note)+'</p>'+
+ table(['Mes','Previsión CRM','Presupuesto','Ventas contabilizadas','Desv. prevista','Desv. contable','Alertas'],b.monthly.map(v=>[esc(v.month),money(v.forecast_cents),money(v.budget_cents),money(v.posted_sales_cents),money(v.forecast_gap_cents),money(v.posted_gap_cents),v.alerts.length])):'<p>Sin presupuesto seleccionado; no se ha calculado el contraste económico.</p>';
+ modal('Informe económico-comercial','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<h3>Rentabilidad de cadenas vinculadas</h3><p class="notice">'+esc(profit.note)+'</p>'+table(heads,marginRows(profit.totals))+table(heads,profit.groups.flatMap(marginRows))+
+ '<h3>Contraste presupuestario · '+esc(goal.month)+'</h3>'+select('integratedbudget','Presupuesto aprobado',options)+field('integratedthreshold','Umbral (%)','number',true,'min="0" max="100" step="0.01"')+
+ '<div class="actionbar"><button type="button" class="mini" id="integratedprev">Anterior</button><button type="button" class="mini" id="integratednext">Siguiente</button><button type="button" class="mini" id="integratedapply">Aplicar presupuesto</button></div>'+budgetSection+
+ '<div class="actionbar"><button type="button" class="mini" id="integratedpdf">Exportar PDF</button><button type="button" class="mini" id="integratedxlsx">Exportar Excel</button><button type="button" class="mini" id="integratedback">Volver a dirección comercial</button></div><p class="muted">El informe recalcula las tres secciones al descargar. Los importes de margen parcial no son el margen total de la empresa.</p>',null);
+ $('save').classList.add('hidden');prefill({integratedbudget:chosen,integratedthreshold:d.threshold_bp/100});
+ const effective={threshold_bp:d.threshold_bp,...(b?{budget_id:b.budget_id,revision:b.revision}:{})};
+ $('integratedprev').disabled=offset===0;$('integratednext').disabled=offset+budgets.page_size>=budgets.count;
+ $('integratedprev').onclick=()=>crmIntegratedDashboard(base,filters,effective,Math.max(0,offset-budgets.page_size));
+ $('integratednext').onclick=()=>crmIntegratedDashboard(base,filters,effective,offset+budgets.page_size);
+ $('integratedapply').onclick=()=>{const el=$('f_integratedthreshold');if(!el.checkValidity()){el.reportValidity();return}const v=$('f_integratedbudget').value,sel={threshold_bp:Math.round(Number(el.value)*100)};if(v!=='none'){const [id,rev]=v.split(':').map(Number);sel.budget_id=id;sel.revision=rev}crmIntegratedDashboard(base,filters,sel,offset)};
+ $('integratedpdf').onclick=()=>crmForecastDownload(base,'/crm/dashboard/integrated/export',{...filters,...effective},'pdf','ERP360-direccion-economico-comercial');
+ $('integratedxlsx').onclick=()=>crmForecastDownload(base,'/crm/dashboard/integrated/export',{...filters,...effective},'xlsx','ERP360-direccion-economico-comercial');
+ $('integratedback').onclick=()=>crmExecutiveDashboard(base,filters);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
