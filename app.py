@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.11.0-alpha.6',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.11.0-alpha.7',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -37,7 +37,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>109:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>111:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -178,33 +178,50 @@ def documents(co:int,r:Request):
 @app.get('/api/c/{co}/documents/{i}')
 def document(co:int,i:int,r:Request):
     with db() as c:u=auth(c,r);permit(c,u,co,'ventas');d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));return {**dict(d),'lines':rows(c,'SELECT * FROM lines WHERE document_id=?',(i,))}
+def document_plan(c,co,d):
+    k=value(d,'kind')
+    if k not in KINDS:raise HTTPException(422,'Tipo inválido')
+    ct=one(c,"SELECT id FROM contacts WHERE id=? AND company_id=? AND kind='cliente' AND active=1",(d.get('contact_id'),co));ls=d.get('lines')
+    if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Añade entre 1 y 100 líneas')
+    center=d.get('center_id') or None
+    if center is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,center))
+    lines=[]
+    for l in ls:
+        if not isinstance(l,dict):raise HTTPException(422,'Línea inválida')
+        p=one(c,'SELECT * FROM products WHERE company_id=? AND id=? AND active=1',(co,l.get('product_id')));q=scaled(l.get('quantity'),1000,100000000)
+        if not q:raise HTTPException(422,'Cantidad debe ser positiva')
+        b=roundint(Decimal(q)*p['price']/1000);t=roundint(Decimal(b)*p['tax']/10000)
+        lines.append(dict(product_id=p['id'],description=p['name'],quantity=q,price=p['price'],tax=p['tax'],base=b,tax_amount=t))
+    return dict(kind=k,contact_id=ct['id'],center_id=center,lines=lines)
+
+def insert_document(c,u,co,plan):
+    from datetime import date
+    i=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,created_by,center_id) VALUES(?,?,?,?,?,?)',(co,plan['kind'],plan['contact_id'],date.today().isoformat(),u['id'],plan['center_id'])).lastrowid
+    for l in plan['lines']:
+        c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) VALUES(?,?,?,?,?,?,?,?)',(i,*[l[k] for k in ('product_id','description','quantity','price','tax','base','tax_amount')]))
+    audit(c,u,co,'document.create',i)
+    return i
+
 @app.post('/api/c/{co}/documents')
 def create_document(co:int,r:Request,d:dict):
-    from datetime import date
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);k=value(d,'kind')
-        if k not in KINDS:raise HTTPException(422,'Tipo inválido')
-        ct=one(c,"SELECT id FROM contacts WHERE id=? AND company_id=? AND kind='cliente' AND active=1",(d.get('contact_id'),co));ls=d.get('lines')
-        if not isinstance(ls,list) or not 1<=len(ls)<=100:raise HTTPException(422,'Añade entre 1 y 100 líneas')
-        center=d.get('center_id') or None
-        if center is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,center))
-        i=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,created_by,center_id) VALUES(?,?,?,?,?,?)',(co,k,ct['id'],date.today().isoformat(),u['id'],center)).lastrowid
-        for l in ls:
-            if not isinstance(l,dict):raise HTTPException(422,'Línea inválida')
-            p=one(c,'SELECT * FROM products WHERE company_id=? AND id=? AND active=1',(co,l.get('product_id')));q=scaled(l.get('quantity'),1000,100000000)
-            if not q:raise HTTPException(422,'Cantidad debe ser positiva')
-            b=roundint(Decimal(q)*p['price']/1000);t=roundint(Decimal(b)*p['tax']/10000)
-            c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) VALUES(?,?,?,?,?,?,?,?)',(i,p['id'],p['name'],q,p['price'],p['tax'],b,t))
-        audit(c,u,co,'document.create',i);return {'id':i}
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True)
+        return {'id':insert_document(c,u,co,document_plan(c,co,d))}
+def convert_document(c,u,co,i):
+    from datetime import date
+    d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
+    if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
+    if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
+    j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid
+    c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) SELECT ?,product_id,description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=?',(j,i))
+    audit(c,u,co,'document.convert',f'{i}>{j}')
+    return j
+
 @app.post('/api/c/{co}/documents/{i}/convert')
 def convert(co:int,i:int,r:Request):
-    from datetime import date
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True);d=one(c,'SELECT * FROM documents WHERE company_id=? AND id=?',(co,i));pos=KINDS.index(d['kind'])
-        if pos==len(KINDS)-1:raise HTTPException(422,'La factura es solo borrador; emisión fiscal no habilitada')
-        if c.execute('SELECT 1 FROM documents WHERE company_id=? AND source_id=?',(co,i)).fetchone():raise HTTPException(409,'Documento ya convertido')
-        j=c.execute('INSERT INTO documents(company_id,kind,contact_id,date,source_id,created_by,center_id) VALUES(?,?,?,?,?,?,?)',(co,KINDS[pos+1],d['contact_id'],date.today().isoformat(),i,u['id'],d['center_id'])).lastrowid
-        c.execute('INSERT INTO lines(document_id,product_id,description,quantity,price,tax,base,tax_amount) SELECT ?,product_id,description,quantity,price,tax,base,tax_amount FROM lines WHERE document_id=?',(j,i));audit(c,u,co,'document.convert',f'{i}>{j}');return {'id':j}
+        c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'ventas',True)
+        return {'id':convert_document(c,u,co,i)}
 @app.get('/api/c/{co}/audit')
 def logs(co:int,r:Request):
     with db() as c:u=auth(c,r);role(c,u,co,{'admin'});return rows(c,'SELECT a.*,u.email FROM audit a JOIN users u ON a.user_id=u.id WHERE a.company_id=? ORDER BY a.id DESC LIMIT 200',(co,))
@@ -450,4 +467,10 @@ from crm_campaign_costs import register_campaign_costs
 register_campaign_costs(globals())
 from crm_campaign_attribution import register_attribution
 register_attribution(globals())
+from crm_sales import register_crm_sales
+register_crm_sales(globals())
+from crm_quotes import register_crm_quotes
+register_crm_quotes(globals())
+from crm_profitability import register_crm_profitability
+register_crm_profitability(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')

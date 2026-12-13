@@ -2704,7 +2704,7 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button> <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button>'+(crmProfitAccess()?' <button class="mini" id="crmprofitopen">Rentabilidad comercial</button>':'')+' <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
@@ -2712,7 +2712,7 @@ async function crmList(base,filters={},offset=0){
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
  if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
  if($('crmboardopen'))$('crmboardopen').onclick=()=>{crmAgendaState=null;crmBoardState={base,filters:{}};render()};
- if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
+ if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmprofitopen'))$('crmprofitopen').onclick=()=>crmProfitReport(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -2782,11 +2782,11 @@ async function opportunityDetail(base,i,filters={},offset=0){
  table(['Concepto','Valor'],[['Importe estimado sin impuesto',eur(v.amount_cents)],['Probabilidad manual',oppPct(v.probability_bp)],['Valor ponderado',eur(v.weighted_cents)],['Cierre previsto',esc(v.expected_close)],['Cierre registrado',esc(v.closed_date||'—')],['Estado del origen',esc(v.origin.state)],['Cliente vinculado',v.origin.resolved_contact_id??'—']])+
  (v.origin.do_not_contact?'<p class="notice">Prospecto marcado como no contactar.</p>':'')+
  (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppedit">Editar oportunidad</button>':'')+
- '<div class="actionbar"><button type="button" class="mini" id="oppactivities">Ver actividades</button> <button type="button" class="mini" id="oppassignment">Responsabilidad comercial</button>'+ (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppactivitynew">Nueva actividad</button>':'')+'</div><h3>Historial de negociación</h3>'+table(['Rev.','Etapa','Importe','Probabilidad','Cierre previsto','Motivo'],d.history.map(x=>[x.revision,opportunityStages[x.stage],eur(x.amount_cents),oppPct(x.probability_bp),esc(x.expected_close),esc(x.reason)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="oppactivities">Ver actividades</button> <button type="button" class="mini" id="oppassignment">Responsabilidad comercial</button>'+(access('ventas')?'<button type="button" class="mini" id="oppsales">Documentos de venta</button>':'')+''+ (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppactivitynew">Nueva actividad</button>':'')+'</div><h3>Historial de negociación</h3>'+table(['Rev.','Etapa','Importe','Probabilidad','Cierre previsto','Motivo'],d.history.map(x=>[x.revision,opportunityStages[x.stage],eur(x.amount_cents),oppPct(x.probability_bp),esc(x.expected_close),esc(x.reason)]))+
  '<button type="button" class="mini" id="oppback">Volver a oportunidades</button>',null);
  $('save').classList.add('hidden');if($('oppedit'))$('oppedit').onclick=()=>opportunityForm(base,v);
  $('oppback').onclick=()=>opportunityList(base,filters,offset);
- $('oppactivities').onclick=()=>{close();crmAgendaOpen(base,i)};$('oppassignment').onclick=()=>crmAssignmentDetail(base,v);if($('oppactivitynew'))$('oppactivitynew').onclick=()=>crmActivityForm(base,i,null,v.title);
+ $('oppactivities').onclick=()=>{close();crmAgendaOpen(base,i)};$('oppassignment').onclick=()=>crmAssignmentDetail(base,v);if($('oppsales'))$('oppsales').onclick=()=>crmSalesList(base,v);if($('oppactivitynew'))$('oppactivitynew').onclick=()=>crmActivityForm(base,i,null,v.title);
  }catch(e){if(base===p())toast(e.message)}
 }
 async function opportunityCreate(base,q=''){
@@ -3500,10 +3500,10 @@ async function crmCampaignAttribution(base,camp,offset=0){
  const kpis=[['Oportunidades vinculadas',m.opportunities],['Filas preparadas',m.prepared_rows],['Filas convertidas',m.converted_rows],['Conversión por fila',crmMetricPercent(m.conversion_bp)],['Tasa de cierre ganado',crmMetricPercent(m.win_bp)],['Coste por fila con acción saliente',money(m.cost_per_contact_cents)],['Coste por oportunidad',money(m.cost_per_opportunity_cents)],['Importe estimado ganado',eur(m.won_estimate_cents)],['Cartera abierta ponderada',eur(m.open_weighted_cents)],['Coste neto declarado',eur(m.net_cost_cents)],['Estimación ganada / coste',m.won_estimate_to_cost_bp===null?'No disponible':(m.won_estimate_to_cost_bp/10000).toLocaleString('es-ES',{maximumFractionDigits:2})+'×'],['ROI real','No disponible']];
  modal('Conversiones · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+kpis.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
  '<h3>Oportunidades por estado</h3>'+table(['Estado','Cantidad','Importe estimado'],Object.entries(m.stages).map(([k,v])=>[esc(opportunityStages[k]),v.count,eur(v.amount_cents)]))+
- '<div class="actionbar"><button type="button" class="mini" id="attrrecipients">Destinatarios</button><button type="button" class="mini" id="attrhistory">Historial de atribución</button></div>'+
+ '<div class="actionbar"><button type="button" class="mini" id="attrrecipients">Destinatarios</button><button type="button" class="mini" id="attrhistory">Historial de atribución</button>'+(crmProfitAccess()?' <button type="button" class="mini" id="attrprofit">Rentabilidad de campaña</button>':'')+'</div>'+
  table(['Oportunidad','Estado','Importe','Motivo','Acción'],d.items.map(v=>[esc(v.title),esc(opportunityStages[v.stage]),eur(v.amount_cents),esc(v.reason),'<button type="button" class="mini" data-attr-view="'+v.opportunity_id+'">Ver</button> '+(crmTeamAdmin()?'<button type="button" class="mini" data-attr-revoke="'+v.opportunity_id+'">Revocar vínculo</button>':'')]))+
  '<div class="actionbar"><button type="button" class="mini" id="attrprev">Anterior</button><span>'+d.count+' oportunidades</span><button type="button" class="mini" id="attrnext">Siguiente</button><button type="button" class="mini" id="attrback">Campaña</button></div>',null);
- $('save').classList.add('hidden');$('attrrecipients').onclick=()=>crmRecipientList(base,camp);$('attrhistory').onclick=()=>crmAttributionHistory(base,camp);$('attrback').onclick=()=>crmCampaignDetail(base,camp.id);
+ $('save').classList.add('hidden');$('attrrecipients').onclick=()=>crmRecipientList(base,camp);$('attrhistory').onclick=()=>crmAttributionHistory(base,camp);if($('attrprofit'))$('attrprofit').onclick=()=>crmProfitReport(base,'cliente',camp);$('attrback').onclick=()=>crmCampaignDetail(base,camp.id);
  $('attrprev').disabled=offset===0;$('attrnext').disabled=offset+d.page_size>=d.count;$('attrprev').onclick=()=>crmCampaignAttribution(base,camp,Math.max(0,offset-d.page_size));$('attrnext').onclick=()=>crmCampaignAttribution(base,camp,offset+d.page_size);
  $('fields').querySelectorAll('[data-attr-view]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.attrView)));
  $('fields').querySelectorAll('[data-attr-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.opportunity_id===Number(b.dataset.attrRevoke));if(v)modal('Revocar atribución','<p class="notice">Se retira el vínculo del cálculo, sin borrar la oportunidad ni su historial.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/attribution/'+v.opportunity_id+'/revoke','POST',{revision:v.revision,campaign_revision:camp.revision,reason:f.reason}))});
@@ -3528,5 +3528,174 @@ async function crmAttributionHistory(base,camp,offset=0){
  modal('Historial de atribución','<p class="notice">Vínculos y revocaciones conservados sin modificación.</p>'+table(['Oportunidad','Rev.','Estado','Motivo','Registro'],d.items.map(v=>[v.opportunity_id,v.revision,v.state==='linked'?'Vinculada':'Revocada',esc(v.reason),esc(v.created)]))+
  '<div class="actionbar"><button type="button" class="mini" id="attrhistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="attrhistnext">Siguiente</button><button type="button" class="mini" id="attrhistback">Conversiones</button></div>',null);
  $('save').classList.add('hidden');$('attrhistprev').disabled=offset===0;$('attrhistnext').disabled=offset+d.page_size>=d.count;$('attrhistprev').onclick=()=>crmAttributionHistory(base,camp,Math.max(0,offset-d.page_size));$('attrhistnext').onclick=()=>crmAttributionHistory(base,camp,offset+d.page_size);$('attrhistback').onclick=()=>crmCampaignAttribution(base,camp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmSalesList(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Documentos de venta · '+opp.title,'<p class="notice">'+esc(d.note)+'</p>'+
+ '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button> <button type="button" class="mini" id="salesquotenew">Generar presupuesto</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
+ d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
+ table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
+ crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+crmSalesFinance(v.finance,d.financial_permissions)+(v.consistent&&['gestion','compras','almacen','facturacion','contabilidad'].every(k=>access(k))?'<button type="button" class="mini" data-sales-margin="'+v.quotation_id+'">Margen comercial</button>':'')+
+ (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
+ '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
+ $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
+ $('saleslinkhistory').onclick=()=>crmSalesHistory(base,opp);if($('saleslinknew'))$('saleslinknew').onclick=()=>crmSalesOptions(base,opp);if($('salesquotenew'))$('salesquotenew').onclick=()=>crmQuoteEditor(base,opp);
+ $('saleslinkprev').disabled=offset===0;$('saleslinknext').disabled=offset+d.page_size>=d.count;
+ $('saleslinkprev').onclick=()=>crmSalesList(base,opp,Math.max(0,offset-d.page_size));$('saleslinknext').onclick=()=>crmSalesList(base,opp,offset+d.page_size);
+ $('fields').querySelectorAll('[data-crm-sale-doc]').forEach(b=>b.onclick=()=>details(Number(b.dataset.crmSaleDoc)));
+ $('fields').querySelectorAll('[data-sales-margin]').forEach(b=>b.onclick=()=>crmSalesMargin(base,opp,Number(b.dataset.salesMargin)));
+ $('fields').querySelectorAll('[data-sales-convert]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesConvert));if(v)crmSalesConvert(base,opp,v)});
+ $('fields').querySelectorAll('[data-crm-reserve]').forEach(b=>b.onclick=()=>reserveSale(Number(b.dataset.crmReserve)));
+ $('fields').querySelectorAll('[data-crm-dispatch]').forEach(b=>b.onclick=()=>dispatchSale(Number(b.dataset.crmDispatch)));
+ $('fields').querySelectorAll('[data-sales-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesRevoke));if(v)modal('Revocar vínculo documental','<p class="notice">No elimina ni modifica documentos de venta.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales/'+v.quotation_id+'/revoke','POST',{revision:v.revision,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmSalesOptions(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/options?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Vincular presupuesto','<p class="notice">Presupuestos existentes del cliente, sin vínculo vigente. No se generan documentos ni se modifican importes.</p>'+
+ table(['Presupuesto','Fecha','Centro','Base','Total','Acción'],d.items.map(v=>['#'+v.id,esc(v.date),v.center_id??'General',eur(v.base_cents),eur(v.total_cents),'<button type="button" class="mini" data-sales-link="'+v.id+'">Vincular</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="salesoptprev">Anterior</button><span>'+d.count+' presupuestos</span><button type="button" class="mini" id="salesoptnext">Siguiente</button><button type="button" class="mini" id="salesoptback">Volver</button></div>',null);
+ $('save').classList.add('hidden');$('salesoptprev').disabled=offset===0;$('salesoptnext').disabled=offset+d.page_size>=d.count;
+ $('salesoptprev').onclick=()=>crmSalesOptions(base,opp,Math.max(0,offset-d.page_size));$('salesoptnext').onclick=()=>crmSalesOptions(base,opp,offset+d.page_size);$('salesoptback').onclick=()=>crmSalesList(base,opp);
+ $('fields').querySelectorAll('[data-sales-link]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.salesLink));if(v)modal('Confirmar vínculo','<p>Presupuesto #'+v.id+' · '+esc(eur(v.total_cents))+'</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales','POST',{quotation_id:v.id,revision:v.link_revision,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmSalesHistory(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/history?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Historial de vínculos documentales',table(['Presupuesto','Revisión','Estado','Motivo','Fecha'],d.items.map(v=>[v.quotation_id,v.revision,v.state==='linked'?'Vinculado':'Revocado',esc(v.reason),esc(v.created)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="saleshistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="saleshistnext">Siguiente</button><button type="button" class="mini" id="saleshistback">Volver</button></div>',null);
+ $('save').classList.add('hidden');$('saleshistprev').disabled=offset===0;$('saleshistnext').disabled=offset+d.page_size>=d.count;
+ $('saleshistprev').onclick=()=>crmSalesHistory(base,opp,Math.max(0,offset-d.page_size));$('saleshistnext').onclick=()=>crmSalesHistory(base,opp,offset+d.page_size);$('saleshistback').onclick=()=>crmSalesList(base,opp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmQuoteEditor(base,opp,draft={center_id:null,lines:[]},q='',offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/quotation/options?'+new URLSearchParams({q,offset}));if(base!==p()||g!==modalGeneration)return;
+ const centers=[[0,'General'],...d.centers.map(x=>[x.id,x.code+' · '+x.name])];
+ if(draft.center_id&&!centers.some(x=>x[0]===draft.center_id))draft.center_id=null;
+ modal('Generar presupuesto · '+opp.title,'<p class="notice">Cliente: '+esc(d.customer.name)+'. Selecciona artículos del catálogo. No se crea el documento hasta confirmar la previsualización.</p>'+
+ select('quotecenter','Centro de trabajo',centers)+
+ '<div class="actionbar">'+field('quoteq','Buscar por nombre o referencia','text',false,'maxlength="150"')+'<button type="button" class="mini" id="quotequery">Buscar</button></div>'+
+ table(['Referencia','Artículo','Precio unitario','Impuesto','Añadir'],d.products.map(v=>[esc(v.sku),esc(v.name),eur(v.price),(v.tax/100).toLocaleString('es-ES')+' %','<button type="button" class="mini" data-quote-add="'+v.id+'">Añadir</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="quoteprev">Anterior</button><span>'+d.count+' artículos</span><button type="button" class="mini" id="quotenext">Siguiente</button></div>'+
+ '<h3>Líneas seleccionadas</h3><div id="quotelines"></div><button type="button" class="mini" id="quotepreview">Previsualizar presupuesto</button><button type="button" class="mini" id="quoteback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({quoteq:q,quotecenter:draft.center_id||0});
+ const sync=()=>{draft.center_id=Number($('f_quotecenter').value)||null};
+ const draw=()=>{$('quotelines').innerHTML=table(['Artículo','Cantidad','Acción'],draft.lines.map((l,n)=>[esc(l.name),'<input aria-label="Cantidad de línea '+(n+1)+'" type="number" min="0.001" max="100000" step="0.001" data-quote-qty="'+n+'" value="'+esc(l.quantity)+'">','<button type="button" class="mini" data-quote-remove="'+n+'">Quitar</button>']));
+ $('quotelines').querySelectorAll('[data-quote-qty]').forEach(x=>x.oninput=()=>{draft.lines[Number(x.dataset.quoteQty)].quantity=x.value});
+ $('quotelines').querySelectorAll('[data-quote-remove]').forEach(x=>x.onclick=()=>{draft.lines.splice(Number(x.dataset.quoteRemove),1);draw()});
+ $('quotepreview').disabled=!draft.lines.length;};
+ $('fields').querySelectorAll('[data-quote-add]').forEach(x=>x.onclick=()=>{if(draft.lines.length>=100){toast('Máximo 100 líneas');return}const v=d.products.find(z=>z.id===Number(x.dataset.quoteAdd));if(v){draft.lines.push({product_id:v.id,name:v.name,quantity:'1'});draw()}});
+ $('quoteprev').disabled=offset===0;$('quotenext').disabled=offset+d.page_size>=d.count;
+ $('quoteprev').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,q,Math.max(0,offset-d.page_size))};$('quotenext').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,q,offset+d.page_size)};
+ $('quotequery').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,$('f_quoteq').value)};
+ $('quoteback').onclick=()=>crmSalesList(base,opp);
+ $('quotepreview').onclick=()=>{sync();if(draft.lines.some(x=>!/^\d{1,6}(?:\.\d{1,3})?$/.test(x.quantity)||Number(x.quantity)<=0)){toast('Comprueba las cantidades');return}crmQuotePreview(base,opp,draft,d.opportunity_revision)};
+ draw();
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmQuotePreview(base,opp,draft,rev){
+ const g=++modalGeneration;try{
+ const x={opportunity_revision:rev,center_id:draft.center_id,lines:draft.lines.map(({product_id,quantity})=>({product_id,quantity}))};
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/quotation/preview','POST',x);if(base!==p()||g!==modalGeneration)return;
+ const key=crmCostKey();
+ modal('Confirmar presupuesto','<p class="notice">'+esc(d.note)+'</p>'+
+ table(['Artículo','Cantidad','Precio','Base','Impuesto','Total'],d.plan.lines.map(l=>[esc(l.description),l.quantity/1000,eur(l.price),eur(l.base),eur(l.tax_amount),eur(l.base+l.tax_amount)]))+
+ table(['Concepto','Importe'],[['Base imponible',eur(d.totals.base)],['Impuestos',eur(d.totals.tax_amount)],['Total',eur(d.totals.total)]])+
+ field('reason','Motivo de generación','text',true,'maxlength="500"')+'<button type="button" class="mini" id="quoteedit">Revisar líneas</button>',
+ f=>api(base+'/crm/opportunities/'+opp.id+'/sales/quotation','POST',{...x,fingerprint:d.fingerprint,request_key:key,reason:f.reason}));
+ $('quoteedit').onclick=()=>crmQuoteEditor(base,opp,draft);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmSalesChainActions(opp,v){
+ const last=v.documents.at(-1),next={presupuesto:'pedido',pedido:'albaran',albaran:'factura_borrador'}[last?.kind];
+ return v.consistent&&next&&opp.stage!=='perdida'&&crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-convert="'+v.quotation_id+'">Generar '+esc(kinds[next])+'</button>':'';
+}
+function crmSalesConvert(base,opp,v){
+ const last=v.documents.at(-1),next={presupuesto:'pedido',pedido:'albaran',albaran:'factura_borrador'}[last.kind];if(!next)return;
+ modal('Confirmar conversión comercial','<p class="notice">Se copiarán las líneas y los importes del documento original al siguiente documento. No se realizará reserva, expedición ni emisión fiscal automática.</p>'+
+ table(['Origen','Destino'],[[esc(kinds[last.kind])+' #'+last.id,esc(kinds[next])]])+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales/'+v.quotation_id+'/convert','POST',{revision:v.revision,source_id:last.id,reason:f.reason}));
+}
+function crmSalesLogistics(l,allowed){
+ if(!allowed)return '<p class="muted">Información logística no disponible con tus permisos.</p>';
+ if(!l)return '';
+ const canWrite=crmTeamAdmin()&&access('ventas',true)&&access('almacen',true);
+ let html='<h4>Seguimiento logístico</h4>';
+ if(!l.order_id)return html+'<p class="muted">Todavía no existe pedido.</p>';
+ html+='<p>Reserva: '+(l.active_reservation?'Activa':l.reservations.length?'Sin reserva activa':'Sin reserva registrada')+'</p>'+
+ table(['Reserva','Almacén','Estado','Fecha'],l.reservations.map(r=>[r.id,esc(r.warehouse),esc(r.status),esc(r.created)]));
+ if(canWrite&&!l.active_reservation&&!l.dispatch)html+='<button type="button" class="mini" data-crm-reserve="'+l.order_id+'">Reservar pedido</button>';
+ if(l.dispatch){
+   html+='<p>Expedición registrada #'+l.dispatch.id+' · '+esc(l.dispatch.created)+'</p>'+table(['Artículo','Almacén','Cantidad expedida','Devuelta'],l.dispatch.movements.map(m=>[esc(m.product),esc(m.warehouse),units(m.dispatched_qty),units(m.returned_qty)]));
+ }else if(l.delivery_id){
+   html+='<p>Albarán creado, sin expedición registrada.</p>';
+   if(canWrite)html+='<button type="button" class="mini" data-crm-dispatch="'+l.delivery_id+'">Expedir albarán</button>';
+ }else html+='<p>Todavía no existe albarán.</p>';
+ return html;
+}
+
+function crmSalesFinance(f,permissions){
+ if(!permissions?.facturacion)return '<p class="muted">Información de facturación no disponible con tus permisos.</p>';
+ if(!f)return '';
+ const labels={sin_borrador:'Sin factura borrador',sin_preparar:'Borrador pendiente de preparación',preparada_no_fiscal:'Preparación no fiscal',externa_registrada:'Factura externa registrada',contabilizada:'Contabilizada',asiento_revertido:'Asiento revertido',asiento_por_revisar:'Asiento por revisar',origen_incoherente:'Origen incoherente'};
+ let html='<h4>Facturación, contabilidad y cobros</h4><p>Estado: '+esc(labels[f.state]||f.state)+'</p>';
+ if(f.preparation){
+  const p=f.preparation;
+  html+=table(['Preparación','Serie','Revisión','Advertencias'],[[p.id,esc(p.code)+' · '+p.year,p.revision,p.warning_count]]);
+  if(p.shared)html+='<p class="notice">Preparación agrupada ('+p.source_count+' documentos): importe no atribuido individualmente a esta oportunidad.</p>';
+  else if(p.totals)html+=table(['Base','Impuestos','Total a pagar'],[[eur(p.totals.base),eur(p.totals.tax),eur(p.totals.payable??p.totals.total)]]);
+ }
+ if(!permissions.contabilidad)return html+'<p class="muted">Sin acceso a los registros contables.</p>';
+ if(f.external){const e=f.external;html+=table(['Factura externa registrada','Fecha','Importe','Asiento'],[[esc(e.series+' '+e.number),esc(e.issued),e.shared?'Compartido':eur(e.total_cents),e.entry_id??'Pendiente']]);}
+ if(!permissions.tesoreria)return html+'<p class="muted">Sin acceso a tesorería.</p>';
+ if(f.treasury){
+  const t=f.treasury;const states={confirmado:'Saldo confirmado',sin_confirmar:'Sin confirmar',por_revisar:'Por revisar',revertido:'Revertido',fecha_posterior:'Fecha posterior'};
+  html+='<p>Situación de cartera: '+esc(states[t.state]||t.state)+'</p>';
+  html+=table(['Cobros netos registrados','Pendiente confirmado','Vencimiento'],[[t.paid_cents===null?'No disponible':eur(t.paid_cents),t.pending_cents===null?'No disponible':eur(t.pending_cents),esc(t.due_date||'—')]]);
+ }
+ return html+'<p class="muted">Facturas externas registradas, no emisión fiscal por el CRM. No se incluyen ensayos ni se presume cobro por contabilización.</p>';
+}
+
+async function crmSalesMargin(base,opp,j){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/'+j+'/margin');if(base!==p()||g!==modalGeneration)return;
+ const labels={sin_expedicion:'Sin expedición',limite_historico:'Histórico demasiado amplio',expedicion_incoherente:'Expedición no conciliada',valoracion_incoherente:'Valoración por revisar',devolucion_incoherente:'Devolución incoherente',sin_factura_contabilizada:'Sin factura contabilizada vigente',factura_agrupada:'Factura agrupada',asiento_fecha_posterior:'Asiento de fecha posterior',asiento_por_revisar:'Asiento por revisar',factura_no_conciliada:'Factura no conciliada por artículo',devolucion_pendiente_conciliar:'Devolución física pendiente de conciliación fiscal',margen_disponible:'Margen bruto orientativo disponible',coste_desconocido:'Coste desconocido'};
+ const money=v=>v==null?'No disponible':eur(v);
+ modal('Margen comercial · '+opp.title,'<p class="notice">'+esc(d.note)+'</p><p>'+esc(labels[d.state]||d.state)+'</p>'+
+ table(['Concepto','Importe'],[['Base de albarán',money(d.dispatch_base_cents)],['Base de factura contabilizada',money(d.posted_base_cents)],['Cantidad física devuelta',units(d.returned_quantity)]])+
+ (d.methods?table(['Método','Coste expedido','Coste devuelto','Coste neto','Margen','Margen %'],Object.entries(d.methods).map(([k,v])=>[k.toUpperCase(),money(v.dispatch_cost_cents),money(v.return_cost_cents),money(v.net_cost_cents),money(v.margin_cents),v.margin_bp==null?'No disponible':(v.margin_bp/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %'])):'')+
+ '<button type="button" class="mini" id="marginback">Volver a documentos</button>',null);
+ $('save').classList.add('hidden');$('marginback').onclick=()=>crmSalesList(base,opp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmProfitAccess(){return !crmScoped&&['ventas','gestion','compras','almacen','facturacion','contabilidad'].every(k=>access(k))}
+async function crmProfitReport(base,dimension='cliente',camp=null,method='fifo'){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/profitability?'+new URLSearchParams({group_by:dimension,...(camp?{campaign_id:camp.id}:{})}));if(base!==p()||g!==modalGeneration)return;
+ const dimensions={cliente:'Cliente',comercial:'Comercial actual',centro:'Centro de venta',campana:'Campaña'};
+ const money=v=>v==null?'No disponible':eur(v);
+ const t=d.totals.methods[method];
+ const cards=[['Cadenas vinculadas',d.totals.chains],['Cadenas con margen',t.covered],['Cobertura',crmMetricPercent(t.coverage_bp)],['Base conciliada',money(t.base_cents)],['Coste valorado',money(t.cost_cents)],['Margen bruto cubierto',money(t.margin_cents)]];
+ let html='<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<div class="actionbar">'+select('profitdimension','Agrupar por',Object.entries(dimensions))+select('profitmethod','Valoración',[['fifo','FIFO'],['pmp','PMP']])+'<button type="button" class="mini" id="profitapply">Aplicar</button></div>'+
+ table([dimensions[dimension],'Cadenas','Con margen','Cobertura','Base conciliada','Coste','Margen cubierto','Margen %'],d.groups.map(v=>{const m=v.methods[method];return [esc(v.label),v.chains,m.covered,crmMetricPercent(m.coverage_bp),money(m.base_cents),money(m.cost_cents),money(m.margin_cents),crmMetricPercent(m.margin_bp)]}));
+ if(d.campaign){
+   const c=d.campaign,m=c.methods[method];
+   html+='<h3>Contribución de campaña</h3><p class="notice">'+esc(c.note)+'</p>'+table(['Concepto','Resultado'],[['Coste neto declarado',money(c.net_cost_cents)],['Oportunidades atribuidas',c.attributed_opportunities],['Sin cadena de venta',c.opportunities_without_chain],['Contribución orientativa',money(m.contribution_cents)],['Contribución / coste de campaña',crmMetricPercent(m.contribution_to_campaign_cost_bp)]]);
+ }
+ html+='<h3>Detalle de cobertura</h3>'+table(['Oportunidad','Presupuesto','Estado','Margen cubierto'],d.items.map(v=>['#'+v.opportunity_id,'#'+v.quotation_id,esc(v.state.replaceAll('_',' ')),money(v.methods[method])]))+
+ '<button type="button" class="mini" id="profitback">Volver</button>';
+ modal(camp?'Rentabilidad · '+camp.name:'Rentabilidad comercial',html,null);
+ $('save').classList.add('hidden');prefill({profitdimension:dimension,profitmethod:method});
+ $('profitapply').onclick=()=>crmProfitReport(base,$('f_profitdimension').value,camp,$('f_profitmethod').value);
+ $('profitback').onclick=()=>camp?crmCampaignAttribution(base,camp):crmList(base);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
