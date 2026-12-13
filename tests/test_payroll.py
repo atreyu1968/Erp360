@@ -233,6 +233,29 @@ class Payroll(base.V03):
    rp=a.get(report+'/export'+params+'&format=pdf')
    self.assertEqual(rp.status_code,200)
    self.assertTrue(rp.content.startswith(b'%PDF-'))
+   exchange=pa+'/payroll-exchange'
+   xp=exchange+'/preview'+params+'&kind=retentions_period'
+   preview=q(a,'GET',xp)
+   self.assertEqual(preview['snapshot']['count'],1)
+   self.assertFalse(preview['snapshot']['official_submission_enabled'])
+   self.assertEqual(preview['snapshot']['groups'][0]['withholding_cents'],7501)
+   q(b,'GET',xp,status=403)
+   q(self.v,'GET',xp,status=403)
+   for kind in ('retentions_annual','contributions','contracts','worker_summary'):
+    sample=q(a,'GET',exchange+'/preview'+params+'&kind='+kind)['snapshot']
+    self.assertEqual(sample['count'],1)
+    self.assertFalse(sample['official_submission_enabled'])
+   ex={'code':'IRPF-ENSAYO','kind':'retentions_period','start':'2025-01','end':'2025-12','digest':preview['digest'],'confirm_lab':True}
+   q(a,'POST',exchange,{**ex,'digest':'0'*64},409)
+   q(a,'POST',exchange,{**ex,'confirm_lab':False},422)
+   eid=q(a,'POST',exchange,ex)['id']
+   q(a,'POST',exchange,ex,409)
+   exported=q(a,'GET',exchange+'/'+str(eid)+'/export')
+   self.assertEqual(exported['digest'],preview['digest'])
+   self.assertEqual(exported['snapshot'],preview['snapshot'])
+   q(b,'GET',exchange+'/'+str(eid),status=403)
+   with base.erp.db() as c:
+    with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_exchange_packages')
    rem=pa+'/payroll-remittances'
    account=q(a,'POST',pa+'/accounting/accounts',{'code':'57200001','name':'Banco ficticio'})['id']
    bban='00000000000000000001';iban='ES'+str(98-int(bban+'142800')%97).zfill(2)+bban
