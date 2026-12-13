@@ -157,7 +157,8 @@ def detail(co:int,i:int,r:Request):
         c.execute('BEGIN');access(c,r,co);x,amount,p=verified(c,co,i)
         if not p:raise HTTPException(409,'Admite primero la factura')
         h=plan_history(c,co,p,x['issued']);ls,rev=current_installments(c,co,p,x['issued']);th=terms_history(c,co,x['contact_id'])
-        return {'document_id':i,'amount':amount,'issued':x['issued'],'contact_id':x['contact_id'],'revision':rev,
+        from treasury_sepa import reserved
+        return {'reserved':reserved(c,p['id']),'document_id':i,'amount':amount,'issued':x['issued'],'contact_id':x['contact_id'],'revision':rev,
           'installments':ls,'history':h,'terms':th[-1] if th else None,'locked_by_receipts':bool(c.execute('SELECT 1 FROM treasury_receipt_allocations WHERE portfolio_id=? UNION ALL SELECT 1 FROM treasury_payment_allocations WHERE portfolio_id=?',(p['id'],p['id'])).fetchone())}
 
 def preview(co:int,i:int,r:Request,d:dict):
