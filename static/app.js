@@ -1877,12 +1877,13 @@ async function payrollCalculation(base,allow,i,revision=null){
  modal('Cálculo integrado · '+d.month,'<p class="notice">Simulación exclusivamente ficticia. No es una nómina oficial ni genera pagos. '+(d.outdated?'Cálculo histórico desactualizado.':'')+'</p>'+
  (d.problems.length?'<h3>Requisitos pendientes</h3>'+table(['Comprobación'],d.problems.map(v=>[esc(v)])):'<p>Orígenes preparados para calcular.</p>')+
  (t?'<h3>Revisión '+d.selected_revision+'</h3>'+table(['Concepto','Importe'],[['Devengos salariales',payrollEuro(t.salary_cents)],['Devengos extrasalariales',payrollEuro(t.non_salary_cents)],['Total devengado',payrollEuro(t.gross_cents)],['Deducciones manuales',payrollEuro(t.manual_deductions_cents)],['Cotizaciones trabajador',payrollEuro(t.worker_contributions_cents)],['IRPF simulado',payrollEuro(t.withholding_cents)],['Total deducciones',payrollEuro(t.deductions_cents)],['Líquido simulado',payrollEuro(t.net_cents)],['Cotizaciones empresa',payrollEuro(t.employer_contributions_cents)],['Coste empresarial parcial',payrollEuro(t.employer_cost_cents)]])+(t.negative_net?'<p class="notice">Líquido negativo: requiere revisión, no es importe pagadero.</p>':''):'<p>Sin cálculo guardado.</p>')+
- (t?'<button type="button" class="mini" id="pcalcpdf">Descargar recibo de ensayo PDF</button>':'')+'<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
+ (t?'<button type="button" class="mini" id="pcalcpdf">Descargar recibo de ensayo PDF</button><button type="button" class="mini" id="pcalcaccounting">Propuesta contable</button>':'')+'<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
  (allow&&d.editable?'<label><input id="pcalcconfirm" type="checkbox"> Confirmo que las deducciones manuales no duplican IRPF ni cotizaciones.</label><button type="button" class="primary" id="pcalcsave">Guardar cálculo simulado</button>':'')+
  '<h3>Historial de cálculos</h3>'+table(['Revisión','Entradas','Cotizaciones','IRPF','Acción'],d.history.map(v=>[v.revision,v.input_revision,v.contribution_revision,v.withholding_revision,'<button type="button" class="mini" data-calc-rev="'+v.revision+'">Consultar</button>']))+
  (revision!==null?'<button type="button" class="mini" id="pcalclatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pcalcback">Volver al borrador</button>',null);
  $('save').classList.add('hidden');$('pcalcback').onclick=()=>payrollDetail(base,allow,i);
  if($('pcalcpdf'))$('pcalcpdf').onclick=()=>payrollPdfDownload(base,i,'salary',d.selected_revision);
+ if($('pcalcaccounting'))$('pcalcaccounting').onclick=()=>payrollAccounting(base,allow,i);
  if($('pcalclatest'))$('pcalclatest').onclick=()=>payrollCalculation(base,allow,i);
  $('fields').querySelectorAll('[data-calc-rev]').forEach(b=>b.onclick=()=>payrollCalculation(base,allow,i,Number(b.dataset.calcRev)));
  if($('pcalcsave')){$('pcalcsave').disabled=true;$('pcalcconfirm').onchange=()=>{$('pcalcsave').disabled=!$('pcalcconfirm').checked};$('pcalcsave').onclick=async()=>{const screen=modalGeneration,b=$('pcalcsave');b.disabled=true;try{await api(path,'POST',{revision:d.revision,...d.sources,confirm_no_double_count:true});if(base===p()&&screen===modalGeneration)payrollCalculation(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}}}
@@ -1970,4 +1971,28 @@ async function payrollPdfDownload(base,i,kind,revision){
   const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;
   const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-'+kind+'-B'+i+'-R'+revision+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+const payrollAccountRoles={salary:'Retribuciones salariales',non_salary:'Retribuciones extrasalariales',employer_cost:'Cotización a cargo de empresa',social_security:'Cuotas de Seguridad Social',withholding:'Retención IRPF',manual_deduction:'Deducciones manuales',payable:'Remuneraciones pendientes'};
+async function payrollAccounting(base,allow,i,revision=null){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/accounting-proposals';
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const x=d.proposal;
+ modal('Propuesta contable de ensayo · '+d.month,'<p class="notice">No contabilizada. No genera asientos en el diario, deudas ni pagos. '+(d.outdated?'Propuesta histórica desactualizada.':'')+'</p>'+
+ (d.problems.length?table(['Requisitos pendientes'],d.problems.map(v=>[esc(v)])):'<p>Cálculo de origen R'+d.calculation_revision+'</p>')+
+ (x?table(['Partida','Cuenta','Debe','Haber'],x.lines.map(v=>[esc(payrollAccountRoles[v.role]),esc(v.account_code+' · '+v.account_name),payrollEuro(v.debit_cents),payrollEuro(v.credit_cents)]).concat([['TOTAL','',payrollEuro(x.debit_cents),payrollEuro(x.credit_cents)]])):'<p>Sin propuesta guardada.</p>')+
+ (allow&&d.editable?'<button type="button" class="primary" id="paccountnew">Preparar propuesta</button>':'')+
+ '<h3>Historial</h3>'+table(['Revisión','Cálculo','Fecha','Acción'],d.history.map(v=>[v.revision,v.calculation_revision,esc(v.created),'<button type="button" class="mini" data-account-rev="'+v.revision+'">Consultar</button>']))+
+ (revision!==null?'<button type="button" class="mini" id="paccountlatest">Última revisión</button>':'')+'<button type="button" class="mini" id="paccountback">Volver al cálculo</button>',null);
+ $('save').classList.add('hidden');$('paccountback').onclick=()=>payrollCalculation(base,allow,i);
+ if($('paccountlatest'))$('paccountlatest').onclick=()=>payrollAccounting(base,allow,i);
+ $('fields').querySelectorAll('[data-account-rev]').forEach(b=>b.onclick=()=>payrollAccounting(base,allow,i,Number(b.dataset.accountRev)));
+ if($('paccountnew')){$('paccountnew').disabled=!d.accounts.length;$('paccountnew').onclick=()=>{
+ const roles=d.required_roles;
+ modal('Seleccionar cuentas contables','<p class="notice">Revisa la naturaleza de cada partida. Las deducciones manuales y los conceptos extrasalariales están agrupados: no se presupone una cuenta legal correcta.</p>'+
+ roles.map(k=>select(k,payrollAccountRoles[k],[['','Seleccionar cuenta'],...d.accounts.map(a=>[a.id,a.code+' · '+a.name])])).join('')+
+ '<label><input id="paccountconfirm" type="checkbox" required> Confirmo la asignación de cuentas para esta simulación.</label>',
+ v=>{if(!$('paccountconfirm').checked||roles.some(k=>!v[k]))throw Error('Selecciona y confirma todas las cuentas');return api(path,'POST',{revision:d.revision,calculation_revision:d.calculation_revision,accounts:Object.fromEntries(roles.map(k=>{const a=d.accounts.find(a=>a.id===Number(v[k]));return [k,{id:a.id,revision:a.revision}]})),confirm_mapping:true})});
+ }};
+ }catch(e){if(base===p())toast(e.message)}
 }

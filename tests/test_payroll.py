@@ -126,6 +126,34 @@ class Payroll(base.V03):
   self.assertEqual(saved_calc['totals']['net_cents'],131273)
   self.assertEqual(saved_calc['totals']['employer_cost_cents'],165026)
   self.assertFalse(q(a,'GET',calc)['outdated'])
+  ap11=path+'/'+str(i)+'/accounting-proposals'
+  q(a,'POST',pa+'/accounting/accounts/seed',{})
+  q(b,'POST',pb+'/accounting/accounts/seed',{})
+  opt=q(a,'GET',ap11)
+  accounts={v['code']:{'id':v['id'],'revision':v['revision']} for v in opt['accounts']}
+  foreign_accounts={v['code']:{'id':v['id'],'revision':v['revision']} for v in q(b,'GET',pb+'/accounting/accounts')['accounts']}
+  mapping={'salary':accounts['640'],'employer_cost':accounts['642'],'social_security':accounts['476'],'withholding':accounts['475'],'payable':accounts['465']}
+  request11={'revision':0,'calculation_revision':1,'accounts':mapping,'confirm_mapping':True}
+  q(a,'POST',ap11,{**request11,'confirm_mapping':False},422)
+  q(a,'POST',ap11,{**request11,'calculation_revision':0},409)
+  q(a,'POST',ap11,{**request11,'accounts':{**mapping,'salary':{**mapping['salary'],'revision':99}}},409)
+  q(a,'POST',ap11,{**request11,'accounts':{**mapping,'salary':foreign_accounts['640']}},404)
+  q(a,'POST',ap11,{**request11,'accounts':{k:v for k,v in mapping.items() if k!='payable'}},422)
+  q(b,'POST',ap11,request11,403)
+  with base.erp.db() as c:
+   journal_count=c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0]
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   results11=list(pool.map(lambda _:a.post(ap11,json=request11),range(2)))
+  self.assertEqual(sorted(r.status_code for r in results11),[200,409])
+  proposal=q(a,'GET',ap11)['proposal']
+  self.assertEqual(proposal['debit_cents'],165026)
+  self.assertEqual(proposal['credit_cents'],165026)
+  self.assertFalse(proposal['posted'])
+  self.assertFalse(q(a,'GET',ap11)['outdated'])
+  with base.erp.db() as c:
+   self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],journal_count)
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_accounting_proposals')
+
   adj=path+'/'+str(i)+'/adjustment-estimates'
   extra={'kind':'extra','mode':'separate','start':'2025-01-01','end':'2025-03-31','eligible_days':45,'full_cents':150000,'reference':'Paga ficticia'}
   arrears={'kind':'arrears','origin_month':'2025-02','eligible_days':14,'old_cents':150000,'new_cents':160001,'reference':'Diferencia ficticia'}
@@ -179,6 +207,8 @@ class Payroll(base.V03):
 
   q(a,'POST',wh,{**wd,'revision':1,'payment_date':'2026-01-01','rate_bp':0})
   self.assertTrue(q(a,'GET',calc)['outdated'])
+  self.assertTrue(q(a,'GET',ap11)['outdated'])
+  self.assertEqual(q(a,'GET',ap11+'?revision=1')['proposal'],proposal)
   q(a,'POST',calc,{**cd,'revision':1,'withholding_revision':2})
   self.assertEqual(q(a,'GET',calc+'?revision=1')['calculation'],saved_calc)
   with base.erp.db() as c:
@@ -273,6 +303,7 @@ class Payroll(base.V03):
   q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
   q(self.v,'GET',path+'/'+str(i));q(self.v,'POST',path+'/'+str(i)+'/cancel',{'revision':0},403)
   q(self.v,'GET',wh);q(self.v,'POST',wh,wd,403)
+  q(self.v,'GET',ap11,status=403)
   self.assertEqual(self.v.get(pdfpath+'/salary?revision=1').status_code,200)
   q(a,'POST',path+'/'+str(i)+'/cancel',{'revision':0})
   self.assertEqual(a.get(pdfpath+'/settlement?revision=1').status_code,200)
