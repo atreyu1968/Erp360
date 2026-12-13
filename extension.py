@@ -48,6 +48,7 @@ def create_center(co:int,r:Request,d:dict):
 def update_center(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);permit(c,u,co,'centros',True);one(c,'SELECT id FROM centers WHERE company_id=? AND id=?',(co,i))
+        if not flag(d) and c.execute('SELECT 1 FROM hr_workers WHERE company_id=? AND center_id=? AND active=1',(co,i)).fetchone():raise HTTPException(409,'Reasigna o desactiva primero los trabajadores activos')
         try:c.execute('UPDATE centers SET code=?,name=?,address=?,postcode=?,city=?,province=?,phone=?,active=? WHERE company_id=? AND id=?',(*center_fields(d),flag(d),co,i))
         except sqlite3.IntegrityError:raise HTTPException(409,'Código de centro duplicado')
         audit(c,u,co,'center.update',i);return {'ok':True}
