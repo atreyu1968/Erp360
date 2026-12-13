@@ -21,3 +21,7 @@ Pruebas API de retirada individual de permisos en la misma sesión, acceso globa
 ## Concurrencia y revocación durante exportación
 
 Prueba sincronizada mediante eventos en el punto de renderizado de PDF del cuadro de mando y XLSX de previsión: se retira el permiso CRM después de la lectura y antes de la revalidación de salida. Debe devolver 403 sin cabecera de descarga ni evento de exportación; tras restaurar permisos, se comprueba la descarga y su auditoría. Dos usuarios editan simultáneamente la misma revisión de oportunidad: solo una revisión nueva, la otra solicitud 409. Dos sesiones solicitan el mismo presupuesto con idéntica clave: una creación y una repetición con el mismo identificador. No son pruebas de carga ni garantizan revocar bytes ya entregados. Sin cambios de esquema ni de política de acceso. Pendiente CI.
+
+## Candidato de versión
+
+El commit `6bb9217f89c6bbf3c3a08daebb1aeacf5d3610b7` superó los cinco trabajos de CI, con 545 pruebas ([49148567204](https://github.com/atreyu1968/Erp360/actions/runs/49148567204)). Se prepara la versión `0.11.0-beta.1`, esquema 112 sin migración nueva. Pendiente regresión del incremento de versión antes de integrar. No constituye certificación de seguridad ni autorización de uso productivo.

@@ -404,3 +404,7 @@ Recursos humanos → Departamentos, puestos y trabajadores. Departamentos de emp
 
 Cuadro de mando de cartera y cierres, objetivos por equipo y comercial, exportación PDF/XLSX, contraste con presupuesto aprobado (cuentas 70), alertas configurables y consulta conjunta de rentabilidad FIFO/PMP de cadenas conciliadas. Ámbitos y permisos separados; los márgenes parciales no equivalen a beneficio contable. Esquema 112 sin migración nueva. Regresión del candidato funcional: 538 pruebas, navegador e instalación Windows/Linux correctos ([ejecución 49145728548](https://github.com/atreyu1968/Erp360/actions/runs/49145728548)). Pendiente validación del incremento de versión e integración. Límites: 200 cadenas vinculadas, 20.000 oportunidades y 2.500 filas PDF. No apto para producción. Véase [CRM Alfa 9](docs/crm-alpha9.md).
 
+
+## CRM 0.11.0 Beta 1 — seguridad e integridad
+
+Auditoría offline, matriz de permisos, controles de concurrencia y trazabilidad comercial/financiera. Candidato funcional validado con 545 pruebas. Esquema 112; pendiente validación del incremento de versión. Véase [CRM Beta 1](docs/crm-beta1.md). No apto todavía para producción.
