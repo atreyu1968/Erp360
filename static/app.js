@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button><button class="mini" id="hrreadiness">Estado de preparación</button><button class="mini" id="hrcorrections">Incidencias de fichaje</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1536,5 +1536,31 @@ async function hrReports(base,centers,start='',end='',zone='Atlantic/Canary',cen
  $('save').classList.add('hidden');prefill({start,end,zone,center});
  $('hrreportrefresh').onclick=()=>{if($('form').reportValidity())hrReports(base,centers,$('f_start').value,$('f_end').value,$('f_zone').value,$('f_center').value)};
  $('hrreportxlsx').onclick=async()=>{try{const generation=modalGeneration;const r=await fetch('/api'+base+'/hr/reports/export?'+q,{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.detail||'Exportación no disponible')}const blob=await r.blob();if(base!==p()||generation!==modalGeneration)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-RRHH-INTERNO.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){toast(e.message)}};
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const hrCorrectionStates={pending:'Pendiente',accepted_for_review:'Admitida a revisión (no aplicada)',rejected:'Denegada'};
+const hrCorrectionReasons={time_error:'Error de hora',forgotten_punch:'Error relacionado con olvido',other:'Otro'};
+async function hrReadiness(base){
+ const token=++modalGeneration;
+ try{const d=await api(base+'/hr/readiness');if(base!==p()||token!==modalGeneration)return;
+ const counts={workers:'Trabajadores',contracts:'Contratos',leave:'Ausencias',shifts:'Turnos',punches:'Fichajes',portal_accounts:'Cuentas de portal',corrections:'Solicitudes de revisión'};
+ const issues={open_sessions:'Sesiones abiertas',pending_corrections:'Solicitudes pendientes',accepted_not_applied:'Admitidas sin aplicar',inactive_open_sessions:'Inactivos con sesión abierta'};
+ modal('Estado de preparación de RRHH','<p class="notice">NO APTA PARA PRODUCCIÓN · '+esc(d.note)+'</p><h3>Inventario</h3>'+table(['Registro','Cantidad'],Object.entries(d.counts).map(([k,v])=>[esc(counts[k]),v]))+
+ '<h3>Indicadores de revisión</h3>'+table(['Indicador','Cantidad'],Object.entries(d.issues).map(([k,v])=>[esc(issues[k]),v]))+'<h3>Bloqueos pendientes</h3>'+d.blockers.map(x=>'<p class="notice">'+esc(x)+'</p>').join(''),null);
+ $('save').classList.add('hidden');
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrCorrections(base,allow,state='all',offset=0){
+ const token=++modalGeneration;
+ try{const d=await api(base+'/hr/corrections?'+new URLSearchParams({state,offset:String(offset),limit:'50'}));if(base!==p()||token!==modalGeneration)return;
+ modal('Incidencias de fichaje','<p class="notice">Admitir una solicitud no modifica el fichaje ni el cómputo. La aplicación efectiva está pendiente.</p>'+
+ select('state','Estado',[['all','Todos'],...Object.entries(hrCorrectionStates)])+'<button type="button" class="mini" id="hrcorrfilter">Filtrar</button>'+
+ table(['Trabajador','Evento','Original UTC','Propuesta UTC','Motivo','Estado','Acción'],d.items.map(x=>[esc(x.worker_code),esc(hrAttendanceLabels[x.kind]),esc(x.occurred),esc(x.proposed_at),esc(hrCorrectionReasons[x.reason]),esc(hrCorrectionStates[x.state]),allow&&x.state==='pending'?'<button type="button" class="mini" data-corr="'+x.id+'">Revisar</button>':'—']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrcorrprev">Anterior</button><button type="button" class="mini" id="hrcorrnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');prefill({state});$('hrcorrfilter').onclick=()=>hrCorrections(base,allow,$('f_state').value);
+ $('hrcorrprev').disabled=offset===0;$('hrcorrnext').disabled=offset+50>=d.total;
+ $('hrcorrprev').onclick=()=>hrCorrections(base,allow,state,Math.max(0,offset-50));$('hrcorrnext').onclick=()=>hrCorrections(base,allow,state,offset+50);
+ $('fields').querySelectorAll('[data-corr]').forEach(b=>b.onclick=()=>{const x=d.items.find(v=>v.id===Number(b.dataset.corr));modal('Revisar incidencia','<p class="notice">La resolución no altera horas ni fichajes originales.</p>'+table(['Original UTC','Propuesta UTC'],[[esc(x.occurred),esc(x.proposed_at)]])+select('state','Resolución',[['accepted_for_review','Admitir a revisión'],['rejected','Denegar']]),f=>api(base+'/hr/corrections/'+x.id+'/review','POST',{revision:x.revision,state:f.state}))});
  }catch(e){if(base===p())toast(e.message)}
 }
