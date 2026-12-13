@@ -45,3 +45,7 @@ La prueba de lectura concurrente [49149799087](https://github.com/atreyu1968/Erp
 ## Ensayos ampliados
 
 Flujo manual/PR `CRM extended performance` con 1.000 oportunidades por empresa, dos empresas, seis usuarios, tres escrituras por usuario y 25 cadenas completas como comprobación inicial. El escenario manual ampliado permite seleccionar hasta 20.000 oportunidades por empresa y 2.000 cadenas completas. Los resultados JSON se guardan como artefactos de CI. No se convierte una prueba fallida o agotada en éxito. No hay umbrales de velocidad todavía. Véase [decisión de persistencia](crm-database-strategy.md).
+
+## Resultados ampliados verificados y decisión Local
+
+[49150420402](https://github.com/atreyu1968/Erp360/actions/runs/49150420402): 548 pruebas, fase mixta correcta. [49150855589](https://github.com/atreyu1968/Erp360/actions/runs/49150855589): ambos trabajos correctos. 2 empresas, 2.000 oportunidades, 6 sesiones, 18 lecturas iniciales (mediana 551,146 ms, p95 633,288 ms; instrumentación tracemalloc), 18 escrituras correctas (mediana 15,1405 ms, p95 98,285 ms), 36 lecturas mixtas correctas (mediana 208,853 ms, p95 285,317 ms); cero BUSY/LOCKED y consistencia verificada. 25 cadenas completas, preparación 5,474 s, mediana rentabilidad 7,083 ms, margen 150.000 céntimos, integridad correcta. No extrapolar a 2.000 cadenas completas ni a servidor real. Decisión 13/12/2026: finalizar SQLite Local antes de plantear Enterprise. Véase [hoja de ruta](local-release-roadmap.md).

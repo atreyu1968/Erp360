@@ -1,0 +1,35 @@
+# ERP360 Business Suite Local — hoja de ruta de lanzamiento
+
+Decisión de producto: 13/12/2026. La edición Local es el objetivo comercial inmediato. Enterprise con PostgreSQL se abordará después de cerrar Local, sin introducir dependencia del segundo motor en la primera publicación.
+
+## Alcance
+
+Aplicación comercial (no educativa), multiempresa, multiusuario y multicentro, con SQLite alojado en disco local del servidor. Un equipo puede ejercer de servidor y terminal; los restantes terminales acceden por HTTP(S) a la aplicación. Nunca compartir el fichero de base de datos como mecanismo de acceso concurrente por SMB/NFS. Mantener separación de empresas y permisos del superadministrador, administración de empresa y empleados.
+
+## Hitos y condiciones de salida
+
+| Hito | Alcance de aceptación |
+|---|---|
+| Beta 2 | Regresión completa del candidato exacto, rendimiento sintético y límites documentados; sin pérdida de integridad, cruces de empresas o duplicados |
+| Beta 3 | Interfaz profesional, navegación consistente, accesibilidad, estados vacíos, errores, resoluciones de escritorio y tablet |
+| Beta 4 | Flujos transversales de CRM, ventas, compras, almacén, facturación, contabilidad, tesorería, RRHH, nóminas y control de gestión; verificación de permisos y coherencia documental |
+| Beta 5 | Instalación/actualización Local, configuración LAN, arranque/parada, TLS según despliegue, backup consistente y restauración probada, documentación de usuario y administrador |
+| RC Local | Ensayo completo de instalación limpia, actualización desde versión anterior, recuperación, pruebas funcionales y fiscales; inventario de limitaciones y resolución de incidencias críticas |
+| Local 1.0 | Aprobación explícita de criterios de salida, empaquetado y guía de explotación; no declarar conformidad legal sin revisión de normativa y procesos reales |
+| Enterprise | Proyecto posterior: requisitos comerciales, arquitectura PostgreSQL, migración reversible y pruebas independientes |
+
+Las fases Beta existentes son hitos de trabajo del CRM y su integración con la suite, no equivalen a certificación de toda la aplicación. La numeración 1.0 es objetivo propuesto, no versión publicada.
+
+## Requisitos transversales de explotación Local
+
+- El servidor controla todas las escrituras; clientes sin acceso directo al fichero.
+- Datos persistentes separados del directorio de instalación; actualización sin sobrescritura y restauración verificable.
+- Copias automáticas coherentes con WAL mediante API de backup o mecanismo equivalente, rotación y prueba de recuperación en destino separado.
+- Verificación de configuración, usuarios, roles, contraseñas, sesiones y accesos de red; no habilitar acceso público por defecto.
+- Medición en equipos y redes representativos, con cargas de lectura y escritura; no fijar una capacidad comercial a partir de ensayos sintéticos.
+- Revisión legal/fiscal española y canaria previa a comercialización; distinguir simulación, preparación documental y emisión fiscal real.
+- Manuales, instalador y paquete portable cuando sea técnicamente viable; comprobar firmas y requisitos del sistema.
+
+## Fuera de alcance de Local
+
+PostgreSQL, migración de bases de clientes a otro motor, alta disponibilidad distribuida y soporte dual. No abrir una rama Enterprise antes del cierre de Local salvo nueva decisión explícita de producto.
