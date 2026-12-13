@@ -169,30 +169,34 @@ def lines(co:int,r:Request,dimension_id:int,year_id:int,start:str|None=None,end:
 def report(co:int,r:Request,dimension_id:int,year_id:int,start:str|None=None,end:str|None=None,center_id:int|None=None,as_of:int|None=None,allocation_cut:int|None=None):
     with db() as c:
         c.execute('BEGIN');access(c,r,co);dim=get_dimension(c,co,dimension_id)
-        meta,where,args=selection(c,co,year_id,start,end,center_id,as_of)
-        maximum=c.execute('SELECT COALESCE(MAX(id),0) FROM analytic_allocations WHERE company_id=? AND dimension_id=?',(co,dimension_id)).fetchone()[0]
-        if allocation_cut is None:allocation_cut=maximum
-        if not 0<=allocation_cut<=maximum:raise HTTPException(422,'Corte analítico inválido')
-        ids=c.execute("""SELECT l.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE """+where+"""
-          AND substr(l.account_code,1,1) IN ('6','7') ORDER BY j.number,l.ordinal LIMIT ?""",args+[MAX_LINES+1]).fetchall()
-        if len(ids)>MAX_LINES:raise HTTPException(422,'Acota el intervalo: máximo 5000 partidas')
-        vals={v['id']:v for v in catalog(c,co,dimension_id)}
-        groups={None:{'value_id':None,'code':'','name':'Sin imputar','income_cents':0,'expense_cents':0}}
-        totals={'income_cents':0,'expense_cents':0};allocated=0
-        for row in ids:
-            l,j=source(c,co,row['id']);v=latest(c,co,dimension_id,l['id'],allocation_cut)
-            d=verified(c,v,l,j) if v else snapshot(c,co,dimension_id,l,j,[])
-            signed=amount(l);key=direction(l['account_code'])+'_cents';sign=1 if signed>=0 else -1
-            totals[key]+=signed;remaining=abs(signed)
-            for x in d['items']:
-                value=x['value_id'];remaining-=x['cents']
-                if value not in groups:groups[value]={'value_id':value,'code':vals[value]['code'],'name':vals[value]['name'],'income_cents':0,'expense_cents':0}
-                groups[value][key]+=sign*x['cents']
-            groups[None][key]+=sign*remaining
-            if remaining==0:allocated+=1
-        for v in groups.values():v['margin_cents']=v['income_cents']-v['expense_cents']
-        totals['margin_cents']=totals['income_cents']-totals['expense_cents']
-        if any(sum(v[k] for v in groups.values())!=totals[k] for k in totals):raise HTTPException(503,'Conciliación analítica incorrecta')
-        return {'scope':meta,'dimension':dict(dim),'allocation_cut':allocation_cut,'latest_allocation_cut':maximum,'totals':totals,
-            'groups':sorted(groups.values(),key=lambda v:(v['value_id'] is None,v['code'])),'line_count':len(ids),'fully_allocated_lines':allocated,
-            'reconciled':True,'currency':'EUR','note':'Una sola dimensión por informe. No sumar dimensiones distintas.'}
+        return compute_report(c,co,dimension_id,year_id,start,end,center_id,as_of,allocation_cut)
+
+def compute_report(c,co,dimension_id,year_id,start=None,end=None,center_id=None,as_of=None,allocation_cut=None):
+    dim=get_dimension(c,co,dimension_id)
+    meta,where,args=selection(c,co,year_id,start,end,center_id,as_of)
+    maximum=c.execute('SELECT COALESCE(MAX(id),0) FROM analytic_allocations WHERE company_id=? AND dimension_id=?',(co,dimension_id)).fetchone()[0]
+    if allocation_cut is None:allocation_cut=maximum
+    if not 0<=allocation_cut<=maximum:raise HTTPException(422,'Corte analítico inválido')
+    ids=c.execute("""SELECT l.id FROM journal_lines l JOIN journal_entries j ON j.id=l.entry_id WHERE """+where+"""
+      AND substr(l.account_code,1,1) IN ('6','7') ORDER BY j.number,l.ordinal LIMIT ?""",args+[MAX_LINES+1]).fetchall()
+    if len(ids)>MAX_LINES:raise HTTPException(422,'Acota el intervalo: máximo 5000 partidas')
+    vals={v['id']:v for v in catalog(c,co,dimension_id)}
+    groups={None:{'value_id':None,'code':'','name':'Sin imputar','income_cents':0,'expense_cents':0}}
+    totals={'income_cents':0,'expense_cents':0};allocated=0
+    for row in ids:
+        l,j=source(c,co,row['id']);v=latest(c,co,dimension_id,l['id'],allocation_cut)
+        d=verified(c,v,l,j) if v else snapshot(c,co,dimension_id,l,j,[])
+        signed=amount(l);key=direction(l['account_code'])+'_cents';sign=1 if signed>=0 else -1
+        totals[key]+=signed;remaining=abs(signed)
+        for x in d['items']:
+            value=x['value_id'];remaining-=x['cents']
+            if value not in groups:groups[value]={'value_id':value,'code':vals[value]['code'],'name':vals[value]['name'],'income_cents':0,'expense_cents':0}
+            groups[value][key]+=sign*x['cents']
+        groups[None][key]+=sign*remaining
+        if remaining==0:allocated+=1
+    for v in groups.values():v['margin_cents']=v['income_cents']-v['expense_cents']
+    totals['margin_cents']=totals['income_cents']-totals['expense_cents']
+    if any(sum(v[k] for v in groups.values())!=totals[k] for k in totals):raise HTTPException(503,'Conciliación analítica incorrecta')
+    return {'scope':meta,'dimension':dict(dim),'allocation_cut':allocation_cut,'latest_allocation_cut':maximum,'totals':totals,
+        'groups':sorted(groups.values(),key=lambda v:(v['value_id'] is None,v['code'])),'line_count':len(ids),'fully_allocated_lines':allocated,
+        'reconciled':True,'currency':'EUR','note':'Una sola dimensión por informe. No sumar dimensiones distintas.'}

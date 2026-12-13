@@ -537,6 +537,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.get_by_role('link',name='Descargar Excel',exact=True).click()
             assert downloaded.value.suggested_filename.endswith('.xlsx')
             page.locator('#close').click()
+            page.get_by_role('button',name='Cuadro de mando de dirección',exact=True).click()
+            page.get_by_role('button',name='Diagnóstico de gestión',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Diagnóstico de gestión')
+            expect(page.locator('#fields')).to_contain_text('Conciliación con el diario')
+            expect(page.locator('#fields')).to_contain_text('Imputaciones analíticas')
+            page.get_by_role('button',name='Verificar conciliación',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('Diferencia analítica')
+            page.locator('#close').click()
             # Treasury setup and independent permission area.
             cash=post(f'/c/{co}/accounting/accounts',{'code':'57000001','name':'Caja principal'})['id']
             page.locator('#nav [data-go="Tesorería"]').click()
