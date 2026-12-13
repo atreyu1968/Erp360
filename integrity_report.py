@@ -330,6 +330,21 @@ def inspect(path):
                 if hashlib.sha256(x['input_snapshot'].encode()).hexdigest()!=x['input_digest'] or not p or p['state']!='closed' or not h or h['worker_id']!=x['worker_id'] or d['worker']['id']!=x['worker_id'] or d['contract']['id']!=x['contract_id'] or d['month']!=x['month'] or d['period_revision']!=x['period_revision'] or d['period_digest']!=p['digest']:raise ValueError()
             except (ValueError,TypeError,KeyError):
                 results['payroll_input_integrity'].append({'draft_id':x['id']})
+        results['payroll_concept_inputs']=[]
+        for x in c.execute('SELECT * FROM payroll_input_events'):
+            try:
+                lines=json.loads(x['snapshot'])
+                d=c.execute('SELECT month FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                if not d or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest'] or not isinstance(lines,list) or len(lines)>100:raise ValueError()
+                seen=set()
+                for v in lines:
+                    p=c.execute('SELECT * FROM payroll_concepts WHERE company_id=? AND id=?',(x['company_id'],v['id'])).fetchone()
+                    if not p or not p['active'] or p['effective']>d['month']+'-01' or any(v[k]!=p[k] for k in ('code','label','kind','effective')) or v['code'] in seen or type(v['amount_cents']) is not int or not 1<=v['amount_cents']<=100000000:raise ValueError()
+                    seen.add(v['code'])
+            except (ValueError,TypeError,KeyError):
+                results['payroll_concept_inputs'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_input_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_input_events
+          GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
