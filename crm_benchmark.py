@@ -57,8 +57,44 @@ def concurrent_reads(workloads,requests_per_user):
             'elapsed_seconds':round(elapsed,3),'requests_per_second':round(len(samples)/elapsed,2),
             'peak_traced_python_bytes':peak,**latency(samples)}
 
-def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1):
+def concurrent_writes(workloads,requests_per_user):
+    """Edit disjoint opportunity revisions through the authenticated API; no automatic retries."""
+    gate=Barrier(len(workloads))
+    def worker(w):
+        client,path,records=w
+        gate.wait(timeout=30)
+        timings=[];statuses={};committed=[]
+        for oid,title,amount,day in records[:requests_per_user]:
+            start=perf_counter()
+            try:
+                r=client.put(path+'/crm/opportunities/'+str(oid),json=dict(revision=1,title=title,amount_cents=amount+200,
+                    probability_bp=5000,expected_close=day,stage='propuesta',reason='Concurrent benchmark'))
+                status=str(r.status_code)
+            except sqlite3.OperationalError as exc:
+                code=getattr(exc,'sqlite_errorcode',0) or 0
+                if code&255 not in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):raise
+                status='sqlite_busy_or_locked'
+            timings.append(round((perf_counter()-start)*1000,3))
+            statuses[status]=statuses.get(status,0)+1
+            if status=='200':committed.append((oid,amount+200))
+        return timings,statuses,committed
+    start=perf_counter()
+    with ThreadPoolExecutor(max_workers=len(workloads)) as pool:
+        futures=[pool.submit(worker,w) for w in workloads]
+        results=[f.result(timeout=240) for f in futures]
+    elapsed=perf_counter()-start
+    samples=[];statuses={};committed=[]
+    for times,codes,rows in results:
+        samples.extend(times);committed.extend(rows)
+        for k,v in codes.items():statuses[k]=statuses.get(k,0)+v
+    return {'sessions':len(workloads),'requests':len(samples),'successful':len(committed),
+        'failed':len(samples)-len(committed),'statuses':statuses,'sqlite_busy_or_locked':statuses.get('sqlite_busy_or_locked',0),
+        'revision_conflicts':statuses.get('409',0),'elapsed_seconds':round(elapsed,3),
+        'requests_per_second':round(len(samples)/elapsed,2),**latency(samples)},dict(committed)
+
+def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1,writes=False):
     if not 1<=size<=20000 or not 1<=repeats<=10 or not 0<=users<=25 or not 1<=requests_per_user<=20 or not 1<=companies<=5 or (companies>1 and users<companies):raise ValueError('Invalid benchmark parameters')
+    if writes and (not users or size<ceil(users/companies)*requests_per_user):raise ValueError('Insufficient distinct opportunities for writing workload')
     import app as erp
     from fastapi.testclient import TestClient
     from crm_teams import current_assignment,bulk_assignments
@@ -131,7 +167,8 @@ def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1):
                                     c.execute("""INSERT INTO crm_assignment_events(company_id,opportunity_id,revision,team_id,owner_id,reason,actor)
                                         VALUES(?,?,1,?,?,'Benchmark',?)""",(tenant,oid,team,actor,actor))
                             tenants.append((administrator,path,size,size*(amount//2)))
-                        workloads=[];denied=0
+                        workloads=[];write_workloads=[];denied=0
+                        tenant_positions={}
                         for n in range(users):
                             administrator,path,expected,weighted=tenants[n%companies]
                             email='benchmark-reader-'+str(n)+'@example.org'
@@ -146,9 +183,41 @@ def run(size=1000,repeats=3,users=0,requests_per_user=3,companies=1):
                                     if session.get(foreign+'/crm/dashboard').status_code!=403:raise AssertionError('Tenant isolation failed')
                                     denied+=1
                             workloads.append((session,path+'/crm/dashboard',expected,weighted))
+                            if writes:
+                                position=tenant_positions.get(path,0)
+                                tenant_positions[path]=position+requests_per_user
+                                with erp.db() as c:
+                                    records=[tuple(x) for x in c.execute("""SELECT o.id,e.title,e.amount_cents,e.expected_close
+                                        FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
+                                        WHERE o.company_id=? AND e.revision=1 ORDER BY o.id LIMIT ? OFFSET ?""",
+                                        (int(path.rsplit('/',1)[1]),requests_per_user,position))]
+                                if len(records)!=requests_per_user:raise AssertionError('Insufficient write records')
+                                write_workloads.append((session,path,records))
                         result['concurrent_dashboard']=concurrent_reads(workloads,requests_per_user)
                         result['concurrent_dashboard'].update(companies=companies,total_opportunities=size*companies,cross_tenant_denials=denied,
                             expected_weighted_cents=[t[3] for t in tenants])
+                        if writes:
+                            for n,(session,path,records) in enumerate(write_workloads):
+                                administrator=tenants[n%companies][0]
+                                directory=administrator.get(path+'/users');directory.raise_for_status()
+                                email='benchmark-reader-'+str(n)+'@example.org'
+                                reader=next(u['id'] for u in directory.json() if u['email']==email)
+                                rights={k:'none' for k in erp.MODULES};rights.update(crm='write',clientes='read')
+                                administrator.put(path+'/users/'+str(reader),json=dict(role='consulta',permissions=rights)).raise_for_status()
+                            metrics,committed=concurrent_writes(write_workloads,requests_per_user)
+                            with erp.db() as c:
+                                for _,path,records in write_workloads:
+                                    tenant=int(path.rsplit('/',1)[1])
+                                    for oid,title,amount,day in records:
+                                        history=c.execute('SELECT revision,amount_cents FROM crm_opportunity_events WHERE company_id=? AND opportunity_id=? ORDER BY revision',(tenant,oid)).fetchall()
+                                        expected=[(1,amount)]+([(2,committed[oid])] if oid in committed else [])
+                                        if [tuple(row) for row in history]!=expected:raise AssertionError('Write history mismatch')
+                            for administrator,path,count,weighted in tenants:
+                                changed=sum(oid in committed for _,p,records in write_workloads if p==path for oid,*_ in records)
+                                response=administrator.get(path+'/crm/dashboard');response.raise_for_status()
+                                totals=response.json()['totals']
+                                if totals['open_count']!=count or totals['weighted_cents']!=weighted+100*changed:raise AssertionError('Write tenant total mismatch')
+                            result['concurrent_writes']={**metrics,'verified_histories':True,'verified_tenant_totals':True}
                 return result
         finally:erp.DB=original
 
@@ -159,5 +228,6 @@ if __name__=='__main__':
     p.add_argument('--users',type=int,default=0)
     p.add_argument('--requests-per-user',type=int,default=3)
     p.add_argument('--companies',type=int,default=1)
+    p.add_argument('--writes',action='store_true',help='Also benchmark disjoint opportunity updates')
     a=p.parse_args()
-    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user,a.companies),indent=2,ensure_ascii=False))
+    print(json.dumps(run(a.size,a.repeats,a.users,a.requests_per_user,a.companies,a.writes),indent=2,ensure_ascii=False))

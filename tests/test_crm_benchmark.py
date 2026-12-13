@@ -4,7 +4,7 @@ from crm_benchmark import run
 
 class CRMPerformance(unittest.TestCase):
  def test_synthetic_benchmark(self):
-  r=run(size=250,repeats=1,users=3,requests_per_user=2,companies=2)
+  r=run(size=250,repeats=1,users=3,requests_per_user=2,companies=2,writes=True)
   self.assertTrue(r['equivalent'])
   self.assertEqual(r['opportunities'],250)
   self.assertLess(r['batch_assignments']['sql_statements'][0]*5,r['individual_assignments']['sql_statements'][0])
@@ -15,4 +15,9 @@ class CRMPerformance(unittest.TestCase):
   self.assertEqual(load['expected_weighted_cents'],[1250000,1500000])
   self.assertGreater(load['peak_traced_python_bytes'],0)
   self.assertGreaterEqual(load['p95_ms'],load['median_ms'])
+  writes=r['concurrent_writes']
+  self.assertEqual((writes['requests'],writes['successful'],writes['failed']),(6,6,0))
+  self.assertEqual(writes['statuses'],{'200':6})
+  self.assertTrue(writes['verified_histories'])
+  self.assertTrue(writes['verified_tenant_totals'])
   print('CRM benchmark:',r)
