@@ -282,6 +282,7 @@ def migrate_goals(c):
       PRIMARY KEY(company_id,team_id,owner_key,month,revision),
       FOREIGN KEY(company_id,team_id) REFERENCES crm_teams(company_id,id),
       CHECK(target_count>0 OR target_cents>0))""")
+    c.execute('CREATE INDEX IF NOT EXISTS crm_goals_month ON crm_goal_events(company_id,month,owner_key,team_id,revision)')
     for op in ('UPDATE','DELETE'):
         c.execute(f"""CREATE TRIGGER IF NOT EXISTS crm_goal_events_no_{op.lower()} BEFORE {op} ON crm_goal_events
         BEGIN SELECT RAISE(ABORT,'Historial de objetivos protegido'); END""")
