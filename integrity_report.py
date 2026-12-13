@@ -277,6 +277,10 @@ def inspect(path):
             except (ValueError,TypeError,KeyError):
                 results['hr_attendance_sequence'].append({'event_id':e['id']})
             prev[key]=e
+        results['hr_portal_identity']=[dict(x) for x in c.execute("""SELECT a.company_id,a.worker_id FROM hr_portal_accounts a JOIN users u ON u.id=a.actor_id
+          WHERE u.platform<>0 OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a.actor_id) OR EXISTS(SELECT 1 FROM sessions s WHERE s.user_id=a.actor_id)""")]
+        results['hr_portal_punch_scope']=[dict(x) for x in c.execute("""SELECT e.id FROM hr_attendance_events e
+          WHERE e.source='worker' AND NOT EXISTS(SELECT 1 FROM hr_portal_accounts a WHERE a.company_id=e.company_id AND a.worker_id=e.worker_id AND a.actor_id=e.actor)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
