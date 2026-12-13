@@ -118,3 +118,18 @@ Se conserva la regresión extensa de `tests/test_payroll.py`, que cubre cálculo
 | Coste empresarial (EUR) | 1.320,00 | 1.980,00 | 3.300,00 |
 
 Se exige exclusión del tercer borrador (999 EUR), conciliación de los agregados por centro, equilibrio de la propuesta contable individual, rechazo de autoaprobación, conservación de la adscripción histórica tras renombrar un centro, aislamiento de la otra empresa y ausencia de asientos reales derivados del cierre salarial. Comprobación final de integridad. No se acredita cálculo legal de nóminas, pago, cotización ni presentación de declaraciones oficiales. Ejecución: `python -m unittest discover -s tests -p test_payroll_multi_worker.py -v`. Estado: código publicado, resultados pendientes de CI.
+
+## FUN-05 — rentabilidad de campaña con varias cadenas comerciales
+
+Se conserva la regresión CRM existente, incluidos los ensayos de paginación y benchmark. El nuevo caso `tests/test_crm_campaign_multi_chain.py` añade dos oportunidades del mismo cliente atribuidas a una campaña, con dos cadenas comerciales completas, cada una por una base de 100 EUR. Se registran entradas de una unidad a 40 y 60 EUR, expediciones y facturas externas ficticias contabilizadas. Se declara un coste de campaña de 25 EUR, sin comunicaciones reales ni emisión fiscal.
+
+| Magnitud esperada | FIFO (EUR) | PMP (EUR) |
+|---|---:|---:|
+| Base conjunta | 200,00 | 200,00 |
+| Coste logístico | 100,00 | 100,00 |
+| Margen bruto | 100,00 | 100,00 |
+| Coste de campaña (una sola vez) | 25,00 | 25,00 |
+| Contribución indicativa | 75,00 | 75,00 |
+| Margen parcial tras devolver media unidad de la primera venta | 40,00 | 50,00 |
+
+Se exige igualdad de totales en todas las agrupaciones y páginas, rechazo de vínculo duplicado, cobertura completa antes de la devolución, y cobertura del 50 % después de la devolución sin rectificación conciliada. En ese caso la contribución total de campaña debe permanecer indeterminada, no cero ni una extrapolación; los subtotales solo representan la cadena cubierta. Se comprueba aislamiento entre empresas e integridad SQLite. No equivale a beneficio contable, ROI real ni validación fiscal. Ejecución: `python -m unittest discover -s tests -p test_crm_campaign_multi_chain.py -v`. Estado: código publicado, resultados pendientes de CI.
