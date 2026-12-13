@@ -55,7 +55,7 @@ def readiness(co:int,r:Request):
           WHERE w.company_id=? AND w.active=0 AND e.kind<>'out' AND e.ordinal=(SELECT MAX(q.ordinal) FROM hr_attendance_events q WHERE q.company_id=w.company_id AND q.worker_id=w.id)""",(co,)).fetchone()[0]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'production_ready':False,'counts':counts,'issues':issues,
           'blockers':['Rectificación de fichajes omitidos, reversión y cierre de jornada pendientes.','Calendarios oficiales, convenios y validación de contratos pendientes.',
-           'PWA, QR, recuperación segura de credenciales, MFA y limitación global de accesos pendientes.',
+           'Validación en dispositivos reales de PWA y QR, política de fichaje, recuperación segura de credenciales, MFA y limitación global de accesos pendientes.',
            'Documentación laboral cifrada, conservación y gestión de derechos pendientes.',
            'Auditoría de seguridad independiente, carga y revisión jurídica pendientes.'],
           'note':'Diagnóstico interno de alcance limitado; no equivale a una auditoría legal ni a una certificación.'}
