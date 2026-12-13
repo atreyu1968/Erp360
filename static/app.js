@@ -3535,13 +3535,13 @@ async function crmSalesList(base,opp,offset=0){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/opportunities/'+opp.id+'/sales?offset='+offset);if(base!==p()||g!==modalGeneration)return;
  modal('Documentos de venta · '+opp.title,'<p class="notice">'+esc(d.note)+'</p>'+
- '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
+ '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button> <button type="button" class="mini" id="salesquotenew">Generar presupuesto</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
  d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
  table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
  (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
  '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
  $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
- $('saleslinkhistory').onclick=()=>crmSalesHistory(base,opp);if($('saleslinknew'))$('saleslinknew').onclick=()=>crmSalesOptions(base,opp);
+ $('saleslinkhistory').onclick=()=>crmSalesHistory(base,opp);if($('saleslinknew'))$('saleslinknew').onclick=()=>crmSalesOptions(base,opp);if($('salesquotenew'))$('salesquotenew').onclick=()=>crmQuoteEditor(base,opp);
  $('saleslinkprev').disabled=offset===0;$('saleslinknext').disabled=offset+d.page_size>=d.count;
  $('saleslinkprev').onclick=()=>crmSalesList(base,opp,Math.max(0,offset-d.page_size));$('saleslinknext').onclick=()=>crmSalesList(base,opp,offset+d.page_size);
  $('fields').querySelectorAll('[data-crm-sale-doc]').forEach(b=>b.onclick=()=>details(Number(b.dataset.crmSaleDoc)));
@@ -3566,5 +3566,45 @@ async function crmSalesHistory(base,opp,offset=0){
  '<div class="actionbar"><button type="button" class="mini" id="saleshistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="saleshistnext">Siguiente</button><button type="button" class="mini" id="saleshistback">Volver</button></div>',null);
  $('save').classList.add('hidden');$('saleshistprev').disabled=offset===0;$('saleshistnext').disabled=offset+d.page_size>=d.count;
  $('saleshistprev').onclick=()=>crmSalesHistory(base,opp,Math.max(0,offset-d.page_size));$('saleshistnext').onclick=()=>crmSalesHistory(base,opp,offset+d.page_size);$('saleshistback').onclick=()=>crmSalesList(base,opp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmQuoteEditor(base,opp,draft={center_id:null,lines:[]},q='',offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/quotation/options?'+new URLSearchParams({q,offset}));if(base!==p()||g!==modalGeneration)return;
+ const centers=[[0,'General'],...d.centers.map(x=>[x.id,x.code+' · '+x.name])];
+ if(draft.center_id&&!centers.some(x=>x[0]===draft.center_id))draft.center_id=null;
+ modal('Generar presupuesto · '+opp.title,'<p class="notice">Cliente: '+esc(d.customer.name)+'. Selecciona artículos del catálogo. No se crea el documento hasta confirmar la previsualización.</p>'+
+ select('quotecenter','Centro de trabajo',centers)+
+ '<div class="actionbar">'+field('quoteq','Buscar por nombre o referencia','text',false,'maxlength="150"')+'<button type="button" class="mini" id="quotequery">Buscar</button></div>'+
+ table(['Referencia','Artículo','Precio unitario','Impuesto','Añadir'],d.products.map(v=>[esc(v.sku),esc(v.name),eur(v.price),(v.tax/100).toLocaleString('es-ES')+' %','<button type="button" class="mini" data-quote-add="'+v.id+'">Añadir</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="quoteprev">Anterior</button><span>'+d.count+' artículos</span><button type="button" class="mini" id="quotenext">Siguiente</button></div>'+
+ '<h3>Líneas seleccionadas</h3><div id="quotelines"></div><button type="button" class="mini" id="quotepreview">Previsualizar presupuesto</button><button type="button" class="mini" id="quoteback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({quoteq:q,quotecenter:draft.center_id||0});
+ const sync=()=>{draft.center_id=Number($('f_quotecenter').value)||null};
+ const draw=()=>{$('quotelines').innerHTML=table(['Artículo','Cantidad','Acción'],draft.lines.map((l,n)=>[esc(l.name),'<input aria-label="Cantidad de línea '+(n+1)+'" type="number" min="0.001" max="100000" step="0.001" data-quote-qty="'+n+'" value="'+esc(l.quantity)+'">','<button type="button" class="mini" data-quote-remove="'+n+'">Quitar</button>']));
+ $('quotelines').querySelectorAll('[data-quote-qty]').forEach(x=>x.oninput=()=>{draft.lines[Number(x.dataset.quoteQty)].quantity=x.value});
+ $('quotelines').querySelectorAll('[data-quote-remove]').forEach(x=>x.onclick=()=>{draft.lines.splice(Number(x.dataset.quoteRemove),1);draw()});
+ $('quotepreview').disabled=!draft.lines.length;};
+ $('fields').querySelectorAll('[data-quote-add]').forEach(x=>x.onclick=()=>{if(draft.lines.length>=100){toast('Máximo 100 líneas');return}const v=d.products.find(z=>z.id===Number(x.dataset.quoteAdd));if(v){draft.lines.push({product_id:v.id,name:v.name,quantity:'1'});draw()}});
+ $('quoteprev').disabled=offset===0;$('quotenext').disabled=offset+d.page_size>=d.count;
+ $('quoteprev').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,q,Math.max(0,offset-d.page_size))};$('quotenext').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,q,offset+d.page_size)};
+ $('quotequery').onclick=()=>{sync();crmQuoteEditor(base,opp,draft,$('f_quoteq').value)};
+ $('quoteback').onclick=()=>crmSalesList(base,opp);
+ $('quotepreview').onclick=()=>{sync();if(draft.lines.some(x=>!/^\d{1,6}(?:\.\d{1,3})?$/.test(x.quantity)||Number(x.quantity)<=0)){toast('Comprueba las cantidades');return}crmQuotePreview(base,opp,draft,d.opportunity_revision)};
+ draw();
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmQuotePreview(base,opp,draft,rev){
+ const g=++modalGeneration;try{
+ const x={opportunity_revision:rev,center_id:draft.center_id,lines:draft.lines.map(({product_id,quantity})=>({product_id,quantity}))};
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/quotation/preview','POST',x);if(base!==p()||g!==modalGeneration)return;
+ const key=crmCostKey();
+ modal('Confirmar presupuesto','<p class="notice">'+esc(d.note)+'</p>'+
+ table(['Artículo','Cantidad','Precio','Base','Impuesto','Total'],d.plan.lines.map(l=>[esc(l.description),l.quantity/1000,eur(l.price),eur(l.base),eur(l.tax_amount),eur(l.base+l.tax_amount)]))+
+ table(['Concepto','Importe'],[['Base imponible',eur(d.totals.base)],['Impuestos',eur(d.totals.tax_amount)],['Total',eur(d.totals.total)]])+
+ field('reason','Motivo de generación','text',true,'maxlength="500"')+'<button type="button" class="mini" id="quoteedit">Revisar líneas</button>',
+ f=>api(base+'/crm/opportunities/'+opp.id+'/sales/quotation','POST',{...x,fingerprint:d.fingerprint,request_key:key,reason:f.reason}));
+ $('quoteedit').onclick=()=>crmQuoteEditor(base,opp,draft);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
