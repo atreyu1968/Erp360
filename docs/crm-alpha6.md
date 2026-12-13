@@ -1,6 +1,6 @@
 # CRM Alfa 6 — Marketing y campañas
 
-Versión 0.11.0-alpha.6, esquema 105. Rama experimental sobre Alfa 5 integrada en main.
+Versión 0.11.0-alpha.6, esquema 106. Rama experimental sobre Alfa 5 integrada en main.
 
 ## Registro inicial
 - Campañas por empresa, código único, nombre, objetivo, canal, fechas, presupuesto previsto en céntimos, centro y responsable.
@@ -21,3 +21,7 @@ Motor de segmentos reutilizables por empresa con código único, revisión optim
 ## Evidencias de comunicaciones (esquema 105)
 
 Registro independiente por identidad y canal (correo y teléfono), con estados no verificado, documentado y bloqueado, referencia de evidencia y motivo. Revisión optimista, historial protegido y auditoría. Los datos se vinculan al destino registrado: si cambia, la evidencia anterior no se considera vigente. Los bloqueos de prospectos y los de prospectos convertidos asociados al cliente prevalecen; un bloqueo vigente del mismo destino exacto en la empresa también prevalece sobre otras identidades. El desbloqueo requiere referencia documental. La comparación telefónica es literal tras recortar espacios; no normaliza números internacionales. La supresión por destino se basa en los últimos registros, no en una lista histórica independiente. No se verifica jurídicamente la evidencia ni se otorga permiso de envío. La previsualización muestra estados por canal y permite revisar el historial, con modificación reservada a administradores. Pruebas API incorporadas, pendientes de CI. No hay envío, ni listas definitivas, ni gestión automática de plazos de conservación, derechos de protección de datos o deduplicación completa. No utilizar como sistema autónomo de cumplimiento normativo.
+
+## Destinatarios de campaña (esquema 106)
+
+Preparación manual desde segmentos activos para campañas en borrador o planificadas, canales correo/teléfono compatibles. Se comprueba revisión de segmento y campaña, evidencia vigente, bloqueo, destino y duplicados por identidad y destino exacto normalizado. Máximo 5000 candidatos por operación y registros por campaña. La previsualización no reserva ni envía; se recalcula al confirmar. Instantánea inmutable con referencia a revisión del segmento y de evidencia; exclusión motivada e irreversible dentro de la campaña, sin borrar historial. La consulta revalida el destino, estado, bloqueos y canal actual. La evidencia documentada no es autorización jurídica. No hay envío ni exportación de listas, normalización internacional de teléfonos, borrado por conservación ni reimportación de exclusiones. Se corrigió el orden de registro de migraciones de marketing en app.py: estaban antes de las del CRM y causaban esquema final 102 y referencias a tablas aún no creadas. Nueva regresión pendiente.
