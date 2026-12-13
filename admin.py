@@ -19,6 +19,11 @@ ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unat
 
 def command(root,action,*args):
     root=Path(root).resolve()
+    if action in ('license-status','license-trust','license-import'):
+        release,_=deploy.active(root)
+        script=root/'license_store.py'
+        if not script.is_file():raise ValueError('No se encuentra license_store.py')
+        return [str(deploy.py(release)),str(script),action[8:],'--target',str(root),*map(str,args)]
     if action in ('task-register','task-remove','task-status'):
         if (root/'portable.json').is_file():raise ValueError('El modo portable no admite tareas de Windows con rutas fijas')
         script=root/'windows_task.py'
@@ -215,6 +220,27 @@ def main():
         if messagebox.askyesno('HTTPS','¿Desactivar HTTPS? HTTP no protege las comunicaciones. Solo para pruebas locales.',default='no'):
             try:save_tls(root,'','','');append('HTTPS desactivado; se aplicará al arrancar.')
             except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
+    def licensing():
+        dialog=tk.Toplevel(window);dialog.title('ERP360 · Licencia experimental')
+        dialog.transient(window);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=18);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Activación offline · sin restricciones comerciales',style='Title.TLabel',wraplength=550).pack(anchor='w')
+        ttk.Label(body,text='La clave pública debe proceder del editor por un canal de confianza. Comprueba su huella SHA-256 independientemente. Las modificaciones requieren detener el servidor.',wraplength=550).pack(anchor='w',pady=8)
+        def run(action,*args):
+            dialog.destroy();execute(action,*args)
+        def trust():
+            source=filedialog.askopenfilename(parent=dialog,title='Clave pública del editor',filetypes=[('PEM','*.pem'),('Todos','*')])
+            if not source:return
+            fingerprint=simpledialog.askstring('Huella de confianza','Introduce la huella SHA-256 DER recibida por un canal independiente (64 dígitos hexadecimales)',parent=dialog)
+            if not fingerprint:return
+            if messagebox.askyesno('Fijar clave','¿Fijar esta clave de ensayo como confianza local? No se sobrescribirá una clave existente.',parent=dialog,default='no'):
+                run('license-trust','--source',source,'--fingerprint',fingerprint.strip(),'--confirm')
+        def activate():
+            source=filedialog.askopenfilename(parent=dialog,title='Licencia firmada',filetypes=[('JSON','*.json'),('Todos','*')])
+            if source and messagebox.askyesno('Importar licencia','¿Importar una licencia vigente y correctamente firmada? No se eliminarán datos empresariales.',parent=dialog,default='no'):
+                run('license-import','--source',source,'--confirm')
+        for label,fn in [('Consultar licencia',lambda:run('license-status')),('Fijar clave pública de ensayo',trust),('Importar licencia firmada',activate),('Cerrar',dialog.destroy)]:
+            ttk.Button(body,text=label,command=fn).pack(fill='x',pady=4)
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def task_change(action):
@@ -248,7 +274,7 @@ def main():
     menu=[('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]
     if not (root/'portable.json').is_file():
         menu.extend([('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))])
-    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls)])
+    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing)])
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)

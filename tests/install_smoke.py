@@ -263,4 +263,9 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
         assert args[args.index('obj=')+1]=='NT AUTHORITY\\LocalService'
         assert args[args.index('start=')+1]=='delayed-auto'
         assert str(executable) in args[args.index('binPath=')+1]
-    print('Installation, HTTPS and native service worker preparation verified')
+    # The license controller is installed and uses the release interpreter,
+    # even when the host interpreter has no cryptography package.
+    assert (target/'license_store.py').is_file() and (target/'license_verify.py').is_file()
+    license_status=subprocess.run(admin.command(target,'license-status'),cwd=target,check=True,capture_output=True,text=True)
+    assert json.loads(license_status.stdout)=={'state':'no_trust','enforced':False}
+    print('Installation, HTTPS, service worker and advisory license status verified')

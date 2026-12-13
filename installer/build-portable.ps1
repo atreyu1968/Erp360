@@ -44,7 +44,7 @@ try {
     Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
     Copy-Item (Join-Path $root 'static') $release -Recurse
     Copy-Item (Join-Path $root 'requirements.txt') $release
-    foreach ($name in @('deploy.py','admin.py','server_task.py')) {
+    foreach ($name in @('deploy.py','admin.py','server_task.py','license_verify.py','license_store.py')) {
         Copy-Item (Join-Path $root $name) $package
     }
     Copy-Item (Join-Path $PSScriptRoot 'PORTABLE_WINDOWS.bat') $package
