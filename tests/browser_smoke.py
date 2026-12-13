@@ -458,6 +458,14 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#arapprove')).to_have_count(0)
             expect(page.locator('#arpreview')).to_have_count(0)
             page.locator('#close').click()
+            page.get_by_role('button',name='Margen por productos',exact=True).click()
+            expect(page.locator('#mt')).to_have_text('Margen por productos')
+            expect(page.locator('#fields')).to_contain_text('Margen operativo de expediciones')
+            expect(page.locator('#fields')).to_contain_text('Coste FIFO')
+            with page.expect_download() as downloaded:
+                page.get_by_role('link',name='Descargar Excel',exact=True).click()
+            assert downloaded.value.suggested_filename.endswith('.xlsx')
+            page.locator('#close').click()
             # Treasury setup and independent permission area.
             cash=post(f'/c/{co}/accounting/accounts',{'code':'57000001','name':'Caja principal'})['id']
             page.locator('#nav [data-go="Tesorería"]').click()
