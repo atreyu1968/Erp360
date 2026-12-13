@@ -591,6 +591,25 @@ def inspect(path):
             except Exception:
                 results['management_kpi_integrity'].append({'scope':list(key),'revision':v['revision']})
             prev[key]=v['revision']
+        results['crm_prospect_integrity']=[]
+        for p in c.execute('SELECT * FROM crm_prospects ORDER BY id'):
+            try:
+                events=c.execute('SELECT * FROM crm_prospect_events WHERE company_id=? AND prospect_id=? ORDER BY revision',(p['company_id'],p['id'])).fetchall()
+                if not events or len(events)!=p['revision'] or events[-1]['state']!=p['state']:raise ValueError()
+                if events[0]['action']!='create' or events[0]['state']!='nuevo' or events[0]['actor']!=p['created_by']:raise ValueError()
+                from crm_prospects import TRANSITIONS
+                for n,e in enumerate(events,1):
+                    if e['revision']!=n:raise ValueError()
+                    if n>1:
+                        old=events[n-2]['state']
+                        if e['action']=='edit':
+                            if e['state'] not in TRANSITIONS.get(old,()):raise ValueError()
+                        elif e['action'] in ('convert_new','convert_existing'):
+                            if old!='cualificado' or e['state']!='convertido' or n!=len(events):raise ValueError()
+                        else:raise ValueError()
+                if p['state']=='convertido' and not c.execute("SELECT 1 FROM contacts WHERE company_id=? AND id=? AND kind='cliente'",(p['company_id'],p['contact_id'])).fetchone():raise ValueError()
+            except Exception:
+                results['crm_prospect_integrity'].append({'prospect_id':p['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
