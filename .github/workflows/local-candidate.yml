@@ -1,0 +1,40 @@
+name: ERP360 Local candidate bundle
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/local-candidate.yml'
+      - 'installer/release_bundle.py'
+      - 'tests/test_release_bundle.py'
+permissions:
+  contents: read
+jobs:
+  regression:
+    uses: ./.github/workflows/checks.yml
+  installers:
+    uses: ./.github/workflows/windows-installer.yml
+  portable:
+    uses: ./.github/workflows/windows-portable.yml
+  licensing:
+    uses: ./.github/workflows/licensing-gui.yml
+  bundle:
+    needs: [regression, installers, portable, licensing]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ERP360-Local-*-unsigned
+          path: incoming
+      - name: Verify same-run packages and create provenance
+        run: python installer/release_bundle.py --incoming incoming --output candidate --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERP360-Local-Candidate-unsigned
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 30

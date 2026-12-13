@@ -113,3 +113,7 @@ El Licensing Center superó la prueba de renderizado 49163624911; la regresión 
 ## Diagnóstico comercial no vinculante y cierre Local
 
 El candidato f06dab8 superó instalación Linux, dependencias y Licensing Center; Windows/navegador/regresión pendientes al consultar. Se añade licencia-diagnostic al Centro de Administración, agregados SQLite solo lectura, modo de red y advertencias informativas. Sin límites numéricos inventados, sin control de puestos simultáneos ni restricciones. Se prueban membresías de un usuario en dos empresas, centros activos/inactivos y ausencia de base. Prioridad de cierre: consolidar todas las regresiones, publicar candidato Local con paquetes del mismo commit, documentar alcance fiscal/laboral y limitaciones, auditoría de instalación en Windows limpio y permisos del servicio, firma/licencias de redistribución, y acordar condiciones comerciales antes de activar controles. No iniciar Enterprise hasta cerrar Local. Nueva regresión pendiente.
+
+## Gate de candidato Local
+
+Los tres paquetes f06dab8a1097 completaron sus workflows; diagnóstico comercial 2fd8cc5 superó instalación Windows/Linux y auditoría de dependencias, resto en curso al consultar. Se incorpora workflow consolidado reutilizando regresión, instaladores, portable y GUI del emisor; solo agrega los artefactos de la misma ejecución tras éxito, comprueba SHA-256 y genera manifiesto de revisión y esquema. No cambia versión, no fusiona PR 57, no firma ni publica release comercial. Pendiente comprobar el gate y auditoría real; consultar docs/local-candidate.md.
