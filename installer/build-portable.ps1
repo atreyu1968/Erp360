@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $versionMatch = [regex]::Match((Get-Content (Join-Path $root 'app.py') -Raw), "version='([A-Za-z0-9._-]+)'")
 if (-not $versionMatch.Success) { throw 'Versión no encontrada' }
 $version = $versionMatch.Groups[1].Value
-$schemaMatch = [regex]::Match((Get-Content (Join-Path $root 'deploy.py') -Raw), '(?m)^SCHEMA=(\d+)\r?)
+$schemaMatch = [regex]::Match((Get-Content (Join-Path $root 'deploy.py') -Raw), '(?m)^SCHEMA=([0-9]+)[\t\r ]*$')
 if (-not $schemaMatch.Success) { throw 'Esquema no encontrado' }
 $schema = [int]$schemaMatch.Groups[1].Value
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('erp360-portable-' + [guid]::NewGuid().ToString('N'))
