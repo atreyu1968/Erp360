@@ -113,8 +113,8 @@ else if(active==='Recursos humanos'){
 else if(active==='Nóminas'){
  const base=p(),allow=access('nominas',true);
  html=hero('Nóminas',c.name+' · Preparación mensual de nóminas','')+
- '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button><button class="mini" id="payrollcatalog">Conceptos retributivos</button><button class="mini" id="payrollagreements">Convenios y tablas</button></div><div id="payrolllist"></div>';
- post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow);$('payrollcatalog').onclick=()=>payrollCatalog(base,allow);$('payrollagreements').onclick=()=>payrollAgreements(base,allow)};
+ '<p class="notice">Laboratorio: solo datos ficticios. Todavía no calcula importes, cotizaciones ni retenciones.</p><div class="sectionhead"><h2>Borradores laborales</h2><button class="mini" id="payrollopen">Consultar mes</button><button class="mini" id="payrollcatalog">Conceptos retributivos</button><button class="mini" id="payrollagreements">Convenios y tablas</button><button class="mini" id="payrollcontributions">Parámetros de cotización</button></div><div id="payrolllist"></div>';
+ post=()=>{$('payrollopen').onclick=()=>payrollList(base,allow);$('payrollcatalog').onclick=()=>payrollCatalog(base,allow);$('payrollagreements').onclick=()=>payrollAgreements(base,allow);$('payrollcontributions').onclick=()=>payrollContributionCatalog(base,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1713,8 +1713,8 @@ async function payrollDetail(base,allow,i){
  try{const d=await api(path);if(base!==p()||token!==modalGeneration)return;const x=d.inputs,w=x.worker,h=x.contract;
  modal('Borrador '+i,'<p class="notice">Sin cálculo salarial · '+(d.stale?'Cierre de origen desactualizado':'Cierre de origen vigente')+'</p>'+
  table(['Dato','Valor'],[['Mes',esc(x.month)],['Trabajador',esc(w.code+' · '+w.given_name+' '+w.surnames)],['Contrato',esc(h.code)],['Revisión de cierre',x.period_revision],['Minutos previstos',w.planned_minutes],['Segundos efectivos',w.worked_seconds_closed],['Vacaciones (días naturales)',w.vacation_days],['Permisos (días naturales)',w.permission_days],['Ausencias (días naturales)',w.absence_days],['Huella',esc(d.digest)]])+
- '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
- $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
+ '<button type="button" class="mini" id="payrollinputs">Conceptos e importes</button><button type="button" class="mini" id="payrollagreementref">Convenio de referencia</button><button type="button" class="mini" id="payrollsimulation">Simular cotizaciones</button>'+(allow&&d.state==='draft'?'<button type="button" class="mini" id="payrollcancel">Cancelar borrador</button>':''),null);
+ $('save').classList.add('hidden');$('payrollinputs').onclick=()=>payrollInputs(base,allow,i);$('payrollagreementref').onclick=()=>payrollAgreementRef(base,allow,i,h.id,x.month);$('payrollsimulation').onclick=()=>payrollContributionSimulation(base,allow,i);if($('payrollcancel'))$('payrollcancel').onclick=()=>modal('Cancelar borrador','<p>El original se conserva. Podrás preparar otro borrador.</p>',()=>api(path+'/cancel','POST',{revision:d.revision}));
  }catch(e){if(base===p())toast(e.message)}
 }
 
@@ -1808,5 +1808,47 @@ async function payrollAgreementRef(base,allow,i,contractId,month){
  (allow&&h.contract.state==='recorded'?'<button type="button" class="primary" id="paassign">Asignar convenio y grupo</button>':'')+'<button type="button" class="mini" id="parefback">Volver al borrador</button>',null);
  $('save').classList.add('hidden');$('parefback').onclick=()=>payrollDetail(base,allow,i);
  if($('paassign'))$('paassign').onclick=()=>modal('Asignar referencia al contrato',field('agreement_id','Identificador del convenio','number',true,'min="1" step="1"')+field('group_code','Código de grupo','text',true,'maxlength="32"')+field('effective','Vigencia (primer día del mes)','date'),v=>api(path,'POST',{agreement_id:Number(v.agreement_id),group_code:v.group_code,effective:v.effective}));
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+function payrollScaled(raw,places,max){
+ const m=/^(0|[1-9][0-9]{0,6})(?:[,.]([0-9]+))?$/.exec(String(raw).trim());
+ if(!m||(m[2]||'').length>places)throw Error('Número inválido; máximo '+places+' decimales');
+ const n=Number(m[1])*10**places+Number((m[2]||'').padEnd(places,'0'));if(n>max)throw Error('Cantidad fuera de rango');return n;
+}
+const payrollRate=n=>(n/10000).toLocaleString('es-ES',{maximumFractionDigits:4})+' %';
+async function payrollContributionCatalog(base,allow,month=''){
+ if(!month)month=hrMonth()[0].slice(0,7);
+ const g=++modalGeneration,path=base+'/payroll/contributions/catalog';
+ try{const d=await api(path+'?month='+encodeURIComponent(month));if(base!==p()||g!==modalGeneration)return;
+ modal('Parámetros de cotización','<p class="notice">Solo simulación con parámetros ficticios. No son tipos legales. Cada versión entra en vigor al inicio de un mes.</p>'+field('month','Mes','month')+'<button type="button" class="mini" id="pccfilter">Consultar</button>'+
+ (allow?'<button type="button" class="primary" id="pccnew">Nueva regla o versión</button>':'')+
+ table(['Perfil','Código','Base','Vigencia','Trabajador','Empresa','Estado','Fuente'],d.items.map(x=>[esc(x.profile),esc(x.code),esc(x.base_code),esc(x.effective),payrollRate(x.worker_ppm),payrollRate(x.employer_ppm),x.active?'Activa':'Inactiva',esc(x.source)])),null);
+ $('save').classList.add('hidden');prefill({month});
+ $('pccfilter').onclick=()=>{if($('form').reportValidity())payrollContributionCatalog(base,allow,$('f_month').value)};
+ if($('pccnew'))$('pccnew').onclick=()=>{modal('Nueva regla de simulación',field('profile','Perfil interno','text',true,'maxlength="32"')+field('code','Código de aportación','text',true,'maxlength="32"')+field('label','Denominación','text',true,'maxlength="160"')+
+ field('effective','Vigencia (primer día del mes)','date')+field('base_code','Código de base compartida','text',true,'maxlength="32"')+
+ field('min','Base mínima (€)','text',true,'inputmode="decimal"')+field('max','Base máxima (€)','text',true,'inputmode="decimal"')+
+ field('worker','Tipo trabajador (%)','text',true,'inputmode="decimal"')+field('employer','Tipo empresa (%)','text',true,'inputmode="decimal"')+
+ select('active','Estado',[['1','Activa'],['0','Inactiva']])+field('source','Fuente ficticia de referencia','text',true,'maxlength="500"'),v=>api(path,'POST',{profile:v.profile,code:v.code,label:v.label,effective:v.effective,base_code:v.base_code,min_cents:payrollScaled(v.min,2,100000000),max_cents:payrollScaled(v.max,2,100000000),worker_ppm:payrollScaled(v.worker,4,1000000),employer_ppm:payrollScaled(v.employer,4,1000000),active:v.active==='1',source:v.source}));prefill({effective:month+'-01',active:'1',min:'0',worker:'0',employer:'0'})};
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function payrollContributionSimulation(base,allow,i,revision=null){
+ const g=++modalGeneration,path=base+'/payroll/'+i+'/contributions';
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const x=d.simulation,profiles=[...new Set(d.catalog.filter(v=>v.active).map(v=>v.profile))];
+ modal('Simulación de cotizaciones · '+d.month,'<p class="notice">Bases manuales. No se infiere cotización de conceptos ni se aplica una norma legal. '+(d.outdated?'Origen desactualizado.':'')+'</p>'+
+ (x?table(['Concepto','Base','Tipo trabajador','Cuota trabajador','Tipo empresa','Cuota empresa'],x.lines.map(v=>[esc(v.code),payrollEuro(v.base_cents),payrollRate(v.worker_ppm),payrollEuro(v.worker_cents),payrollRate(v.employer_ppm),payrollEuro(v.employer_cents)]))+table(['Total simulado','Importe'],[['Trabajador',payrollEuro(x.worker_cents)],['Empresa',payrollEuro(x.employer_cents)]]):'<p>Sin simulación guardada.</p>')+
+ (allow&&d.editable?select('profile','Perfil',profiles.map(v=>[v,v]))+'<button type="button" class="primary" id="pcsim">Preparar simulación</button>':'')+
+ '<h3>Historial</h3>'+table(['Revisión','Entradas','Fecha','Acción'],d.history.map(v=>[v.revision,v.input_revision,esc(v.created),'<button type="button" class="mini" data-sim-rev="'+v.revision+'">Consultar</button>']))+
+ (revision!==null?'<button type="button" class="mini" id="pcsimlatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pcsimback">Volver al borrador</button>',null);
+ $('save').classList.add('hidden');$('pcsimback').onclick=()=>payrollDetail(base,allow,i);
+ if($('pcsimlatest'))$('pcsimlatest').onclick=()=>payrollContributionSimulation(base,allow,i);
+ $('fields').querySelectorAll('[data-sim-rev]').forEach(b=>b.onclick=()=>payrollContributionSimulation(base,allow,i,Number(b.dataset.simRev)));
+ if($('pcsim')){$('pcsim').disabled=!profiles.length;$('pcsim').onclick=()=>{const profile=$('f_profile').value,rules=d.catalog.filter(v=>v.active&&v.profile===profile),bases=[...new Set(rules.map(v=>v.base_code))];
+ modal('Bases manuales · '+profile,'<p class="notice">Se rechazan bases fuera de los límites configurados. No hay ajuste automático.</p>'+bases.map((k,n)=>field('base'+n,k+' (€)','text',true,'inputmode="decimal"')).join('')+
+ table(['Aportación','Base','Mínima','Máxima'],rules.map(v=>[esc(v.code),esc(v.base_code),payrollEuro(v.min_cents),payrollEuro(v.max_cents)])),
+ v=>api(path,'POST',{revision:d.revision,input_revision:d.input_revision,profile,rule_ids:rules.map(v=>v.id),bases:Object.fromEntries(bases.map((k,n)=>[k,payrollScaled(v['base'+n],2,100000000)]))}));
+ }};
  }catch(e){if(base===p())toast(e.message)}
 }

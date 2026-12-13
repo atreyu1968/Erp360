@@ -21,7 +21,7 @@ class V03(unittest.TestCase):
   r=c.request(method,path,**({'json':data} if data is not None else {}));self.assertEqual(r.status_code,status,r.text);return r.json()
  def test_migration(self):
   with erp.db() as c:
-   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],76);self.assertEqual(c.execute('SELECT name,active FROM contacts WHERE company_id=99').fetchone()[:],('Cliente antiguo',1))
+   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],77);self.assertEqual(c.execute('SELECT name,active FROM contacts WHERE company_id=99').fetchone()[:],('Cliente antiguo',1))
  def test_master_data_and_centers(self):
   q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb
   ca=q(a,'POST',pa+'/centers',{'code':'01','name':'Central'})['id'];cb=q(b,'POST',pb+'/centers',{'code':'01','name':'Otra'})['id'];q(a,'POST',pa+'/centers',{'code':'01','name':'Dup'},409);q(a,'PUT',pa+f'/centers/{cb}',{'code':'02','name':'No'},404)

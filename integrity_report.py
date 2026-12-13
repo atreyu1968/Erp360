@@ -351,6 +351,27 @@ def inspect(path):
           WHERE h.id IS NULL OR h.state<>'recorded' OR a.id IS NULL OR NOT EXISTS(
           SELECT 1 FROM payroll_salary_tables t WHERE t.company_id=x.company_id AND t.agreement_id=x.agreement_id
           AND t.group_code=x.group_code AND t.effective<=x.effective)""")]
+        results['payroll_contribution_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_contribution_simulations'):
+            try:
+                d=json.loads(x['snapshot'])
+                inp=c.execute('SELECT digest FROM payroll_input_events WHERE company_id=? AND draft_id=? AND revision=?',(x['company_id'],x['draft_id'],x['input_revision'])).fetchone()
+                h=c.execute('SELECT month FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                if not inp or not h or d['input_digest']!=inp['digest'] or d['input_revision']!=x['input_revision'] or d['month']!=h['month'] or d['legal_validated'] is not False or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+                seen=set();bases={};worker=employer=0
+                for v in d['lines']:
+                    rule=c.execute('SELECT * FROM payroll_contribution_rules WHERE company_id=? AND id=?',(x['company_id'],v['id'])).fetchone()
+                    if not rule or not rule['active'] or rule['profile']!=d['profile'] or rule['effective']>h['month']+'-01' or any(v[k]!=rule[k] for k in ('profile','code','label','effective','base_code','min_cents','max_cents','worker_ppm','employer_ppm','active','source')) or v['code'] in seen:raise ValueError()
+                    b=v['base_cents']
+                    if type(b) is not int or not rule['min_cents']<=b<=rule['max_cents'] or bases.setdefault(v['base_code'],b)!=b:raise ValueError()
+                    w=(b*rule['worker_ppm']+500000)//1000000;e=(b*rule['employer_ppm']+500000)//1000000
+                    if v['worker_cents']!=w or v['employer_cents']!=e:raise ValueError()
+                    worker+=w;employer+=e;seen.add(v['code'])
+                if not seen or len(seen)>100 or d['worker_cents']!=worker or d['employer_cents']!=employer:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['payroll_contribution_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_contribution_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_contribution_simulations
+          GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
