@@ -1877,11 +1877,12 @@ async function payrollCalculation(base,allow,i,revision=null){
  modal('Cálculo integrado · '+d.month,'<p class="notice">Simulación exclusivamente ficticia. No es una nómina oficial ni genera pagos. '+(d.outdated?'Cálculo histórico desactualizado.':'')+'</p>'+
  (d.problems.length?'<h3>Requisitos pendientes</h3>'+table(['Comprobación'],d.problems.map(v=>[esc(v)])):'<p>Orígenes preparados para calcular.</p>')+
  (t?'<h3>Revisión '+d.selected_revision+'</h3>'+table(['Concepto','Importe'],[['Devengos salariales',payrollEuro(t.salary_cents)],['Devengos extrasalariales',payrollEuro(t.non_salary_cents)],['Total devengado',payrollEuro(t.gross_cents)],['Deducciones manuales',payrollEuro(t.manual_deductions_cents)],['Cotizaciones trabajador',payrollEuro(t.worker_contributions_cents)],['IRPF simulado',payrollEuro(t.withholding_cents)],['Total deducciones',payrollEuro(t.deductions_cents)],['Líquido simulado',payrollEuro(t.net_cents)],['Cotizaciones empresa',payrollEuro(t.employer_contributions_cents)],['Coste empresarial parcial',payrollEuro(t.employer_cost_cents)]])+(t.negative_net?'<p class="notice">Líquido negativo: requiere revisión, no es importe pagadero.</p>':''):'<p>Sin cálculo guardado.</p>')+
- '<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
+ (t?'<button type="button" class="mini" id="pcalcpdf">Descargar recibo de ensayo PDF</button>':'')+'<h3>Revisiones de origen actuales</h3>'+table(['Entradas','Cotizaciones','IRPF'],[[d.sources.input_revision,d.sources.contribution_revision,d.sources.withholding_revision]])+
  (allow&&d.editable?'<label><input id="pcalcconfirm" type="checkbox"> Confirmo que las deducciones manuales no duplican IRPF ni cotizaciones.</label><button type="button" class="primary" id="pcalcsave">Guardar cálculo simulado</button>':'')+
  '<h3>Historial de cálculos</h3>'+table(['Revisión','Entradas','Cotizaciones','IRPF','Acción'],d.history.map(v=>[v.revision,v.input_revision,v.contribution_revision,v.withholding_revision,'<button type="button" class="mini" data-calc-rev="'+v.revision+'">Consultar</button>']))+
  (revision!==null?'<button type="button" class="mini" id="pcalclatest">Última revisión</button>':'')+'<button type="button" class="mini" id="pcalcback">Volver al borrador</button>',null);
  $('save').classList.add('hidden');$('pcalcback').onclick=()=>payrollDetail(base,allow,i);
+ if($('pcalcpdf'))$('pcalcpdf').onclick=()=>payrollPdfDownload(base,i,'salary',d.selected_revision);
  if($('pcalclatest'))$('pcalclatest').onclick=()=>payrollCalculation(base,allow,i);
  $('fields').querySelectorAll('[data-calc-rev]').forEach(b=>b.onclick=()=>payrollCalculation(base,allow,i,Number(b.dataset.calcRev)));
  if($('pcalcsave')){$('pcalcsave').disabled=true;$('pcalcconfirm').onchange=()=>{$('pcalcsave').disabled=!$('pcalcconfirm').checked};$('pcalcsave').onclick=async()=>{const screen=modalGeneration,b=$('pcalcsave');b.disabled=true;try{await api(path,'POST',{revision:d.revision,...d.sources,confirm_no_double_count:true});if(base===p()&&screen===modalGeneration)payrollCalculation(base,allow,i)}catch(e){if(base===p()&&screen===modalGeneration){toast(e.message);b.disabled=false}}}}
@@ -1944,10 +1945,12 @@ async function payrollSettlements(base,allow,i,revision=null){
  (d.termination?'<p>Extinción registrada: '+esc(d.termination.effective)+' · Evento '+d.termination.ordinal+'</p>':'<p class="notice">Se requiere extinción registrada en el mes del borrador.</p>')+
  (d.outdated?'<p class="notice">Origen desactualizado.</p>':'')+
  (x?table(['Concepto','Importe'],[['Salario pendiente',payrollEuro(x.inputs.salary_cents)],['Pagas pendientes',payrollEuro(x.inputs.extra_cents)],['Otros conceptos pendientes',payrollEuro(x.inputs.other_cents)],['Vacaciones pendientes estimadas',payrollEuro(x.vacation_cents)],['Total finiquito antes de deducciones',payrollEuro(x.settlement_gross_cents)],['Deducciones manuales',payrollEuro(x.inputs.deductions_cents)],['Saldo estimado del finiquito',payrollEuro(x.settlement_balance_cents)],['Indemnización manual independiente',payrollEuro(x.indemnity_cents)],['Estimación conjunta',payrollEuro(x.combined_estimate_cents)]])+(x.negative_settlement?'<p class="notice">Saldo de finiquito negativo: requiere revisión, no autoriza descuentos.</p>':''):'<p>Sin estimación guardada.</p>')+
+ (x?'<button type="button" class="mini" id="psettlepdf">Descargar liquidación de ensayo PDF</button>':'')+
  (allow&&d.editable?'<button type="button" class="primary" id="psettlenew">Preparar estimación</button>':'')+
  '<h3>Historial</h3>'+table(['Revisión','Fecha','Acción'],d.history.map(v=>[v.revision,esc(v.created),'<button type="button" class="mini" data-settle-rev="'+v.revision+'">Consultar</button>']))+
  (revision!==null?'<button type="button" class="mini" id="psettlelatest">Última revisión</button>':'')+'<button type="button" class="mini" id="psettleback">Volver al borrador</button>',null);
  $('save').classList.add('hidden');$('psettleback').onclick=()=>payrollDetail(base,allow,i);
+ if($('psettlepdf'))$('psettlepdf').onclick=()=>payrollPdfDownload(base,i,'settlement',d.selected_revision);
  if($('psettlelatest'))$('psettlelatest').onclick=()=>payrollSettlements(base,allow,i);
  $('fields').querySelectorAll('[data-settle-rev]').forEach(b=>b.onclick=()=>payrollSettlements(base,allow,i,Number(b.dataset.settleRev)));
  if($('psettlenew'))$('psettlenew').onclick=()=>{
@@ -1957,4 +1960,14 @@ async function payrollSettlements(base,allow,i,revision=null){
  prefill(Object.fromEntries(defs.map(([k])=>[k,((x?.inputs[k]||0)/100).toFixed(2)])));
  };
  }catch(e){if(base===p())toast(e.message)}
+}
+
+async function payrollPdfDownload(base,i,kind,revision){
+ const g=modalGeneration;
+ try{
+  const r=await fetch('/api'+base+'/payroll/'+i+'/documents/'+kind+'?revision='+revision,{headers:{'X-ERP-Request':'1'},cache:'no-store'});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Documento no disponible')}
+  const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;
+  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-'+kind+'-B'+i+'-R'+revision+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
