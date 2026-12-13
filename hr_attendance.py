@@ -50,24 +50,27 @@ def listing(co:int,i:int,r:Request,limit:int=50,offset:int=0):
 def record(co:int,i:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);w=worker(c,co,i)
-        if set(d)!={'kind','ordinal','request_key'}:raise HTTPException(422,'Campos de fichaje inválidos')
-        k=d.get('kind');key=d.get('request_key');ordinal=d.get('ordinal')
-        if not isinstance(k,str) or k not in NEXT or type(ordinal) is not int or not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,80}',key):raise HTTPException(422,'Fichaje inválido')
-        existing=c.execute('SELECT * FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND request_key=?',(co,i,key)).fetchone()
-        if existing:
-            if existing['kind']!=k or existing['ordinal']!=ordinal+1 or existing['actor']!=u['id']:raise HTTPException(409,'Clave de solicitud reutilizada')
-            return {'event':dict(existing),'replayed':True}
-        last=latest(c,co,i);s=state(last)
-        if ordinal!=s['ordinal'] or k not in s['next']:raise HTTPException(409,'Estado de jornada modificado o acción incompatible')
-        if k=='in' and not w['active']:raise HTTPException(409,'Trabajador inactivo')
-        # Preserve the entry center throughout a session even if reassigned meanwhile.
-        z=w['center_id'] if k=='in' else last['center_id']
-        t=now().isoformat(timespec='microseconds')
-        if last and t<last['occurred']:raise HTTPException(409,'Reloj del servidor retrocedido')
-        j=c.execute('INSERT INTO hr_attendance_events(company_id,worker_id,center_id,ordinal,kind,occurred,actor,request_key) VALUES(?,?,?,?,?,?,?,?)',
-          (co,i,z,ordinal+1,k,t,u['id'],key)).lastrowid
-        audit(c,u,co,'hr.attendance.'+k,j)
-        return {'event':dict(one(c,'SELECT * FROM hr_attendance_events WHERE id=?',(j,))),'replayed':False}
+        return record_event(c,u,co,i,w,d,'supervisor')
+
+def record_event(c,u,co,i,w,d,source):
+    if set(d)!={'kind','ordinal','request_key'}:raise HTTPException(422,'Campos de fichaje inválidos')
+    k=d.get('kind');key=d.get('request_key');ordinal=d.get('ordinal')
+    if not isinstance(k,str) or k not in NEXT or type(ordinal) is not int or not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,80}',key):raise HTTPException(422,'Fichaje inválido')
+    existing=c.execute('SELECT * FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND request_key=?',(co,i,key)).fetchone()
+    if existing:
+        if existing['kind']!=k or existing['ordinal']!=ordinal+1 or existing['actor']!=u['id'] or existing['source']!=source:raise HTTPException(409,'Clave de solicitud reutilizada')
+        return {'event':dict(existing),'replayed':True}
+    last=latest(c,co,i);s=state(last)
+    if ordinal!=s['ordinal'] or k not in s['next']:raise HTTPException(409,'Estado de jornada modificado o acción incompatible')
+    if k=='in' and not w['active']:raise HTTPException(409,'Trabajador inactivo')
+    # Preserve the entry center throughout a session even if reassigned meanwhile.
+    z=w['center_id'] if k=='in' else last['center_id']
+    t=now().isoformat(timespec='microseconds')
+    if last and t<last['occurred']:raise HTTPException(409,'Reloj del servidor retrocedido')
+    j=c.execute('INSERT INTO hr_attendance_events(company_id,worker_id,center_id,ordinal,kind,occurred,actor,request_key,source) VALUES(?,?,?,?,?,?,?,?,?)',
+      (co,i,z,ordinal+1,k,t,u['id'],key,source)).lastrowid
+    audit(c,u,co,'hr.attendance.'+k,j)
+    return {'event':dict(one(c,'SELECT * FROM hr_attendance_events WHERE id=?',(j,))),'replayed':False}
 def calculate(events,lo,hi):
     seconds=0;opened=None;status='out'
     for e in events:
