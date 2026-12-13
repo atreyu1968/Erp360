@@ -85,3 +85,21 @@ Se conserva la prueba transversal existente `tests/test_accounting_cycle.py` (ci
 Se exige que el cierre rechace periodos abiertos indebidamente y ajustes o amortizaciones pendientes del ejercicio, pero admita obligaciones programadas del siguiente ejercicio. El cierre debe ser idempotente, rechazar una huella de previsualización incorrecta, conservar el resultado archivado, dejar saldos de cierre a cero y trasladar el patrimonio a la apertura. En enero se comprueban valor neto del activo (3.030,00 EUR), saldo del seguro (cero), equilibrio patrimonial, aislamiento entre empresas e integridad SQLite. La prueba no calcula el impuesto sobre beneficios ni valida criterios de amortización fiscal. No acredita cierre legal de una empresa.
 
 Ejecución individual: `python -m unittest discover -s tests -p test_accounting_carry_forward.py -v`. Se incorpora también por descubrimiento a la regresión general. Valores anteriores son expectativas verificables, no resultados observados; pendiente ejecución CI.
+
+## FUN-04 — aislamiento fiscal IVA/IGIC y conciliación interna
+
+El ensayo `tests/test_tax_regime_isolation.py` utiliza dos empresas ficticias independientes, con idénticas bases de venta (200 EUR) y compra (100 EUR), tipos de prueba del 7 % y 21 %, y retenciones introducidas de 30 EUR y 15 EUR respectivamente. Las cifras son parámetros sintéticos, no reglas de determinación de tipos ni de retención legal. Se registran documentos externos, se contabilizan, se clasifican las líneas y se comprueba la conciliación interna por fecha contable y el libro por fecha fiscal, coincidentes en este caso.
+
+| Magnitud esperada | IGIC (EUR) | IVA (EUR) |
+|---|---:|---:|
+| Cuota repercutida | 14,00 | 42,00 |
+| Cuota soportada de ensayo | 7,00 | 21,00 |
+| Diferencia indicativa | 7,00 | 21,00 |
+| Retención en ventas | 30,00 | 30,00 |
+| Retención en compras | 15,00 | 15,00 |
+| Líquido factura de venta | 184,00 | 212,00 |
+| Líquido factura de compra | 92,00 | 106,00 |
+
+Se exige rechazo del régimen contrario al de la empresa y de la clasificación de tipo incoherente con la cuota, equilibrio de los asientos, idempotencia de revisión, separación de empresas y ausencia de incidencias antes de una reversión. Una reversión contable posterior en IGIC debe mantener el registro fiscal original, generar la advertencia de ausencia de rectificación fiscal y reducir la cuota repercutida contable a cero, sin alterar los informes IVA de la otra empresa. Se verifica integridad de SQLite.
+
+Limitaciones: el libro es interno, no una autoliquidación; no incorpora rectificativas fiscales, compensaciones, prorrata, importaciones, inversión del sujeto pasivo ni comprobación jurídica de deducibilidad. El ensayo no emite facturas ni presenta modelos oficiales. Se conserva la prueba existente de revisión fiscal y rectificación de nombre. Se requiere revisión específica de las subcuentas tributarias y tratamiento de fechas fiscales diferentes de las contables. Ejecutar `python -m unittest discover -s tests -p test_tax_regime_isolation.py -v`. Estado: código publicado, resultados esperados pendientes de CI.
