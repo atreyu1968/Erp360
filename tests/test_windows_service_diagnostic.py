@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from windows_service import configuration_checks,service_name,wait_state,require_task_review,manage_service
+from windows_service import configuration_checks,service_name,wait_state,require_task_review,manage_service,command_matches
 from unittest.mock import patch
 import windows_service
 
@@ -25,6 +25,18 @@ class ServiceConfigurationTest(unittest.TestCase):
             interpreter.unlink()
             self.assertFalse(configuration_checks(root,values,args,'running')['configuration_matches'])
             self.assertTrue(configuration_checks(root,values,args,'running',True)['logon_task_present'])
+
+    def test_relative_and_wrong_command_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            args=[str(root/'ERP360Service.exe'),service_name(root),str(root),str(root/'python.exe')]
+            self.assertTrue(command_matches(root,args))
+            for index,replacement in ((0,'ERP360Service.exe'),(1,'OtherService'),(2,'.'),(3,'python.exe')):
+                altered=list(args)
+                altered[index]=replacement
+                self.assertFalse(command_matches(root,altered))
+            self.assertFalse(command_matches(root,args+['extra']))
+            self.assertFalse(command_matches(root,[]))
 
     def test_wait_state_and_timeout(self):
         ticks=[0]
@@ -54,8 +66,42 @@ class ServiceConfigurationTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):manage_service(Path('.'),'start',Path('python.exe'))
             run.assert_not_called()
 
+    def test_stop_rejects_mismatched_service(self):
+        root=Path('.').resolve()
+        for state in ('running','paused','stop_pending','stopped'):
+            with self.subTest(state=state), \
+                 patch.object(windows_service,'scm_state',return_value=state), \
+                 patch.object(windows_service,'registered_command_matches',return_value=False), \
+                 patch.object(windows_service.subprocess,'run') as run, \
+                 patch.object(windows_service,'wait_unlocked') as unlock:
+                with self.assertRaises(RuntimeError):manage_service(root,'stop',Path('python.exe'))
+                run.assert_not_called()
+                unlock.assert_not_called()
+
+    def test_stop_pending_does_not_send_second_stop(self):
+        root=Path('.').resolve()
+        with patch.object(windows_service,'scm_state',return_value='stop_pending'), \
+             patch.object(windows_service,'registered_command_matches',return_value=True), \
+             patch.object(windows_service.subprocess,'run') as run, \
+             patch.object(windows_service,'wait_state') as wait, \
+             patch.object(windows_service,'wait_unlocked') as unlock:
+            manage_service(root,'stop',Path('python.exe'))
+            run.assert_not_called()
+            wait.assert_called_once_with(service_name(root),'stopped',480)
+            unlock.assert_called_once_with(root)
+
+    def test_remove_rechecks_identity_under_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            with patch.object(windows_service,'scm_state',return_value='stopped'), \
+                 patch.object(windows_service,'registered_command_matches',return_value=False), \
+                 patch.object(windows_service.subprocess,'run') as run:
+                with self.assertRaises(RuntimeError):manage_service(root,'remove',Path('python.exe'))
+                run.assert_not_called()
+
     def test_stop_waits_for_scm_and_lock(self):
-        with patch.object(windows_service,'scm_state',return_value='running'), \
+        with patch.object(windows_service,'registered_command_matches',return_value=True), \
+             patch.object(windows_service,'scm_state',return_value='running'), \
              patch.object(windows_service.subprocess,'run') as run, \
              patch.object(windows_service,'wait_state') as wait, \
              patch.object(windows_service,'wait_unlocked') as unlock:
