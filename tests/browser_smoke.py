@@ -243,7 +243,9 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#logo img')).to_be_visible()
             assert page.locator('#logo img').evaluate('(img) => img.complete && img.naturalWidth === 128')
             expect(page.locator('link[rel="icon"]')).to_have_attribute('href','/static/logo360.webp')
-            current_version=page.request.get('/api/me').json()['version']
+            version_response=ctx.request.get(url+'/api/me',headers={'X-ERP-Request':'1'})
+            assert version_response.ok,version_response.text()
+            current_version=version_response.json()['version']
             expect(page.locator('#suiteversion')).to_have_text('v'+current_version+' · Desarrollo')
             expect(page.locator('.crm-shortcuts #crmdashboardopen')).to_be_visible()
             assert page.locator('#nav [data-go="Nóminas"]').count()==1
@@ -251,6 +253,13 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('#crmdashboardopen').click()
             expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')
             expect(page.locator('#crmclosurechart svg')).to_be_visible()
+            expect(page.locator('#modal')).to_have_class(re.compile('report-workspace'))
+            expect(page.locator('.crm-report-kpis .crm-report-kpi')).to_have_count(6)
+            expect(page.locator('.crm-report-toolbar #crmdpdf')).to_be_visible()
+            assert page.locator('#modal .modal').bounding_box()['width']>1000
+            page.set_viewport_size({'width':390,'height':844})
+            assert page.locator('#modal .modal').evaluate('(el) => el.scrollWidth <= el.clientWidth + 2')
+            page.set_viewport_size({'width':1440,'height':900})
             page.locator('#f_crmdgroup').select_option('center')
             page.locator('#f_crmdgoalscope').select_option('owner')
             page.locator('#crmdapply').click()
@@ -266,6 +275,8 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#mt')).to_have_text('Informe económico-comercial')
             expect(page.locator('#fields')).to_contain_text('Rentabilidad de cadenas vinculadas')
             expect(page.locator('#f_integratedbudget')).to_have_value('none')
+            expect(page.locator('.crm-report-kpis .crm-report-kpi')).to_have_count(4)
+            expect(page.locator('.crm-report-toolbar #integratedxlsx')).to_be_visible()
             for selector,extension,signature in [('#integratedpdf','.pdf',b'%PDF'),('#integratedxlsx','.xlsx',b'PK')]:
                 with page.expect_download() as downloaded:
                     page.locator(selector).click()

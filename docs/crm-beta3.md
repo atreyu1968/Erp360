@@ -9,3 +9,7 @@ Logotipo 360 multicolor facilitado por el titular. Se conserva el diseño y sus 
 ## Corrección de accesibilidad y regresión
 
 Las ejecuciones 49151505046 y 49151894681 fallaron en navegador: el nombre accesible de una tarjeta incluía su descripción, impidiendo localizar el botón por su nombre exacto. Se separan nombre y descripción con aria-labelledby y aria-describedby, conservando el texto visible y las pruebas originales. Se comprueba expresamente nombre y descripción. La prueba de versión compara con la API autenticada, sin fijarla a Beta 1. Pendiente nueva regresión. Las otras cuatro tareas de ambas ejecuciones habían superado las comprobaciones.
+
+## Espacios de trabajo de dirección
+
+Cuadro de mando comercial e informe económico-comercial pasan a diálogo de trabajo de ancho ampliado (hasta 1.400 px), con indicadores identificados por iconos y colores de la marca, contexto de consulta, tabla con cabecera fija y exportaciones visibles al principio. Se mantiene el contrato de diálogo accesible, filtros, permisos, cálculos, IDs y descargas existentes; no es aún navegación de página independiente. El modo se restablece al cerrar o abrir un formulario normal. Prueba de escritorio y viewport de 390 px, seis/cuatro indicadores y exportaciones. Se corrige además el ensayo de versión de la ejecución 49153002830: la petición usa la URL absoluta del servidor de pruebas y cabecera habitual; los accesos CRM ya avanzaron correctamente hasta ese punto. Pendiente CI completa y revisión visual.
