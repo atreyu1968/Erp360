@@ -145,7 +145,10 @@ def recover(root,source,output):
     """Verify a recovery copy without replacing the active database."""
     release,m=active(root)
     source=source.expanduser().resolve()
-    output=output.expanduser().resolve()
+    output=output.expanduser()
+    if output.is_symlink():raise RuntimeError('El destino no puede ser un enlace simbólico')
+    # Resolve the parent only; preserve exclusive creation of the final name.
+    output=output.parent.resolve()/output.name
     live=database(root).resolve()
     if not source.is_file():raise RuntimeError('No existe la copia de origen')
     if source==live or (live.exists() and os.path.samefile(source,live)):
