@@ -75,11 +75,13 @@ def listing(co:int,r:Request,limit:int=50,offset:int=0):
           AND p.revision=(SELECT MAX(q.revision) FROM hr_period_events q WHERE q.company_id=p.company_id AND q.month=p.month)
           ORDER BY p.month DESC LIMIT ? OFFSET ?""",(co,limit,offset)),
           'total':c.execute('SELECT COUNT(DISTINCT month) FROM hr_period_events WHERE company_id=?',(co,)).fetchone()[0]}
-def detail(co:int,month:str,r:Request):
+def detail(co:int,month:str,r:Request,export_revision:int|None=None):
     with db() as c:
         c.execute('BEGIN');access(c,r,co);bounds(month,'UTC')
         x=current(c,co,month)
-        return {'revision':x['revision'] if x else 0,'state':x['state'] if x else 'open','zone':x['zone'] if x else None,
+        target=one(c,"SELECT * FROM hr_period_events WHERE company_id=? AND month=? AND revision=? AND state='closed'",(co,month,export_revision)) if export_revision is not None else x
+        workers=[{'id':w['id'],'code':w['code'],'name':w['given_name']+' '+w['surnames']} for w in verified(target)['workers']] if target and target['state']=='closed' else []
+        return {'workers':workers,'export_revision':target['revision'] if target and target['state']=='closed' else None,'revision':x['revision'] if x else 0,'state':x['state'] if x else 'open','zone':x['zone'] if x else None,
           'history':rows(c,'SELECT revision,state,zone,digest,reason,actor,created FROM hr_period_events WHERE company_id=? AND month=? ORDER BY revision DESC LIMIT 100',(co,month))}
 def close(co:int,month:str,r:Request,d:dict):
     with db() as c:
