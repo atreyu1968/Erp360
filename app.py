@@ -37,7 +37,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>107:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>108:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -446,4 +446,6 @@ from crm_campaign_recipients import register_recipients
 register_recipients(globals())
 from crm_campaign_actions import register_campaign_actions
 register_campaign_actions(globals())
+from crm_campaign_costs import register_campaign_costs
+register_campaign_costs(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
