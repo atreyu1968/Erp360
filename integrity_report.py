@@ -321,6 +321,15 @@ def inspect(path):
           LAG(state) OVER(PARTITION BY company_id,month ORDER BY revision) previous FROM hr_period_events)
           WHERE revision<>expected OR state=COALESCE(previous,'reopened')""")]
         results['hr_period_zone']=[dict(x) for x in c.execute("""SELECT company_id FROM hr_period_events GROUP BY company_id HAVING COUNT(DISTINCT zone)>1""")]
+        results['payroll_input_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_drafts'):
+            try:
+                d=json.loads(x['input_snapshot'])
+                p=c.execute('SELECT digest,state FROM hr_period_events WHERE company_id=? AND month=? AND revision=?',(x['company_id'],x['month'],x['period_revision'])).fetchone()
+                h=c.execute('SELECT worker_id FROM hr_contracts WHERE company_id=? AND id=?',(x['company_id'],x['contract_id'])).fetchone()
+                if hashlib.sha256(x['input_snapshot'].encode()).hexdigest()!=x['input_digest'] or not p or p['state']!='closed' or not h or h['worker_id']!=x['worker_id'] or d['worker']['id']!=x['worker_id'] or d['contract']['id']!=x['contract_id'] or d['month']!=x['month'] or d['period_revision']!=x['period_revision'] or d['period_digest']!=p['digest']:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['payroll_input_integrity'].append({'draft_id':x['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
