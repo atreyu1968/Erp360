@@ -146,11 +146,11 @@ def worker_list(r:Request,limit:int=50,offset:int=0):
           WHERE q.company_id=d.company_id AND q.worker_id=d.worker_id AND q.document_id=d.id)"""
         return {'items':rows(c,'SELECT d.id,d.category,p.version,p.created'+query+' ORDER BY d.id DESC LIMIT ? OFFSET ?',(co,i,limit,offset)),
           'total':c.execute('SELECT COUNT(*)'+query,(co,i)).fetchone()[0]}
-def worker_download(j:int,r:Request):
+def worker_download(j:int,r:Request,version:int):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');x=identity(c,r);co,i=x['company_id'],x['worker_id'];scope(c,co,i,j)
         v=publication(c,co,i,j)['version']
-        if v is None:raise HTTPException(404,'Documento no disponible')
+        if v is None or v!=version:raise HTTPException(404,'Documento no disponible')
         raw=clear(c,co,i,j,v,document_key(c))
         audit(c,{'id':x['actor_id']},co,'hr.document.worker_download',f'{j}/{v}')
         return response(raw,j,v)
