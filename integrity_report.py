@@ -420,6 +420,18 @@ def inspect(path):
             except Exception:
                 results['payroll_adjustment_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_adjustment_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_adjustment_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from payroll_incidents import build
+        results['payroll_incident_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_incident_estimates'):
+            try:
+                d=json.loads(x['snapshot'])
+                h=c.execute('SELECT month,input_digest FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                if not h or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+                clean=[{**{k:v[k] for k in ('kind','start','end','daily_base_cents')},'bands':[{k:b[k] for k in ('first','last','benefit_bp','supplement_bp')} for b in v['bands']]} for v in d['items']]
+                if d!=build(clean,h['month'],h['input_digest']):raise ValueError()
+            except Exception:
+                results['payroll_incident_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_incident_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_incident_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':

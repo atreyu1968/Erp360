@@ -142,6 +142,32 @@ class Payroll(base.V03):
   self.assertEqual(saved_adj['extra_cents'],75000)
   self.assertEqual(saved_adj['arrears_cents'],5001)
   self.assertFalse(saved_adj['included_in_payroll'])
+  inc=path+'/'+str(i)+'/incident-estimates'
+  episode={'kind':'temporary_incapacity','start':'2025-02-27','end':'2025-03-05','daily_base_cents':5001,
+    'bands':[{'first':1,'last':3,'benefit_bp':0,'supplement_bp':0},{'first':4,'last':7,'benefit_bp':6000,'supplement_bp':2000}]}
+  idata={'revision':0,'items':[episode]}
+  q(a,'POST',inc,{**idata,'items':[{**episode,'bands':[episode['bands'][1]]}]},422)
+  q(a,'POST',inc,{**idata,'items':[episode,episode]},422)
+  q(a,'POST',inc,{**idata,'items':[{**episode,'daily_base_cents':True}]},422)
+  q(a,'POST',inc,{**idata,'items':[{**episode,'diagnosis':'not accepted'}]},422)
+  q(a,'POST',inc,{**idata,'items':[{**episode,'bands':[episode['bands'][0],{**episode['bands'][1],'supplement_bp':5000}]}]},422)
+  q(b,'POST',inc,idata,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   ir=list(pool.map(lambda _:a.post(inc,json=idata),range(2)))
+  self.assertEqual(sorted(r.status_code for r in ir),[200,409])
+  saved_inc=q(a,'GET',inc)['estimate']
+  self.assertEqual(saved_inc['items'][0]['month_days'],5)
+  self.assertEqual(saved_inc['items'][0]['bands'][0]['month_days'],1)
+  self.assertEqual(saved_inc['benefit_cents'],12002)
+  self.assertEqual(saved_inc['supplement_cents'],4001)
+  self.assertFalse(saved_inc['included_in_payroll'])
+  self.assertEqual(q(a,'GET',calc)['calculation'],saved_calc)
+  q(a,'POST',inc,{'revision':1,'items':[]})
+  self.assertEqual(q(a,'GET',inc+'?revision=1')['estimate'],saved_inc)
+  q(b,'GET',pb+'/payroll/'+str(i)+'/incident-estimates',status=404)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_incident_estimates')
+
   self.assertEqual(q(a,'GET',calc)['calculation'],saved_calc)
   self.assertFalse(q(a,'GET',calc)['outdated'])
   q(a,'POST',adj,{'revision':1,'items':[{**arrears,'old_cents':160001,'new_cents':150000}]})
@@ -177,6 +203,8 @@ class Payroll(base.V03):
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
   q(a,'POST',adj,{'revision':2,'items':[]},409)
   self.assertTrue(q(a,'GET',adj)['outdated'])
+  q(a,'POST',inc,{'revision':2,'items':[]},409)
+  self.assertTrue(q(a,'GET',inc)['outdated'])
   q(a,'PUT',inputs,{'revision':3,'items':[]},409)
   q(a,'POST',sim,{**sd,'revision':1,'input_revision':3},409)
   q(a,'POST',wh,{**wd,'revision':2,'input_revision':3},409)
