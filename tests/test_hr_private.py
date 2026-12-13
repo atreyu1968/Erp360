@@ -45,11 +45,17 @@ class PrivateHR(base.V03):
    per['rrhh_privado']='read'
    q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
    self.assertEqual(q(self.v,'GET',path)['data'],data);q(self.v,'PUT',path,d,403)
+   self.assertEqual(hr_private.verify_database(base.erp.DB),1)
+   self.assertEqual(a.get(path).headers.get('cache-control'),'no-store')
    # The authenticated context binds the encrypted record to the worker.
    with base.erp.db() as c:
     c.execute('INSERT INTO hr_private_records(company_id,worker_id,revision,nonce,ciphertext,updated_by) SELECT company_id,?,revision,nonce,ciphertext,updated_by FROM hr_private_records WHERE worker_id=?',(j,i))
    q(a,'GET',ep+'/workers/'+str(j)+'/private',status=503)
+   from fastapi import HTTPException
+   with self.assertRaises(HTTPException):hr_private.verify_database(base.erp.DB)
    p2=Path(self.tmp.name)/'wrong.key';hr_private.init_key(p2)
    with patch.dict(os.environ,{'ERP_HR_KEY_FILE':str(p2)}):
+    self.assertFalse(q(a,'GET',path+'/status')['configured'])
     q(a,'GET',path,status=503);q(a,'PUT',path,{**d,'revision':2},503)
+    k=worker('T3');q(a,'PUT',ep+'/workers/'+str(k)+'/private',d,503)
    self.assertEqual(q(a,'GET',path)['revision'],2)
