@@ -15,8 +15,8 @@ class AllocationRules(base.V03):
   bank=q(a,'POST',pa+'/accounting/accounts',{'code':'572','name':'Banco'})['id']
   journal=pa+'/accounting/journal'
   for n,(dr,cr,cents) in enumerate([(expense,bank,100001),(expense,bank,10000),(bank,expense,101)]):
-   j=q(a,'POST',journal,{'request_key':'rule-create-%04d'%n,'date':'2025-01-05','description':'Prueba','lines':[{'account_id':dr,'debit':cents,'credit':0},{'account_id':cr,'debit':0,'credit':cents}]})['id']
-   q(a,'POST',journal+'/'+str(j)+'/post',{'request_key':'rule-post-%04d'%n,'revision':0})
+   j=q(a,'POST',journal,{'request_key':'analytic-rule-create-request-%04d'%n,'date':'2025-01-05','description':'Prueba','lines':[{'account_id':dr,'debit':cents,'credit':0},{'account_id':cr,'debit':0,'credit':cents}]})['id']
+   q(a,'POST',journal+'/'+str(j)+'/post',{'request_key':'analytic-rule-post-request-%04d'%n,'revision':0})
   ap=pa+'/management/analytics';rp=pa+'/management/rules'
   dim=q(a,'POST',ap+'/dimensions',{'code':'CC','name':'Costes'})['id']
   x=q(a,'POST',ap+'/dimensions/'+str(dim)+'/values',{'code':'A','name':'Área A'})['id']
