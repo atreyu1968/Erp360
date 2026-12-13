@@ -1,0 +1,10 @@
+# ERP360 0.10.0-alpha.1 — Presupuestos económicos
+Esquema 90; depende de la integración de Beta 1 salarial (89). Funcionalidad interna en validación.
+
+Contabilidad > Presupuestos económicos. Seleccionar ejercicio, crear escenario con código único en empresa y ejercicio, nombre y motivo. Cada partida asigna un importe en céntimos a una cuenta activa del grupo 6 o 7, período y centro activo opcional. Sin centro representa exclusivamente movimientos no imputados. No se reparten importes entre centros ni se agrupan subcuentas automáticamente. Se admiten varios escenarios. Las revisiones son inmutables, con huella SHA-256, autor y motivo. Una revisión nueva no sustituye la referencia aprobada hasta su aprobación por otro usuario autorizado. La comparación por defecto usa la última revisión aprobada; se puede simular una revisión de borrador explícitamente.
+
+Permisos: lectura de Contabilidad y Control de gestión para consultar; escritura de Control de gestión para crear y revisar; escritura de Aprobación presupuestaria más ambas lecturas para aprobar. El autor de la revisión no puede aprobarla, incluso siendo administrador. Concurrencia mediante transacciones y revisión esperada. No se crean asientos ni se modifican saldos.
+
+Desviaciones calculadas sobre diario contabilizado, con corte de numeración, excluyendo asientos especiales de apertura, regularización y cierre; gastos e ingresos no presupuestados visibles. Un resultado positivo es margen de grupos 6/7, no EBITDA ni tesorería. La comparación es del ejercicio completo, no un presupuesto acumulado a la fecha. Editor web limitado a 200 partidas y visualización inicial de 200 filas; API hasta 5000 partidas y 10000 agrupaciones reales. Pendiente paginación detallada, importación masiva, exportación, reparto analítico, escenarios de previsión y pruebas de carga.
+
+Pruebas API, concurrencia, integridad CLI y navegador incorporadas; ejecución pendiente. No modificar la rama principal hasta superar regresiones y reconciliar ramas dependientes.
