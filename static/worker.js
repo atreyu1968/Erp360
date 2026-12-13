@@ -30,7 +30,7 @@ async function boot(){try{const d=await api('me');$('login').hidden=true;$('port
 $('loginform').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));e.target.reset();run(async()=>{await api('login','POST',d);await boot()})};
 $('logout').onclick=()=>run(async()=>{await api('logout','POST');qrToken='';showLogin()});
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab).catch(fail));
-async function openTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));status.textContent='';view.replaceChildren(node('p','Cargando…'));if(t==='attendance')await attendance();if(t==='schedules')await schedules();if(t==='leave')await leave();if(t==='corrections')await corrections()}
+async function openTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));status.textContent='';view.replaceChildren(node('p','Cargando…'));if(t==='attendance')await attendance();if(t==='schedules')await schedules();if(t==='leave')await leave();if(t==='corrections')await corrections();if(t==='documents')await documents()}
 function pager(offset,total,size,fn){const a=actions();if(offset>0)a.append(button('Anterior',()=>fn(Math.max(0,offset-size)).catch(fail),'secondary'));if(offset+size<total)a.append(button('Siguiente',()=>fn(offset+size).catch(fail),'secondary'));a.append(node('span',total+' registros','muted'));return a}
 function requestKey(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')}
 async function attendance(offset=0){const token=++generation,d=await api('attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;view.replaceChildren(node('h2',states[d.state.kind]));if(qrToken)view.append(node('p','Código QR recibido. Selecciona la operación antes de que caduque.','notice'),button('Descartar código QR',()=>{qrToken='';attendance().catch(fail)},'secondary'));const a=actions();for(const k of d.state.next)a.append(button(labels[k],()=>run(async()=>{if(!confirm('Registrar '+labels[k].toLowerCase()+' con la hora del servidor?'))return;const data={kind:k,ordinal:d.state.ordinal,request_key:requestKey()};if(qrToken){await api('qr-punch','POST',{...data,token:qrToken});qrToken=''}else await api('attendance','POST',data);await attendance()})));view.append(a,button('Horas efectivas y originales',()=>effectiveHistory().catch(fail),'secondary'),node('h2','Mis fichajes'));for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind],new Date(x.occurred).toLocaleString('es-ES')+' · '+(x.source==='worker'?'Mi fichaje':'Responsable')));view.append(pager(offset,d.total,50,attendance))}
@@ -52,5 +52,21 @@ async function effectiveHistory(offset=0){
  view.replaceChildren(node('h2','Horas efectivas y originales'),button('Volver a mi jornada',()=>attendance().catch(fail),'secondary'));
  for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind]+(x.correction_id?' · Rectificado':'')+(x.qr?' · QR':''),new Date(x.occurred).toLocaleString('es-ES')+' → '+new Date(x.effective_at).toLocaleString('es-ES')));
  view.append(pager(offset,d.total,50,effectiveHistory));
+}
+const docCategories={contract:'Contrato',annex:'Anexo',communication:'Comunicación',leave:'Justificante de permiso',certificate:'Certificado',prevention:'Prevención de riesgos',other:'Otro'};
+async function documents(offset=0){
+ const token=++generation,d=await api('documents?limit=50&offset='+offset);if(token!==generation||tab!=='documents')return;
+ view.replaceChildren(node('h2','Mis documentos'),node('p','Solo aparecen los documentos cuya publicación ha autorizado la empresa. Custodia las copias descargadas.','notice'));
+ for(const x of d.items){
+ const item=row(docCategories[x.category]+' · Documento '+x.id,'Versión '+x.version+' · '+x.created);
+ item.append(button('Descargar PDF',()=>run(async()=>{
+ const g=generation,r=await fetch('/api/worker/documents/'+x.id+'/pdf?version='+x.version,{headers:{'X-ERP-Request':'1'},cache:'no-store'});
+ if(!r.ok){const d=await r.json().catch(()=>({}));const e=Error(d.detail||'Documento no disponible');e.code=r.status;throw e}
+ const blob=await r.blob();if(g!==generation||tab!=='documents')return;
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-DOC-'+x.id+'-V'+x.version+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ }),'secondary'));view.append(item)
+ }
+ if(!d.total)view.append(node('p','No tienes documentos publicados.'));
+ view.append(pager(offset,d.total,50,documents));
 }
 boot();
