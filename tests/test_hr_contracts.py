@@ -4,9 +4,9 @@ import test_v03 as base
 
 class Contracts(base.V03):
  def test_future_schema_rejected(self):
-  with base.erp.db() as c:c.execute('PRAGMA user_version=79')
+  with base.erp.db() as c:c.execute('PRAGMA user_version=80')
   with self.assertRaisesRegex(RuntimeError,'versión posterior'):base.erp.init()
-  with base.erp.db() as c:self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],79)
+  with base.erp.db() as c:self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],80)
 
  def test_draft_contract_and_scope(self):
   q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb
