@@ -10,10 +10,11 @@ def register_teams(g):
     def migrate(c):
         previous(c)
         migrate_teams(c)
-        c.execute('PRAGMA user_version=98')
+        migrate_goals(c)
+        c.execute('PRAGMA user_version=99')
     g['migrate']=migrate
     root='/api/c/{co}/crm'
-    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams/workload',workload),('GET','/teams',listing),
+    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams/workload',workload),('GET','/teams/goals',goals),('PUT','/teams/goals',save_goal),('GET','/teams',listing),
         ('POST','/teams',create),('GET','/teams/{i}',detail),('PUT','/teams/{i}',edit),
         ('GET','/opportunities/{i}/assignment',assignment),('PUT','/opportunities/{i}/assignment',assign)]:
         app.add_api_route(root+suffix,fn,methods=[method])
@@ -242,3 +243,90 @@ def workload(co:int,r:Request,team_id:int|None=None,owner_id:int|None=None,
                 'teams':[{'id':t['id'],'name':t['name'],'active':t['active']} for t in ts.values()],
                 'owners':users,'today':today,
                 'note':'Cartera derivada de oportunidades abiertas y asignación actual; importes estimados, no ventas realizadas. Actividades pendientes de esas oportunidades, no citas asignadas individualmente.'}
+
+
+# Monthly targets use recorded closed-won estimates, never invoice revenue.
+def migrate_goals(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS crm_goal_events(
+      company_id INTEGER NOT NULL,team_id INTEGER NOT NULL,owner_key INTEGER NOT NULL CHECK(owner_key>=0),
+      month TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),
+      target_count INTEGER NOT NULL CHECK(target_count BETWEEN 0 AND 10000),
+      target_cents INTEGER NOT NULL CHECK(target_cents BETWEEN 0 AND 10000000000000000),
+      reason TEXT NOT NULL,actor INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(company_id,team_id,owner_key,month,revision),
+      FOREIGN KEY(company_id,team_id) REFERENCES crm_teams(company_id,id),
+      CHECK(target_count>0 OR target_cents>0))""")
+    for op in ('UPDATE','DELETE'):
+        c.execute(f"""CREATE TRIGGER IF NOT EXISTS crm_goal_events_no_{op.lower()} BEFORE {op} ON crm_goal_events
+        BEGIN SELECT RAISE(ABORT,'Historial de objetivos protegido'); END""")
+    c.execute("""CREATE TRIGGER IF NOT EXISTS crm_goal_sequence BEFORE INSERT ON crm_goal_events
+      WHEN NEW.revision<>COALESCE((SELECT MAX(revision)+1 FROM crm_goal_events e
+      WHERE e.company_id=NEW.company_id AND e.team_id=NEW.team_id AND e.owner_key=NEW.owner_key AND e.month=NEW.month),1)
+      BEGIN SELECT RAISE(ABORT,'Secuencia de objetivos incompatible'); END""")
+
+def validate_month(s):
+    if not isinstance(s,str) or not re.fullmatch(r'(19[0-9]{2}|20[0-9]{2})-(0[1-9]|1[0-2])',s):
+        raise HTTPException(422,'Mes inválido')
+    return s
+
+def goals(co:int,r:Request,month:str,team_id:int|None=None,offset:int=0):
+    validate_month(month)
+    if not 0<=offset<=10000:raise HTTPException(422,'Página inválida')
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co)
+        if team_id is not None:team(c,co,team_id)
+        where='g.company_id=? AND g.month=?'
+        args=[co,month]
+        if team_id is not None:where+=' AND g.team_id=?';args.append(team_id)
+        latest_sql=""" FROM crm_goal_events g WHERE """+where+""" AND g.revision=(SELECT MAX(x.revision)
+          FROM crm_goal_events x WHERE x.company_id=g.company_id AND x.team_id=g.team_id
+          AND x.owner_key=g.owner_key AND x.month=g.month)"""
+        n=c.execute('SELECT COUNT(*)'+latest_sql,args).fetchone()[0]
+        items=rows(c,'SELECT g.*'+latest_sql+' ORDER BY g.team_id,g.owner_key LIMIT 100 OFFSET ?',args+[offset])
+        wins=rows(c,"""SELECT a.team_id,a.owner_id,COUNT(*) n,SUM(e.amount_cents) cents
+          FROM crm_opportunity_events e JOIN crm_assignment_events a
+          ON a.company_id=e.company_id AND a.opportunity_id=e.opportunity_id
+          AND a.revision=(SELECT MAX(x.revision) FROM crm_assignment_events x
+            WHERE x.company_id=a.company_id AND x.opportunity_id=a.opportunity_id)
+          WHERE e.company_id=? AND e.stage='ganada' AND substr(e.closed_date,1,7)=?
+          AND a.team_id IS NOT NULL GROUP BY a.team_id,a.owner_id""",(co,month))
+        actual={}
+        for w in wins:
+            for k in ((w['team_id'],0),(w['team_id'],w['owner_id'])):
+                n0,c0=actual.get(k,(0,0));actual[k]=(n0+w['n'],c0+w['cents'])
+        for g in items:
+            count,cents=actual.get((g['team_id'],g['owner_key']),(0,0))
+            g.update(actual_count=count,actual_cents=cents)
+        names=rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=? ORDER BY u.email,u.id',(co,))
+        teams=[team(c,co,x['id']) for x in rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id',(co,))]
+        return {'month':month,'count':n,'offset':offset,'items':items,'users':names,
+          'teams':[{'id':t['id'],'name':t['name'],'active':t['active'],'eligible_members':t['eligible_members'],'leader_id':t['leader_id']} for t in teams],
+          'note':'Objetivos de oportunidades ganadas e importe comercial estimado al cierre, atribuidos a la última asignación registrada (no acredita elegibilidad al cierre). No son ventas facturadas ni ingresos contables. Los objetivos de equipo e individuales se solapan y no se suman.'}
+
+def save_goal(co:int,r:Request,d:dict):
+    fields={'month','team_id','owner_key','revision','target_count','target_cents','reason'}
+    if set(d)!=fields:raise HTTPException(422,'Ficha incompatible')
+    validate_month(d['month'])
+    if any(type(d[k]) is not int for k in fields-{'month','reason'}):
+        raise HTTPException(422,'Campos numéricos inválidos')
+    if not (d['team_id']>0 and d['owner_key']>=0 and d['revision']>=0 and 0<=d['target_count']<=10000 and 0<=d['target_cents']<=10**16 and (d['target_count'] or d['target_cents'])):
+        raise HTTPException(422,'Objetivo inválido')
+    if not isinstance(d['reason'],str) or not 1<=len(d['reason'].strip())<=500:
+        raise HTTPException(422,'Motivo obligatorio')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=admin(c,r,co)
+        t=team(c,co,d['team_id'])
+        if not t['active'] or t['leader_id'] not in t['eligible_members'] or (d['owner_key'] and d['owner_key'] not in t['eligible_members']):
+            raise HTTPException(409,'Equipo o comercial no disponible')
+        if t['center_id'] is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,t['center_id']))
+        key=(co,d['team_id'],d['owner_key'],d['month'])
+        old=c.execute("""SELECT * FROM crm_goal_events WHERE company_id=? AND team_id=? AND owner_key=? AND month=?
+          ORDER BY revision DESC LIMIT 1""",key).fetchone()
+        rev=old['revision'] if old else 0
+        if d['revision']!=rev:raise HTTPException(409,'Revisión modificada; consulta el objetivo vigente')
+        if old and (old['target_count'],old['target_cents'])==(d['target_count'],d['target_cents']):
+            raise HTTPException(409,'Sin cambios')
+        c.execute("""INSERT INTO crm_goal_events(company_id,team_id,owner_key,month,revision,target_count,target_cents,reason,actor)
+          VALUES(?,?,?,?,?,?,?,?,?)""",(*key,rev+1,d['target_count'],d['target_cents'],d['reason'].strip(),u['id']))
+        audit(c,u,co,'crm.goal.revision',f"{d['team_id']}/{d['owner_key']}/{d['month']}/{rev+1}")
+        return {'revision':rev+1}
