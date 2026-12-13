@@ -15,7 +15,7 @@ class Forecasts(base.V03):
   year=q(a,'POST',pa+'/accounting/years',{'label':'2025','start_date':'2025-01-01','end_date':'2025-12-31'})['id']
   periods=q(a,'GET',pa+'/accounting/years/'+str(year))['periods']
   ids={}
-  for code in ('572','600','700','57000001'):
+  for code in ('572','600','700','570','57000001'):
    ids[code]=q(a,'POST',pa+'/accounting/accounts',{'code':code,'name':'Cuenta '+code})['id']
   q(a,'POST',pa+'/treasury/accounts',{'code':'CAJA','name':'Caja','kind':'caja','account_id':ids['57000001']})
   plan=[]
