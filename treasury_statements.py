@@ -81,6 +81,18 @@ def table(d,b):
                     if name.lower().endswith(('.xml','.rels')):
                         raw=z.read(name)
                         if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper() or b'\x00' in raw:raise ValueError()
+                        if name.lower().endswith('.rels') and any(v.attrib.get('TargetMode','').lower()=='external' for v in ET.fromstring(raw)):raise ValueError()
+                        if re.fullmatch(r'xl/worksheets/[^/]+\.xml',name):
+                            for e in ET.fromstring(raw).iter():
+                                tag=e.tag.rsplit('}',1)[-1]
+                                if tag=='row' and not 1<=int(e.attrib.get('r','0'))<=MAX_ROWS+1:raise ValueError()
+                                if tag=='c':
+                                    m=re.fullmatch(r'([A-Z]{1,3})([1-9][0-9]*)',e.attrib.get('r',''))
+                                    if not m:raise ValueError()
+                                    col=0
+                                    for ch in m[1]:col=col*26+ord(ch)-64
+                                    if col>64 or int(m[2])>MAX_ROWS+1:raise ValueError()
+                                if tag=='f':raise ValueError()
             wb=load_workbook(io.BytesIO(b),read_only=True,data_only=False,keep_links=False)
         except Exception:raise HTTPException(422,'Excel inválido, demasiado grande o con contenido externo')
         names=wb.sheetnames
