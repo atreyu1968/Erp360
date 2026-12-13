@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1244,11 +1244,11 @@ function hrWorkerEdit(base,o,x,h,allow){
  select('center_id','Centro principal',centers.map(z=>[z.id,z.code+' · '+z.name+(z.active?'':' (inactivo)')]))+
  select('position_id','Puesto',positions.map(z=>[z.id,z.department_name+' / '+z.name+(z.active?'':' (inactivo)')]))+
  select('active','Estado administrativo',[['1','Activo'],['0','Inactivo']])+field('reason','Motivo de la revisión','text',true,'maxlength="200"')+'</div>'+
- (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
+ (x?'<div class="actionbar"><button type="button" class="mini" id="hrcontracts">Contratos internos</button><button type="button" class="mini" id="hrleaveworker">Vacaciones y ausencias</button><button type="button" class="mini" id="hrscheduleworker">Turnos planificados</button>'+(access('rrhh_privado')?'<button type="button" class="mini" id="hrprivate">Expediente confidencial</button>':'')+'</div>':'')+
  '<h3>Historial de asignaciones</h3>'+table(['Revisión','Fecha de registro','Centro','Departamento','Puesto','Estado','Motivo'],h.map(v=>[v.revision,esc(v.created),esc(v.center_name),esc(v.department_name),esc(v.position_name),status(v.active),esc(v.reason)])),
  allow?f=>api(base+'/hr/workers'+(x?'/'+x.id:''),x?'PUT':'POST',{...f,active:f.active==='1',center_id:Number(f.center_id),position_id:Number(f.position_id),...(x?{revision:x.revision}:{})}):null);
  if(x)prefill({...x,active:x.active?'1':'0'});if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
- if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow)}
+ if(x){$('hrcontracts').onclick=()=>hrContracts(base,x,allow);$('hrleaveworker').onclick=()=>hrLeave(base,x,allow);$('hrscheduleworker').onclick=()=>hrSchedules(base,x,o.centers,allow)}
  if(x&&$('hrprivate'))$('hrprivate').onclick=()=>hrPrivate(base,x,allow&&access('rrhh_privado',true));
 }
 
@@ -1409,4 +1409,59 @@ async function hrLeaveDetail(base,id,allow){
  (write?select('state','Resolución',opts):''),write?f=>api(path+'/transition','POST',{state:f.state,revision:x.revision}):null);
  if(!write)$('save').classList.add('hidden');
  }catch(e){if(base===p())toast(e.message)}
+}
+
+function hrMonth(){
+ const d=new Date(),y=d.getFullYear(),m=d.getMonth()+1,p=String(m).padStart(2,'0');
+ return [y+'-'+p+'-01',y+'-'+p+'-'+new Date(y,m,0).getDate()];
+}
+function hrTime(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
+function hrMinutes(t){const [h,m]=t.split(':').map(Number);return h*60+m}
+async function hrSchedules(base,w,centers,allow,start='',end='',center='',offset=0){
+ if(!start||!end)[start,end]=hrMonth();
+ const token=++modalGeneration;
+ try{
+ const query=new URLSearchParams({start,end,offset:String(offset),limit:'50'});
+ if(w)query.set('worker_id',w.id);if(center)query.set('center_id',center);
+ const d=await api(base+'/hr/schedules?'+query);if(base!==p()||token!==modalGeneration)return;
+ modal(w?'Turnos planificados · '+w.code:'Planificación laboral','<p class="notice">Planificación interna. Horas previstas, no fichajes reales. Los turnos nocturnos se dividen en dos fechas.</p>'+
+ field('start','Desde','date')+field('end','Hasta','date')+select('center','Centro',[['','Todos'],...centers.map(z=>[z.id,z.code+' · '+z.name])]).replace(' required','')+
+ '<div class="actionbar"><button type="button" class="mini" id="hrschedrefresh">Filtrar</button>'+
+ (w&&w.active&&allow?'<button type="button" class="primary" id="hrschednew">Nuevo tramo</button>':'')+
+ '<button type="button" class="mini" id="hrcalendar">Calendario del centro</button></div>'+
+ '<h3>Horas previstas: '+esc((d.planned_minutes/60).toLocaleString('es-ES',{maximumFractionDigits:2}))+'</h3>'+
+ table(['Fecha','Trabajador','Centro','Inicio','Fin','Estado','Acción'],d.items.map(x=>[esc(x.day),esc(x.worker_code+' · '+x.given_name+' '+x.surnames),esc(x.center_name),hrTime(x.start_min),hrTime(x.end_min),x.state==='planned'?'Planificado':'Cancelado',allow&&x.state==='planned'?'<button type="button" class="mini" data-shift="'+x.id+'">Cancelar tramo</button>':'—']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrschedprev">Anterior</button><button type="button" class="mini" id="hrschednext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
+ $('save').classList.add('hidden');prefill({start,end,center});$('hrschedrefresh').onclick=()=>{if($('form').reportValidity())hrSchedules(base,w,centers,allow,$('f_start').value,$('f_end').value,$('f_center').value)};
+ $('hrschedprev').disabled=offset===0;$('hrschednext').disabled=offset+50>=d.total;
+ $('hrschedprev').onclick=()=>hrSchedules(base,w,centers,allow,start,end,center,Math.max(0,offset-50));$('hrschednext').onclick=()=>hrSchedules(base,w,centers,allow,start,end,center,offset+50);
+ if($('hrschednew'))$('hrschednew').onclick=()=>hrScheduleNew(base,w);
+ $('hrcalendar').onclick=()=>{const z=Number($('f_center').value)||w?.center_id;if(!z){toast('Selecciona un centro');return}hrCalendar(base,z,centers,allow,$('f_start').value,$('f_end').value)};
+ $('fields').querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>{const x=d.items.find(v=>v.id===Number(b.dataset.shift));modal('Cancelar tramo','<p>Confirma la cancelación del tramo de '+esc(x.day)+' de '+hrTime(x.start_min)+' a '+hrTime(x.end_min)+'.</p>',()=>api(base+'/hr/schedules/'+x.id+'/cancel','POST',{revision:x.revision}))});
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrScheduleNew(base,w){
+ modal('Nuevo tramo de trabajo','<p class="notice">Centro actual del trabajador. Para finalizar a medianoche marca la opción correspondiente.</p>'+
+ field('day','Fecha','date')+field('start','Inicio','time')+field('end','Fin','time',false)+
+ select('midnight','Finaliza a medianoche',[['no','No'],['yes','Sí']]),
+ f=>api(base+'/hr/schedules','POST',{worker_id:w.id,center_id:w.center_id,day:f.day,start_min:hrMinutes(f.start),end_min:f.midnight==='yes'?1440:hrMinutes(f.end)}));
+ const toggle=()=>{$('f_end').disabled=$('f_midnight').value==='yes';$('f_end').required=!$('f_end').disabled};$('f_midnight').onchange=toggle;toggle();
+}
+async function hrCalendar(base,z,centers,allow,start,end){
+ const token=++modalGeneration;
+ try{
+ const q=new URLSearchParams({center_id:String(z),start,end}),d=await api(base+'/hr/calendar-days?'+q);if(base!==p()||token!==modalGeneration)return;
+ const name=centers.find(x=>x.id===z)?.name||String(z);
+ modal('Calendario · '+name,'<p class="notice">Fechas especiales configuradas manualmente. No equivale al calendario laboral oficial.</p>'+
+ (allow?'<button type="button" class="primary" id="hrdaynew">Nueva fecha especial</button>':'')+
+ table(['Fecha','Descripción','Estado','Acción'],d.map(x=>[esc(x.day),esc(x.label),x.closed?'Cerrado':'Abierto',allow?'<button type="button" class="mini" data-day="'+x.day+'">Editar fecha</button>':'—'])),null);
+ $('save').classList.add('hidden');
+ if($('hrdaynew'))$('hrdaynew').onclick=()=>hrCalendarEdit(base,z,null);
+ $('fields').querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>hrCalendarEdit(base,z,d.find(x=>x.day===b.dataset.day)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function hrCalendarEdit(base,z,x){
+ modal(x?'Editar fecha especial':'Nueva fecha especial',field('day','Fecha','date')+field('label','Descripción','text',true,'maxlength="100"')+select('closed','Estado',[['yes','Centro cerrado'],['no','Centro abierto']]),
+ f=>api(base+'/hr/calendar-days','PUT',{center_id:z,day:x?x.day:f.day,label:f.label,closed:f.closed==='yes',revision:x?x.revision:-1}));
+ if(x){prefill({day:x.day,label:x.label,closed:x.closed?'yes':'no'});$('f_day').disabled=true}
 }
