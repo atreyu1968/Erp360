@@ -130,12 +130,13 @@ class Payroll(base.V03):
   q(a,'POST',pa+'/accounting/accounts/seed',{})
   q(b,'POST',pb+'/accounting/accounts/seed',{})
   opt=q(a,'GET',ap11)
-  accounts={v['code']:v['id'] for v in opt['accounts']}
-  foreign_accounts={v['code']:v['id'] for v in q(b,'GET',pb+'/accounting/accounts')['accounts']}
+  accounts={v['code']:{'id':v['id'],'revision':v['revision']} for v in opt['accounts']}
+  foreign_accounts={v['code']:{'id':v['id'],'revision':v['revision']} for v in q(b,'GET',pb+'/accounting/accounts')['accounts']}
   mapping={'salary':accounts['640'],'employer_cost':accounts['642'],'social_security':accounts['476'],'withholding':accounts['475'],'payable':accounts['465']}
   request11={'revision':0,'calculation_revision':1,'accounts':mapping,'confirm_mapping':True}
   q(a,'POST',ap11,{**request11,'confirm_mapping':False},422)
   q(a,'POST',ap11,{**request11,'calculation_revision':0},409)
+  q(a,'POST',ap11,{**request11,'accounts':{**mapping,'salary':{**mapping['salary'],'revision':99}}},409)
   q(a,'POST',ap11,{**request11,'accounts':{**mapping,'salary':foreign_accounts['640']}},404)
   q(a,'POST',ap11,{**request11,'accounts':{k:v for k,v in mapping.items() if k!='payable'}},422)
   q(b,'POST',ap11,request11,403)
