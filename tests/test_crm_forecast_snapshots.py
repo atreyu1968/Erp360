@@ -77,3 +77,25 @@ class ForecastSnapshots(base.V03):
   with base.erp.db() as db:
    with self.assertRaises(sqlite3.IntegrityError):
     db.execute('DELETE FROM crm_forecast_snapshots WHERE id=?',(sid,))
+
+  from integrity_report import inspect
+  from crm_forecast_snapshots import canonical,digest
+  import json
+  clean=inspect(base.erp.DB)
+  self.assertTrue(clean['ok'],clean)
+  # Simulate offline tampering on disposable DB, bypassing normal immutable triggers.
+  with base.erp.db() as db:
+   db.execute('DROP TRIGGER crm_forecast_snapshot_no_update')
+   saved=db.execute('SELECT report_json,report_hash FROM crm_forecast_snapshots WHERE id=?',(sid,)).fetchone()
+   db.execute("UPDATE crm_forecast_snapshots SET report_hash=? WHERE id=?",('0'*64,sid))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertEqual(result['checks']['crm_forecast_snapshot_integrity'][0]['snapshot_id'],sid)
+  with base.erp.db() as db:
+   altered=json.loads(saved['report_json'])
+   altered['cohort']=[99999999]
+   raw=canonical(altered)
+   db.execute('UPDATE crm_forecast_snapshots SET report_json=?,report_hash=? WHERE id=?',(raw,digest(raw),sid))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertEqual(result['checks']['crm_forecast_snapshot_integrity'][0]['snapshot_id'],sid)

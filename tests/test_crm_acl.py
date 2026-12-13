@@ -58,3 +58,13 @@ class Scope(base.V03):
   self.assertEqual(q(b,'GET',pb+'/crm/scope-policy')['mode'],'company')
   q(a,'PUT',policy,dict(mode='company',revision=1,reason='Restaurar'))
   self.assertEqual(q(v,'GET',ep)['count'],4)
+
+  from integrity_report import inspect
+  clean=inspect(base.erp.DB)
+  self.assertTrue(clean['ok'],clean)
+  with base.erp.db() as db:
+   db.execute('DROP TRIGGER crm_scope_no_update')
+   db.execute("UPDATE crm_scope_events SET mode='company' WHERE company_id=? AND revision=1",(int(pa.rsplit('/',1)[1]),))
+  result=inspect(base.erp.DB)
+  self.assertFalse(result['ok'])
+  self.assertTrue(result['checks']['crm_scope_history'])
