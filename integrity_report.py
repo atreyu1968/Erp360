@@ -566,6 +566,20 @@ def inspect(path):
         for b in c.execute('SELECT * FROM analytic_rule_batches'):
             try:rule_batch_verified(c,b)
             except Exception:results['analytic_rule_batch_integrity'].append({'batch_id':b['id']})
+        from management_projects import verified as project_verified
+        results['project_budget_integrity']=[]
+        prev={}
+        for v in c.execute('SELECT * FROM project_budget_events ORDER BY company_id,year_id,dimension_id,value_id,revision'):
+            key=tuple(v[k] for k in ('company_id','year_id','dimension_id','value_id'))
+            p=prev.get(key)
+            try:
+                project_verified(c,v)
+                if v['revision']!=(p['revision']+1 if p else 1):raise ValueError()
+                if v['state']=='approved' and (not p or p['state']!='draft' or p['actor']==v['actor'] or p['snapshot']!=v['snapshot']):raise ValueError()
+                if not 1<=len(v['reason'].strip())<=500:raise ValueError()
+            except Exception:
+                results['project_budget_integrity'].append({'scope':list(key),'revision':v['revision']})
+            prev[key]=v
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':

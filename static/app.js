@@ -2250,13 +2250,13 @@ async function analyticsLines(base,year,dim,offset=0){
  modal('Analítica · '+d.dimension.name,'<p class="notice">Partidas contabilizadas de los grupos 6 y 7. Las imputaciones se registran de manera independiente.</p>'+
  '<h3>Valores de la dimensión</h3>'+table(['Código','Denominación'],d.values.map(v=>[esc(v.code),esc(v.name)]))+
  (access('analitica',true)?'<button type="button" class="mini" id="anvalue">Nuevo valor</button>':'')+
- '<button type="button" class="mini" id="anreport">Informe conciliado</button><button type="button" class="mini" id="anrules">Reglas de reparto</button><button type="button" class="mini" id="antree">Jerarquía de valores</button>'+
+ '<button type="button" class="mini" id="anreport">Informe conciliado</button><button type="button" class="mini" id="anrules">Reglas de reparto</button><button type="button" class="mini" id="antree">Jerarquía de valores</button>'+(access('gestion')?'<button type="button" class="mini" id="projectopen">Presupuestos por proyecto</button>':'')+
  '<h3>Partidas contables</h3>'+table(['Asiento','Fecha','Cuenta','Importe','Revisión','Acción'],d.items.map(v=>[v.number,esc(v.entry_date),esc(v.account_code),eur(v.account_code.startsWith('6')?v.debit-v.credit:v.credit-v.debit),v.revision,'<button type="button" class="mini" data-an-line="'+v.id+'">Imputación</button>']))+
  '<button type="button" class="mini" id="anprev">Anterior</button><button type="button" class="mini" id="annext">Siguiente</button><button type="button" class="mini" id="anback">Volver</button>',null);
  $('save').classList.add('hidden');$('anprev').disabled=offset===0;$('annext').disabled=!d.more;
  $('anprev').onclick=()=>analyticsLines(base,year,dim,Math.max(0,offset-100));$('annext').onclick=()=>analyticsLines(base,year,dim,offset+100);$('anback').onclick=()=>analyticsHome(base,year);
  if($('anvalue'))$('anvalue').onclick=()=>modal('Nuevo valor analítico',field('code','Código')+field('name','Denominación'),f=>api(path+'/dimensions/'+dim+'/values','POST',{code:f.code.trim().toUpperCase(),name:f.name}));
- $('anreport').onclick=()=>analyticsReport(base,year,dim);$('anrules').onclick=()=>analyticRules(base,year,dim);$('antree').onclick=()=>analyticTree(base,year,dim);
+ $('anreport').onclick=()=>analyticsReport(base,year,dim);$('anrules').onclick=()=>analyticRules(base,year,dim);$('antree').onclick=()=>analyticTree(base,year,dim);if($('projectopen'))$('projectopen').onclick=()=>projectList(base,year,dim);
  $('fields').querySelectorAll('[data-an-line]').forEach(b=>b.onclick=()=>analyticsAllocation(base,year,dim,Number(b.dataset.anLine)));
  }catch(e){if(base===p())toast(e.message)}
 }
@@ -2472,5 +2472,65 @@ async function managementCustomerProfit(base,filters={},offset=0){
  table(['Antigüedad','Importe'],Object.entries(k.aging).map(([key,value])=>[aging[key],eur(value)]))+'<button type="button" class="mini" id="mcback">Volver</button>',null);
  $('save').classList.add('hidden');$('mcback').onclick=()=>managementCustomerProfit(base,params,offset);
  });
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function projectList(base,year,dim){
+ const g=++modalGeneration,path=base+'/management/projects',qs=new URLSearchParams({year_id:year,dimension_id:dim});
+ try{const d=await api(path+'/options?'+qs);if(base!==p()||g!==modalGeneration)return;
+ modal('Presupuestos por proyecto','<p class="notice">Cada valor de la dimensión seleccionada representa un proyecto independiente. No se consolidan descendientes automáticamente.</p>'+
+ table(['Código','Proyecto','Revisión actual','Aprobada','Acción'],d.items.map(v=>[esc(v.code),esc(v.name),v.revision??'—',v.approved_revision??'—','<button type="button" class="mini" data-project="'+v.id+'">Ver proyecto</button>']))+
+ '<button type="button" class="mini" id="prback">Volver</button>',null);
+ $('save').classList.add('hidden');$('prback').onclick=()=>analyticsLines(base,year,dim);
+ $('fields').querySelectorAll('[data-project]').forEach(b=>b.onclick=()=>projectDetail(base,year,dim,Number(b.dataset.project)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function projectDetail(base,year,dim,i,revision=null){
+ const g=++modalGeneration,path=base+'/management/projects/'+i,qs=new URLSearchParams({year_id:year,dimension_id:dim});
+ try{const d=await api(path+'/budget?'+qs+(revision===null?'':'&revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const current=d.revision===d.latest_revision,canEdit=current&&access('gestion',true),plan=new Map((d.snapshot?.items||[]).map(v=>[v.period_id,v]));
+ modal('Proyecto · '+d.project.name,'<p>'+esc(d.project.code)+' · '+esc(d.year_label)+' · '+(d.state==='approved'?'Aprobada':d.state==='draft'?'Borrador':'Sin presupuesto')+' · R'+d.revision+'</p>'+
+ table(['Período','Ingresos previstos','Gastos previstos'],d.periods.map(v=>[v.ordinal,plan.has(v.id)?eur(plan.get(v.id).income_cents):'—',plan.has(v.id)?eur(plan.get(v.id).expense_cents):'—']))+
+ (canEdit?'<button type="button" class="mini" id="predit">Editar presupuesto</button>':'')+
+ (current&&d.state==='draft'&&!d.own&&access('gestion_aprobacion',true)?'<button type="button" class="mini" id="prapprove">Aprobar presupuesto</button>':'')+
+ '<button type="button" class="mini" id="prreport">Resultado económico</button>'+
+ (d.revision?'<button type="button" class="mini" id="prsimulate">Comparar revisión</button>':'')+
+ '<h3>Historial</h3>'+table(['Revisión','Estado','Motivo','Acción'],d.history.map(v=>[v.revision,esc(v.state),esc(v.reason),'<button type="button" class="mini" data-pr-revision="'+v.revision+'">Ver</button>']))+
+ '<button type="button" class="mini" id="prlist">Volver</button>',null);
+ $('save').classList.add('hidden');$('prlist').onclick=()=>projectList(base,year,dim);
+ if($('predit'))$('predit').onclick=()=>projectEdit(base,year,dim,i,d);
+ if($('prapprove'))$('prapprove').onclick=()=>modal('Aprobar presupuesto de proyecto',field('reason','Motivo'),f=>api(path+'/approve?'+qs,'POST',{revision:d.revision,digest:d.digest,reason:f.reason}));
+ $('prreport').onclick=()=>projectReport(base,year,dim,i);
+ if($('prsimulate'))$('prsimulate').onclick=()=>projectReport(base,year,dim,i,{revision:d.revision});
+ $('fields').querySelectorAll('[data-pr-revision]').forEach(b=>b.onclick=()=>projectDetail(base,year,dim,i,Number(b.dataset.prRevision)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function projectEdit(base,year,dim,i,d){
+ const qs=new URLSearchParams({year_id:year,dimension_id:dim}),plan=new Map((d.snapshot?.items||[]).map(v=>[v.period_id,v]));
+ modal('Editar presupuesto de proyecto','<p class="notice">Importes en euros. Marca los períodos que quieres presupuestar; los restantes quedan sin plan.</p>'+d.periods.map(v=>'<div class="recordgrid"><label><input type="checkbox" id="prperiod'+v.id+'"> Período '+v.ordinal+'</label>'+field('pri'+v.id,'Ingresos (€)')+field('pre'+v.id,'Gastos (€)')+'</div>').join('')+field('reason','Motivo'),f=>{
+ function cents(raw){const m=/^(0|[1-9][0-9]{0,10})(?:[,.]([0-9]{1,2}))?$/.exec(raw.trim());if(!m)throw Error('Importe inválido');const v=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(v>1e12)throw Error('Importe fuera de rango');return v}
+ const items=d.periods.filter(v=>$('prperiod'+v.id).checked).map(v=>({period_id:v.id,income_cents:cents($('f_pri'+v.id).value),expense_cents:cents($('f_pre'+v.id).value)}));
+ return api(base+'/management/projects/'+i+'/budget?'+qs,'PUT',{revision:d.latest_revision,items,reason:f.reason});
+ });
+ for(const v of d.periods){$('prperiod'+v.id).checked=plan.has(v.id);$('f_pri'+v.id).value=((plan.get(v.id)?.income_cents||0)/100).toFixed(2);$('f_pre'+v.id).value=((plan.get(v.id)?.expense_cents||0)/100).toFixed(2)}
+}
+async function projectReport(base,year,dim,i,filters={}){
+ const g=++modalGeneration,path=base+'/management/projects/'+i+'/report',qs=new URLSearchParams({year_id:year,dimension_id:dim,...filters});
+ try{const d=await api(path+'?'+qs);if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals,money=v=>v===null?'—':eur(v),params={year_id:year,dimension_id:dim,first:d.first,last:d.last,as_of:d.scope.as_of,allocation_cut:d.allocation_cut};
+ if(d.revision!==null)params.revision=d.revision;
+ const url=fmt=>'/api'+path+'/export?'+new URLSearchParams({...params,format:fmt});
+ const vals=v=>[eur(v.income_cents),eur(v.expense_cents),eur(v.margin_cents)];
+ modal('Resultado económico · '+d.project.name,'<p class="notice">'+esc(d.note)+' · '+(d.state==='approved'?'Referencia aprobada':d.state==='draft'?'Simulación de borrador':'Sin presupuesto aprobado')+'</p>'+
+ '<div class="recordgrid">'+select('first','Primer período',d.period_options.map(v=>[v.ordinal,v.ordinal]))+select('last','Último período',d.period_options.map(v=>[v.ordinal,v.ordinal]))+
+ field('cut','Corte contable','number',true,'min="0" max="'+d.scope.latest_number+'" step="1"')+field('acut','Corte analítico','number',true,'min="0" max="'+d.latest_allocation_cut+'" step="1"')+'</div><button type="button" class="mini" id="prrun">Actualizar resultado</button>'+
+ table(['Concepto','Previsto','Real'],[['Ingresos',money(t.planned_income_cents),eur(t.income_cents)],['Gastos',money(t.planned_expense_cents),eur(t.expense_cents)],['Resultado',money(t.planned_margin_cents),eur(t.margin_cents)]])+
+ '<p>Desviación del resultado: '+money(t.variance_cents)+' · Gastos procedentes de regla: '+eur(t.rule_expense_cents)+' · Otros gastos: '+eur(t.other_expense_cents)+'</p>'+
+ '<h3>Períodos</h3>'+table(['Período','Plan','Ingresos','Gastos','Resultado','Desviación'],d.periods.map(v=>[v.ordinal,v.budgeted?'Sí':'No',...vals(v),money(v.variance_cents)]))+
+ '<h3>Conciliación de la dimensión</h3>'+table(['Ámbito','Ingresos','Gastos','Resultado'],[['Proyecto',...vals(t)],['Otros valores',...vals(d.reconciliation.other_values)],['Sin imputar',...vals(d.reconciliation.unassigned)],['Total diario',...vals(d.reconciliation.company)]])+
+ '<p><a download href="'+esc(url('xlsx'))+'">Descargar Excel</a> · <a download href="'+esc(url('pdf'))+'">Descargar PDF</a></p><button type="button" class="mini" id="prrback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({first:d.first,last:d.last,cut:d.scope.as_of,acut:d.allocation_cut});
+ $('prrun').onclick=()=>{if(!$('form').reportValidity())return;const o={first:$('f_first').value,last:$('f_last').value,as_of:$('f_cut').value,allocation_cut:$('f_acut').value};if(d.revision!==null)o.revision=d.revision;projectReport(base,year,dim,i,o)};
+ $('prrback').onclick=()=>projectDetail(base,year,dim,i);
  }catch(e){if(base===p())toast(e.message)}
 }
