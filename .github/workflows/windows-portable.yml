@@ -25,6 +25,8 @@ jobs:
           $zip = (Get-ChildItem ./dist/portable/*.zip | Select-Object -First 1).FullName
           $dest = Join-Path $env:RUNNER_TEMP 'ERP360 portable test'
           Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $components = Get-Content (Join-Path $dest 'ERP360 Portable\COMPONENTS.json') -Raw | ConvertFrom-Json
+          if ($components.edition -ne 'portable' -or $components.commercial_clearance -ne $false -or -not $components.review_required -or -not $components.private_runtime -or $components.wheel_components.Count -lt 10) { throw 'Inventario Portable inválido' }
           python tests/portable_smoke.py (Join-Path $dest 'ERP360 Portable')
           if ($LASTEXITCODE -ne 0) { throw 'La prueba portable no superada' }
       - uses: actions/upload-artifact@v4
