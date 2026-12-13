@@ -72,7 +72,7 @@ class Portal(base.V03):
    c.execute('PRAGMA user_version=65')
   base.erp.init();base.erp.init()
   with base.erp.db() as c:
-   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],77)
+   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],78)
    self.assertIn("CHECK(source IN ('supervisor','worker'))",c.execute("SELECT sql FROM sqlite_master WHERE name='hr_attendance_events'").fetchone()[0])
 
   self.assertEqual(q(a,'GET',p)['items'][0],original)
