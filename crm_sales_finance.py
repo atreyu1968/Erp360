@@ -3,6 +3,7 @@ import json
 from datetime import date
 from fastapi import HTTPException
 from treasury_portfolio import record,unmatched
+from accounting_documents import read_doc
 
 def register_financial_trace(g):
     globals().update({k:g[k] for k in ('permit','rows')})
@@ -47,7 +48,11 @@ def trace_finance(c,co,docs,permissions,unknown):
     if not e:return out
     if e['contact_id']!=draft['contact_id']:
         out['state']='origen_incoherente';return out
-    data=json.loads(e['data'])
+    try:
+        _,data=read_doc(c,co,e['id'])
+    except HTTPException as exc:
+        if exc.status_code not in (404,409):raise
+        out['state']='origen_incoherente';return out
     out['external']={k:e[k] for k in ('id','series','number','issued','entry_id','entry_date')}
     out['external'].update(total_cents=None if shared else data['total'],base_cents=None if shared else data['base'],shared=shared)
     out['state']='externa_registrada'
