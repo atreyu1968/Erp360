@@ -144,9 +144,11 @@ def payload(c,co,kind,year,start,end,center,cutoff,account,children,level,compar
 
 def clean(v):
     return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]',' ',str(v))
+def money_column(h):return h in MONEY_COLUMNS or h.endswith(' (EUR)')
+
 def display(v,h):
     if v is None:return ''
-    return money(v) if h in MONEY_COLUMNS and type(v) is int else clean(v)
+    return money(v) if money_column(h) and type(v) is int else clean(v)
 def digest_bytes(b):return hashlib.sha256(b).hexdigest()
 
 def xlsx(meta,sheets):
@@ -163,9 +165,9 @@ def xlsx(meta,sheets):
             for i,(h,v) in enumerate(zip(s['headers'],vals),1):
                 cell=ws.cell(n,i)
                 if v is None:continue
-                if h in MONEY_COLUMNS and type(v) is int and abs(v)<=999999999999999:
+                if money_column(h) and type(v) is int and abs(v)<=999999999999999:
                     cell.value=v/100;cell.number_format='#,##0.00;[Red]-#,##0.00'
-                elif isinstance(v,(int,float)) and h not in MONEY_COLUMNS:cell.value=v
+                elif isinstance(v,(int,float)) and not money_column(h):cell.value=v
                 else:cell.value=display(v,h);cell.data_type='s'
                 cell.alignment=Alignment(vertical='top',wrap_text=True)
         ws.freeze_panes='A2';ws.auto_filter.ref=ws.dimensions
@@ -188,7 +190,7 @@ def pdf(meta,sheets):
     for s in sheets:
         story.extend([Spacer(1,12),para(s['name'],styles['Heading2'])])
         if not s['rows']:story.append(para('Sin registros'));continue
-        weights=[2.5 if h in ('Concepto','Denominación','Denominación o motivo','Tercero','Referencia') else 1.25 if h in MONEY_COLUMNS else 1 for h in s['headers']]
+        weights=[2.5 if h in ('Concepto','Denominación','Denominación o motivo','Tercero','Referencia') else 1.25 if money_column(h) else 1 for h in s['headers']]
         widths=[(page[0]-62)*w/sum(weights) for w in weights]
         values=[[para(h,white) for h in s['headers']]]+[[para(display(v,h)) for h,v in zip(s['headers'],r)] for r in s['rows']]
         t=LongTable(values,colWidths=widths,repeatRows=1,splitByRow=1)
