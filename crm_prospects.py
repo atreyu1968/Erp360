@@ -6,6 +6,8 @@ STATES=('nuevo','cualificado','descartado','convertido')
 TRANSITIONS={'nuevo':('nuevo','cualificado','descartado'),'cualificado':('cualificado','nuevo','descartado'),'descartado':('descartado','nuevo')}
 FIELDS={'name','email','phone','source','notes','do_not_contact'}
 
+from crm_acl import require_global
+
 def register_crm(g):
     globals().update({k:g[k] for k in ('app','db','auth','permit','rows','one','audit','contact_fields')})
     previous=g['migrate']
@@ -75,7 +77,7 @@ def duplicate(c,co,x,exclude=0):
 def listing(co:int,r:Request,state:str|None=None,q:str='',offset:int=0):
     if state is not None and state not in STATES or offset<0 or len(q)>150:raise HTTPException(422,'Filtro inválido')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         where='company_id=?';args=[co]
         if state is not None:where+=' AND state=?';args.append(state)
         if q.strip():where+=' AND (instr(lower(name),lower(?))>0 OR instr(lower(email),lower(?))>0)';args.extend([q.strip()]*2)
@@ -86,7 +88,7 @@ def listing(co:int,r:Request,state:str|None=None,q:str='',offset:int=0):
 def create(co:int,r:Request,d:dict):
     x=normalize(d)
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);require_global(c,u,co)
         if duplicate(c,co,x):raise HTTPException(409,'Existe un prospecto abierto con nombre o correo coincidente')
         i=c.execute("""INSERT INTO crm_prospects(company_id,name,email,phone,source,notes,do_not_contact,state,created_by)
           VALUES(?,?,?,?,?,?,?,'nuevo',?)""",(co,*[x[k] for k in ('name','email','phone','source','notes','do_not_contact')],u['id'])).lastrowid
@@ -94,14 +96,14 @@ def create(co:int,r:Request,d:dict):
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         return {'prospect':dict(get(c,co,i)),'history':rows(c,'SELECT revision,state,action,actor,created FROM crm_prospect_events WHERE company_id=? AND prospect_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
 
 def edit(co:int,i:int,r:Request,d:dict):
     if set(d)!=FIELDS|{'revision','state'} or type(d['revision']) is not int or d['state'] not in STATES:raise HTTPException(422,'Revisión inválida')
     x=normalize({k:d[k] for k in FIELDS})
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);p=get(c,co,i)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);require_global(c,u,co);p=get(c,co,i)
         if p['revision']!=d['revision'] or d['state'] not in TRANSITIONS.get(p['state'],()):raise HTTPException(409,'Estado o revisión incompatible')
         if d['state'] in ('nuevo','cualificado') and duplicate(c,co,x,i):raise HTTPException(409,'Prospecto abierto coincidente')
         if all(p[k]==x[k] for k in FIELDS) and p['state']==d['state']:raise HTTPException(409,'Sin cambios')
@@ -117,7 +119,7 @@ def matching(c,co,p):
 def matches(co:int,i:int,r:Request,q:str=''):
     if len(q)>150:raise HTTPException(422,'Búsqueda demasiado larga')
     with db() as c:
-        c.execute('BEGIN');u=access(c,r,co);permit(c,u,co,'clientes')
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co);permit(c,u,co,'clientes')
         p=get(c,co,i);found=matching(c,co,p)
         candidates=rows(c,"""SELECT id,name,email,active FROM contacts WHERE company_id=? AND kind='cliente' AND active=1
            AND (instr(lower(name),lower(?))>0 OR instr(lower(email),lower(?))>0) ORDER BY name,id LIMIT 100""",(co,q.strip(),q.strip())) if q.strip() else []
@@ -126,7 +128,7 @@ def matches(co:int,i:int,r:Request,q:str=''):
 def convert(co:int,i:int,r:Request,d:dict):
     if set(d)!={'revision','contact_id','confirm'} or type(d['revision']) is not int or d['confirm'] is not True or (d['contact_id'] is not None and type(d['contact_id']) is not int):raise HTTPException(422,'Conversión no confirmada')
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);permit(c,u,co,'clientes',True);p=get(c,co,i)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);require_global(c,u,co);permit(c,u,co,'clientes',True);p=get(c,co,i)
         if p['revision']!=d['revision'] or p['state']!='cualificado':raise HTTPException(409,'Se requiere prospecto cualificado y revisión vigente')
         target=d['contact_id']
         if target is None:
