@@ -430,4 +430,6 @@ from crm_teams import register_teams
 register_teams(globals())
 from crm_customer_portfolios import register_portfolios
 register_portfolios(globals())
+from crm_workspace import register_workspace
+register_workspace(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
