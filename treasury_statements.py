@@ -100,6 +100,10 @@ def table(d,b):
         if sheet not in names:wb.close();raise HTTPException(422,'Hoja inexistente')
         ws=wb[sheet]
         if ws.max_column is None or ws.max_row is None or ws.max_column>64 or ws.max_row>MAX_ROWS+1:wb.close();raise HTTPException(422,'Hoja demasiado grande')
+        # Do not let an understated dimension conceal rows or cells.
+        ws.reset_dimensions()
+        ws.calculate_dimension(force=True)
+        if ws.max_column>64 or ws.max_row>MAX_ROWS+1:wb.close();raise HTTPException(422,'Hoja demasiado grande')
         def iterator():
             try:
                 for row in ws.iter_rows(max_col=min(ws.max_column or 64,64),max_row=MAX_ROWS+2):
