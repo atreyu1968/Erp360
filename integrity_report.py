@@ -261,6 +261,22 @@ def inspect(path):
         results['hr_shift_leave']=[dict(x) for x in c.execute("""SELECT s.id,h.id leave_id FROM hr_shifts s JOIN hr_leave_requests h
           ON h.company_id=s.company_id AND h.worker_id=s.worker_id AND s.day BETWEEN h.start_date AND h.end_date
           WHERE s.state='planned' AND h.state='approved'""")]
+        from hr_attendance import NEXT
+        from datetime import datetime,timezone
+        results['hr_attendance_sequence']=[]
+        prev={}
+        for e in c.execute('SELECT * FROM hr_attendance_events ORDER BY company_id,worker_id,ordinal'):
+            key=(e['company_id'],e['worker_id'])
+            old=prev.get(key)
+            try:
+                stamp=datetime.fromisoformat(e['occurred'])
+                if stamp.utcoffset()!=timezone.utc.utcoffset(None):raise ValueError()
+                if e['ordinal']!=(old['ordinal']+1 if old else 1) or e['kind'] not in NEXT[old['kind'] if old else 'out']:raise ValueError()
+                if old and (e['occurred']<old['occurred'] or (e['kind']!='in' and e['center_id']!=old['center_id'])):raise ValueError()
+                if not c.execute('SELECT 1 FROM centers WHERE company_id=? AND id=?',(e['company_id'],e['center_id'])).fetchone():raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['hr_attendance_sequence'].append({'event_id':e['id']})
+            prev[key]=e
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
