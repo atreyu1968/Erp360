@@ -33,7 +33,16 @@ class Teams(base.V03):
   q(a,'PUT',ass,x)
   self.assertTrue(q(v,'GET',ass)['assignment']['effective'])
   q(a,'PUT',ass,{**x,'owner_id':admin},status=409)
+  work=pa+'/crm/teams/workload'
+  q(a,'POST',pa+'/crm/activities',dict(opportunity_id=o,kind='tarea',title='Seguimiento interno',due_date='2000-01-01',state='pendiente',note=''))
+  w=q(a,'GET',work+'?owner_id='+str(seller))
+  self.assertEqual((w['count'],w['origin_count'],w['amount_cents'],w['weighted_cents'],w['pending_count'],w['overdue_count']),(1,1,10000,5000,1,1))
+  self.assertEqual(q(a,'GET',work+'?scope=review')['count'],0)
+  self.assertEqual(q(b,'GET',pb+'/crm/teams/workload')['count'],0)
+  q(b,'GET',work,status=403)
   q(a,'DELETE',pa+'/users/'+str(seller))
+  self.assertEqual(q(a,'GET',work)['count'],0)
+  self.assertEqual(q(a,'GET',work+'?scope=review')['count'],1)
   self.assertFalse(q(a,'GET',ass)['assignment']['effective'])
   revised={k:v for k,v in d.items() if k!='code'}
   q(a,'PUT',url,{**revised,'revision':1,'active':False,'reason':'Cierre equipo'})
