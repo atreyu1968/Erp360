@@ -4,6 +4,8 @@ from fastapi import Request, HTTPException
 from accounting_periods import parse_date
 from crm_opportunities import access, get as opportunity, origin, latest as opportunity_latest, OPEN
 
+from crm_acl import require_opportunity,filter_sql
+
 KINDS=('tarea','llamada','correo','reunion','visita')
 STATES=('pendiente','realizada','cancelada')
 FIELDS={'kind','title','due_date','state','note'}
@@ -101,6 +103,7 @@ def create(co:int,r:Request,d:dict):
         raise HTTPException(422,'Una actividad comienza pendiente')
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
+        require_opportunity(c,u,co,d['opportunity_id'])
         validate_origin(c,co,d['opportunity_id'],x)
         i=c.execute('INSERT INTO crm_activities(company_id,opportunity_id,created_by) VALUES(?,?,?)',
             (co,d['opportunity_id'],u['id'])).lastrowid
@@ -112,7 +115,7 @@ def edit(co:int,i:int,r:Request,d:dict):
     x=normalize({k:d[k] for k in FIELDS})
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
-        h=get(c,co,i);v=latest(c,co,i)
+        h=get(c,co,i);require_opportunity(c,u,co,h['opportunity_id']);v=latest(c,co,i)
         if v['revision']!=d['revision'] or v['state']!='pendiente':
             raise HTTPException(409,'Revisión modificada o actividad cerrada')
         if x['state']!='pendiente' and any(x[k]!=v[k] for k in ('kind','title','due_date')):
@@ -131,13 +134,13 @@ def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|Non
     if a and b and a>b:raise HTTPException(422,'Intervalo inválido')
     today=date.today().isoformat()
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co)
         sql=""" FROM crm_activities t JOIN crm_activity_events e
           ON e.company_id=t.company_id AND e.activity_id=t.id
           AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x
             WHERE x.company_id=t.company_id AND x.activity_id=t.id)
           WHERE t.company_id=?"""
-        args=[co]
+        args=[co];extra,params=filter_sql(c,u,co,'t.opportunity_id');sql+=extra;args+=params
         for value,clause in [(state,'e.state=?'),(a,'e.due_date>=?'),(b,'e.due_date<=?'),
                              (opportunity_id,'t.opportunity_id=?')]:
             if value is not None:sql+=' AND '+clause;args.append(value)
@@ -151,6 +154,6 @@ def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|Non
 def detail(co:int,i:int,r:Request):
     with db() as c:
         c.execute('BEGIN');access(c,r,co)
-        h=get(c,co,i)
+        h=get(c,co,i);require_opportunity(c,u,co,h['opportunity_id'])
         return {'activity':{**dict(latest(c,co,i)),'id':i,'opportunity_id':h['opportunity_id']},
             'history':rows(c,'SELECT * FROM crm_activity_events WHERE company_id=? AND activity_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
