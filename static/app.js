@@ -3538,7 +3538,7 @@ async function crmSalesList(base,opp,offset=0){
  '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button> <button type="button" class="mini" id="salesquotenew">Generar presupuesto</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
  d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
  table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
- crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+crmSalesFinance(v.finance,d.financial_permissions)+
+ crmSalesChainActions(opp,v)+crmSalesLogistics(v.logistics,d.logistics_access)+crmSalesFinance(v.finance,d.financial_permissions)+(v.consistent&&['gestion','compras','almacen','facturacion','contabilidad'].every(k=>access(k))?'<button type="button" class="mini" data-sales-margin="'+v.quotation_id+'">Margen comercial</button>':'')+
  (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
  '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
  $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
@@ -3546,6 +3546,7 @@ async function crmSalesList(base,opp,offset=0){
  $('saleslinkprev').disabled=offset===0;$('saleslinknext').disabled=offset+d.page_size>=d.count;
  $('saleslinkprev').onclick=()=>crmSalesList(base,opp,Math.max(0,offset-d.page_size));$('saleslinknext').onclick=()=>crmSalesList(base,opp,offset+d.page_size);
  $('fields').querySelectorAll('[data-crm-sale-doc]').forEach(b=>b.onclick=()=>details(Number(b.dataset.crmSaleDoc)));
+ $('fields').querySelectorAll('[data-sales-margin]').forEach(b=>b.onclick=()=>crmSalesMargin(base,opp,Number(b.dataset.salesMargin)));
  $('fields').querySelectorAll('[data-sales-convert]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesConvert));if(v)crmSalesConvert(base,opp,v)});
  $('fields').querySelectorAll('[data-crm-reserve]').forEach(b=>b.onclick=()=>reserveSale(Number(b.dataset.crmReserve)));
  $('fields').querySelectorAll('[data-crm-dispatch]').forEach(b=>b.onclick=()=>dispatchSale(Number(b.dataset.crmDispatch)));
@@ -3660,4 +3661,17 @@ function crmSalesFinance(f,permissions){
   html+=table(['Cobros netos registrados','Pendiente confirmado','Vencimiento'],[[t.paid_cents===null?'No disponible':eur(t.paid_cents),t.pending_cents===null?'No disponible':eur(t.pending_cents),esc(t.due_date||'—')]]);
  }
  return html+'<p class="muted">Facturas externas registradas, no emisión fiscal por el CRM. No se incluyen ensayos ni se presume cobro por contabilización.</p>';
+}
+
+async function crmSalesMargin(base,opp,j){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/'+j+'/margin');if(base!==p()||g!==modalGeneration)return;
+ const labels={sin_expedicion:'Sin expedición',limite_historico:'Histórico demasiado amplio',expedicion_incoherente:'Expedición no conciliada',valoracion_incoherente:'Valoración por revisar',devolucion_incoherente:'Devolución incoherente',sin_factura_contabilizada:'Sin factura contabilizada vigente',factura_agrupada:'Factura agrupada',asiento_fecha_posterior:'Asiento de fecha posterior',asiento_por_revisar:'Asiento por revisar',factura_no_conciliada:'Factura no conciliada por artículo',devolucion_pendiente_conciliar:'Devolución física pendiente de conciliación fiscal',margen_disponible:'Margen bruto orientativo disponible',coste_desconocido:'Coste desconocido'};
+ const money=v=>v==null?'No disponible':eur(v);
+ modal('Margen comercial · '+opp.title,'<p class="notice">'+esc(d.note)+'</p><p>'+esc(labels[d.state]||d.state)+'</p>'+
+ table(['Concepto','Importe'],[['Base de albarán',money(d.dispatch_base_cents)],['Base de factura contabilizada',money(d.posted_base_cents)],['Cantidad física devuelta',units(d.returned_quantity)]])+
+ (d.methods?table(['Método','Coste expedido','Coste devuelto','Coste neto','Margen','Margen %'],Object.entries(d.methods).map(([k,v])=>[k.toUpperCase(),money(v.dispatch_cost_cents),money(v.return_cost_cents),money(v.net_cost_cents),money(v.margin_cents),v.margin_bp==null?'No disponible':(v.margin_bp/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %'])):'')+
+ '<button type="button" class="mini" id="marginback">Volver a documentos</button>',null);
+ $('save').classList.add('hidden');$('marginback').onclick=()=>crmSalesList(base,opp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
