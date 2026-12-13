@@ -580,6 +580,17 @@ def inspect(path):
             except Exception:
                 results['project_budget_integrity'].append({'scope':list(key),'revision':v['revision']})
             prev[key]=v
+        from management_kpis import verified as kpi_verified
+        results['management_kpi_integrity']=[]
+        prev={}
+        for v in c.execute('SELECT * FROM management_kpi_goals ORDER BY company_id,metric,start_date,end_date,revision'):
+            key=tuple(v[k] for k in ('company_id','metric','start_date','end_date'))
+            try:
+                kpi_verified(v)
+                if v['revision']!=prev.get(key,0)+1 or not 1<=len(v['reason'].strip())<=500:raise ValueError()
+            except Exception:
+                results['management_kpi_integrity'].append({'scope':list(key),'revision':v['revision']})
+            prev[key]=v['revision']
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
