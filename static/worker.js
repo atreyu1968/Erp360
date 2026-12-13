@@ -27,10 +27,10 @@ function showLogin(){generation++;$('portal').hidden=true;$('login').hidden=fals
 function fail(e){if(e.code===401)showLogin();status.textContent=e.message}
 async function run(fn){if(busy)return;busy=true;const controls=[...document.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);status.textContent='';try{await fn()}catch(e){fail(e)}finally{busy=false;controls.forEach(b=>b.disabled=false)}}
 async function boot(){try{const d=await api('me');$('login').hidden=true;$('portal').hidden=false;$('name').textContent=d.given_name+' '+d.surnames;$('company').textContent=d.company_name+' · '+d.code;await openTab('attendance')}catch(e){if(e.code===401)showLogin();else fail(e)}}
-$('loginform').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));e.target.reset();run(async()=>{await api('login','POST',d);await boot()})};
+$('loginform').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));e.target.reset();$('recovery').replaceChildren();$('recovery').hidden=true;run(async()=>{await api('login','POST',d);await boot()})};
 $('logout').onclick=()=>run(async()=>{await api('logout','POST');qrToken='';showLogin()});
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab).catch(fail));
-async function openTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));status.textContent='';view.replaceChildren(node('p','Cargando…'));if(t==='attendance')await attendance();if(t==='schedules')await schedules();if(t==='leave')await leave();if(t==='corrections')await corrections();if(t==='documents')await documents()}
+async function openTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));status.textContent='';view.replaceChildren(node('p','Cargando…'));if(t==='attendance')await attendance();if(t==='schedules')await schedules();if(t==='leave')await leave();if(t==='corrections')await corrections();if(t==='documents')await documents();if(t==='security')await security()}
 function pager(offset,total,size,fn){const a=actions();if(offset>0)a.append(button('Anterior',()=>fn(Math.max(0,offset-size)).catch(fail),'secondary'));if(offset+size<total)a.append(button('Siguiente',()=>fn(offset+size).catch(fail),'secondary'));a.append(node('span',total+' registros','muted'));return a}
 function requestKey(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')}
 async function attendance(offset=0){const token=++generation,d=await api('attendance?limit=50&offset='+offset);if(token!==generation||tab!=='attendance')return;view.replaceChildren(node('h2',states[d.state.kind]));if(qrToken)view.append(node('p','Código QR recibido. Selecciona la operación antes de que caduque.','notice'),button('Descartar código QR',()=>{qrToken='';attendance().catch(fail)},'secondary'));const a=actions();for(const k of d.state.next)a.append(button(labels[k],()=>run(async()=>{if(!confirm('Registrar '+labels[k].toLowerCase()+' con la hora del servidor?'))return;const data={kind:k,ordinal:d.state.ordinal,request_key:requestKey()};if(qrToken){await api('qr-punch','POST',{...data,token:qrToken});qrToken=''}else await api('attendance','POST',data);await attendance()})));view.append(a,button('Horas efectivas y originales',()=>effectiveHistory().catch(fail),'secondary'),node('h2','Mis fichajes'));for(const x of d.items)view.append(row('N.º '+x.ordinal+' · '+labels[x.kind],new Date(x.occurred).toLocaleString('es-ES')+' · '+(x.source==='worker'?'Mi fichaje':'Responsable')));view.append(pager(offset,d.total,50,attendance))}
@@ -68,5 +68,28 @@ async function documents(offset=0){
  }
  if(!d.total)view.append(node('p','No tienes documentos publicados.'));
  view.append(pager(offset,d.total,50,documents));
+}
+function securityForm(fields,label,handler){
+ const f=node('form');f.append(...fields,node('button',label));
+ f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));f.reset();run(()=>handler(d))};return f
+}
+const passwordField=(name,title,autocomplete='current-password')=>field(name,title,'password','',{required:true,maxLength:128,autocomplete});
+const factorField=()=>field('code','Código TOTP o recuperación','text','',{required:true,maxLength:32,autocomplete:'one-time-code'});
+function securityExit(){showLogin();status.textContent='Cambio realizado. Inicia sesión de nuevo.'}
+async function security(){
+ const g=++generation,d=await api('security');if(g!==generation||tab!=='security')return;
+ view.replaceChildren(node('h2','Seguridad de mi cuenta'),node('p',d.mfa_enabled?'Doble factor activado · '+d.recovery_remaining+' códigos de recuperación disponibles':'Doble factor desactivado'));
+ if(!d.mfa_enabled)view.append(securityForm([passwordField('password','Contraseña actual')],'Configurar doble factor',async data=>{
+ const x=await api('security/enroll','POST',data);if(g!==generation)return;
+ view.replaceChildren(node('h2','Configurar autenticador'),node('p','Introduce manualmente esta clave en tu aplicación autenticadora: TOTP, 6 dígitos, 30 segundos. No la compartas.','notice'),node('p',x.secret,'record'));
+ view.append(securityForm([passwordField('password','Contraseña actual'),factorField()],'Confirmar doble factor',async data=>{
+ const result=await api('security/confirm','POST',data);showLogin();
+ const box=$('recovery');box.hidden=false;box.replaceChildren(node('h2','Códigos de recuperación'),node('p','Guárdalos fuera de ERP360. Solo se muestran una vez. Cada código permite un único acceso.','notice'));
+ for(const code of result.recovery_codes)box.append(node('p',code,'record'));
+ box.append(button('Ya los he guardado',()=>{box.replaceChildren();box.hidden=true},'secondary'));
+ }));
+ }));
+ else view.append(securityForm([passwordField('password','Contraseña actual'),factorField()],'Desactivar doble factor',async data=>{if(!confirm('¿Desactivar el segundo factor?'))return;await api('security/disable-mfa','POST',data);securityExit()}));
+ view.append(node('h2','Cambiar contraseña'),securityForm([passwordField('password','Contraseña actual'),passwordField('new_password','Nueva contraseña','new-password'),...(d.mfa_enabled?[factorField()]:[])],'Cambiar contraseña',async data=>{await api('security/password','POST',data);securityExit()}),node('h2','Sesiones'),button('Cerrar todas las sesiones',()=>run(async()=>{await api('security/revoke','POST',{});securityExit()}),'secondary'));
 }
 boot();
