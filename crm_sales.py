@@ -8,7 +8,7 @@ PAGE=100
 KINDS=('presupuesto','pedido','albaran','factura_borrador')
 
 def register_crm_sales(g):
-    globals().update({k:g[k] for k in ('app','db','permit','rows','one','audit')})
+    globals().update({k:g[k] for k in ('app','db','permit','rows','one','audit','convert_document')})
     previous=g['migrate']
     def migrate(c):
         previous(c)
@@ -38,7 +38,7 @@ def register_crm_sales(g):
     g['migrate']=migrate
     root='/api/c/{co}/crm/opportunities/{i}/sales'
     for method,suffix,fn in [('GET','',listing),('GET','/options',options),('GET','/history',history),
-      ('POST','',link),('POST','/{j}/revoke',revoke)]:
+      ('POST','',link),('POST','/{j}/revoke',revoke),('POST','/{j}/convert',convert_linked)]:
         app.add_api_route(root+suffix,fn,methods=[method])
 
 def allowed(c,r,co,i,write=False):
@@ -136,10 +136,16 @@ def listing(co:int,i:int,r:Request,offset:int=0):
         n=c.execute('SELECT COUNT(*)'+sql,(co,i)).fetchone()[0]
         items=rows(c,'SELECT l.*'+sql+' ORDER BY l.quotation_id DESC LIMIT ? OFFSET ?',(co,i,PAGE,offset))
         p=resolved(c,co,h)
+        logistics_access=True
+        try:permit(c,u,co,'almacen')
+        except HTTPException as e:
+            if e.status_code!=403:raise
+            logistics_access=False
         for v in items:
             docs,ok=trace(c,co,v['quotation_id'])
             v.update(documents=docs,consistent=ok and bool(docs) and docs[0]['contact_id']==p['resolved_contact_id'])
-        return {'items':items,'count':n,'offset':offset,'page_size':PAGE,'resolved_contact_id':p['resolved_contact_id'],
+            v['logistics']=logistics(c,co,docs) if logistics_access and v['consistent'] else None
+        return {'items':items,'count':n,'offset':offset,'page_size':PAGE,'resolved_contact_id':p['resolved_contact_id'],'logistics_access':logistics_access,
           'note':'Trazabilidad de documentos comerciales existentes. Los importes de cada etapa no se suman entre sí. Una factura borrador no equivale a factura emitida, ingreso o cobro.'}
 
 def history(co:int,i:int,r:Request,offset:int=0):
@@ -149,3 +155,46 @@ def history(co:int,i:int,r:Request,offset:int=0):
         n=c.execute('SELECT COUNT(*) FROM crm_sales_links WHERE company_id=? AND opportunity_id=?',(co,i)).fetchone()[0]
         return {'items':rows(c,'SELECT * FROM crm_sales_links WHERE company_id=? AND opportunity_id=? ORDER BY created DESC,quotation_id DESC,revision DESC LIMIT ? OFFSET ?',(co,i,PAGE,offset)),
           'count':n,'offset':offset,'page_size':PAGE}
+
+
+def convert_linked(co:int,i:int,j:int,r:Request,d:dict):
+    """Advance a linked chain without duplicating conversion logic or changing CRM stage."""
+    if set(d)!={'revision','source_id','reason'} or type(d['revision']) is not int or d['revision']<=0 or type(d['source_id']) is not int or d['source_id']<=0:
+        raise HTTPException(422,'Selección incompatible')
+    if not isinstance(d['reason'],str) or not 1<=len(d['reason'].strip())<=500:raise HTTPException(422,'Motivo obligatorio')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u,h=allowed(c,r,co,i,True);ct=eligible(c,co,h)
+        l=current(c,co,j)
+        if l['state']!='linked' or l.get('opportunity_id')!=i:raise HTTPException(404,'Vínculo no encontrado')
+        if l['revision']!=d['revision']:raise HTTPException(409,'Vínculo modificado')
+        docs,ok=trace(c,co,j)
+        if not ok or not docs or docs[0]['contact_id']!=ct:raise HTTPException(409,'Cadena incompatible')
+        pos=next((n for n,v in enumerate(docs) if v['id']==d['source_id']),None)
+        if pos is None:raise HTTPException(404,'Documento ajeno a la cadena')
+        if pos+1<len(docs):return {'id':docs[pos+1]['id'],'repeated':True}
+        if docs[pos]['kind']==KINDS[-1]:raise HTTPException(422,'La cadena comercial termina en factura borrador')
+        child=convert_document(c,u,co,docs[pos]['id'])
+        audit(c,u,co,'crm.sales.convert',f"{i}/{j}/{docs[pos]['id']}/{child}: {d['reason'].strip()}")
+        return {'id':child,'repeated':False}
+
+def logistics(c,co,docs):
+    """Read actual stock events, not inferred document statuses."""
+    order=next((v for v in docs if v['kind']=='pedido'),None)
+    delivery=next((v for v in docs if v['kind']=='albaran'),None)
+    reservations=[]
+    if order:
+        reservations=rows(c,"""SELECT r.id,r.status,r.created,r.closed,r.warehouse_id,w.name warehouse
+          FROM sale_reservations r JOIN warehouses w ON w.id=r.warehouse_id AND w.company_id=r.company_id
+          WHERE r.company_id=? AND r.order_id=? ORDER BY r.id DESC LIMIT 100""",(co,order['id']))
+    dispatch=None
+    if delivery:
+        b=c.execute("SELECT id,created FROM stock_batches WHERE company_id=? AND kind='expedicion' AND source_id=?",(co,delivery['id'])).fetchone()
+        if b:
+            dispatch={**dict(b),'movements':rows(c,"""SELECT m.id,m.product_id,p.name product,m.warehouse_id,w.name warehouse,
+                -m.quantity dispatched_qty,COALESCE((SELECT SUM(rt.quantity) FROM stock_returns rt WHERE rt.company_id=m.company_id AND rt.original_movement_id=m.id),0) returned_qty
+              FROM stock_movements m JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id
+              JOIN warehouses w ON w.id=m.warehouse_id AND w.company_id=m.company_id
+              WHERE m.company_id=? AND m.batch_id=? AND m.quantity<0 ORDER BY m.id""",(co,b['id']))}
+    return {'order_id':order['id'] if order else None,'delivery_id':delivery['id'] if delivery else None,
+            'reservations':reservations,'active_reservation':any(v['status']=='activa' for v in reservations),
+            'dispatch':dispatch}
