@@ -317,7 +317,8 @@ def apply_implantation_network(root,mode,port):
         deploy.active(root)
         if mode=='server':
             if (root/'portable.json').is_file():raise ValueError('El asistente Server requiere una instalación convencional')
-            if not all(initial_setup_status(root)[k] for k in ('administrator_exists','company_exists')):
+            setup=initial_setup_status(root)
+            if not all(setup[k] for k in ('administrator_exists','company_exists')):
                 raise ValueError('Configura primero el administrador y la empresa desde modo local')
             tls=tls_config(root)
             if not tls:raise ValueError('Configura HTTPS antes de habilitar Server')
