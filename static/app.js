@@ -3005,11 +3005,11 @@ async function crmTeamsList(base,offset=0){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/teams?'+new URLSearchParams({offset}));if(base!==p()||g!==modalGeneration)return;
  modal('Equipos comerciales','<p class="notice">Organización de equipos por centro y responsables. La pertenencia no concede permisos adicionales.</p>'+
- '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
+ '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button> <button type="button" class="mini" id="teamgoals">Objetivos comerciales</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
  table(['Código','Equipo','Centro','Miembros disponibles','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),v.center_id??'General',v.eligible_members.length+' / '+v.members.length,v.active?'Activo':'Inactivo','<button type="button" class="mini" data-team="'+v.id+'">Ver equipo</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="teamprev">Anterior</button><span>'+d.count+' equipos</span><button type="button" class="mini" id="teamnext">Siguiente</button></div>',null);
  $('save').classList.add('hidden');
- $('teamworkload').onclick=()=>crmWorkload(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
+ $('teamworkload').onclick=()=>crmWorkload(base);$('teamgoals').onclick=()=>crmGoals(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
  $('teamprev').disabled=offset===0;$('teamnext').disabled=offset+100>=d.count;
  $('teamprev').onclick=()=>crmTeamsList(base,Math.max(0,offset-100));$('teamnext').onclick=()=>crmTeamsList(base,offset+100);
  $('fields').querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>crmTeamDetail(base,Number(b.dataset.team),offset));
@@ -3103,4 +3103,36 @@ async function crmWorkload(base,filters={scope:'effective'},offset=0){
  $('fields').querySelectorAll('[data-workopp]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.workopp)));
  $('fields').querySelectorAll('[data-workactivity]').forEach(b=>b.onclick=()=>crmActivityDetail(base,Number(b.dataset.workactivity)));
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmGoals(base,month=crmLocalDay().slice(0,7),offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/teams/goals?'+new URLSearchParams({month,offset}));if(base!==p()||g!==modalGeneration)return;
+ const teams=new Map(d.teams.map(t=>[t.id,t.name])),users=new Map(d.users.map(u=>[u.id,u.email]));
+ const ratio=(n,t)=>t?(n/t*100).toLocaleString('es-ES',{maximumFractionDigits:1})+' %':'—';
+ modal('Objetivos comerciales mensuales','<p class="notice">'+esc(d.note)+'</p>'+
+ '<div class="actionbar">'+field('goalmonth','Mes','month',true,'min="1900-01" max="2099-12"')+'<button type="button" class="mini" id="goalfilter">Consultar</button>'+(crmTeamAdmin()?'<button type="button" class="mini" id="goalnew">Nuevo objetivo</button>':'')+'</div>'+
+ table(['Equipo','Comercial','Ganadas / objetivo','Cumplimiento','Importe ganado / objetivo','Cumplimiento','Revisión'],d.items.map((v,i)=>[esc(teams.get(v.team_id)||'#'+v.team_id),esc(v.owner_key?(users.get(v.owner_key)||'#'+v.owner_key):'Todo el equipo'),v.actual_count+' / '+v.target_count,ratio(v.actual_count,v.target_count),eur(v.actual_cents)+' / '+eur(v.target_cents),ratio(v.actual_cents,v.target_cents),crmTeamAdmin()?'<button type="button" class="mini" data-goal="'+i+'">Editar R'+v.revision+'</button>':'R'+v.revision]))+
+ '<div class="actionbar"><button type="button" class="mini" id="goalprev">Anterior</button><span>'+d.count+' objetivos</span><button type="button" class="mini" id="goalnext">Siguiente</button></div><button type="button" class="mini" id="goalback">Volver a equipos</button>',null);
+ $('save').classList.add('hidden');prefill({goalmonth:month});
+ $('goalfilter').onclick=()=>{const f=$('f_goalmonth');if(f.reportValidity())crmGoals(base,f.value)};
+ if($('goalnew'))$('goalnew').onclick=()=>crmGoalForm(base,d);
+ $('goalprev').disabled=offset===0;$('goalnext').disabled=offset+100>=d.count;
+ $('goalprev').onclick=()=>crmGoals(base,month,Math.max(0,offset-100));$('goalnext').onclick=()=>crmGoals(base,month,offset+100);
+ $('goalback').onclick=()=>crmTeamsList(base);
+ $('fields').querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>crmGoalForm(base,d,d.items[Number(b.dataset.goal)]));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmGoalForm(base,d,v=null){
+ if(!crmTeamAdmin()||base!==p())return;
+ const teams=d.teams.filter(t=>t.active&&t.eligible_members.includes(t.leader_id)),names=new Map(d.users.map(u=>[u.id,u.email]));
+ modal(v?'Modificar objetivo':'Nuevo objetivo','<p class="notice">Periodo '+esc(d.month)+'. Importes estimados de oportunidades ganadas, no facturación real. Para modificar un objetivo existente utiliza su fila.</p>'+
+ (v?'<p>'+esc(d.teams.find(t=>t.id===v.team_id)?.name||'#'+v.team_id)+' · '+esc(v.owner_key?(names.get(v.owner_key)||'#'+v.owner_key):'Todo el equipo')+'</p>':select('team_id','Equipo',[['none','Seleccionar'],...teams.map(t=>[t.id,t.name])])+select('owner_key','Comercial',[[0,'Todo el equipo']]))+
+ field('target_count','Número de oportunidades ganadas','number',true,'min="0" max="10000" step="1"')+field('target_amount','Importe objetivo sin impuestos (€)','number',true,'min="0" max="1000000000000" step="0.01"')+field('reason','Motivo','text',true,'maxlength="500"'),f=>{
+ const team_id=v?v.team_id:Number(f.team_id),owner_key=v?v.owner_key:Number(f.owner_key),target_count=Number(f.target_count),target_cents=Math.round(Number(f.target_amount)*100);
+ if(!Number.isSafeInteger(team_id)||!Number.isSafeInteger(target_cents)||!Number.isSafeInteger(target_count)||!Number.isSafeInteger(owner_key)||(!target_count&&!target_cents))throw Error('Indica un objetivo válido');
+ return api(base+'/crm/teams/goals','PUT',{month:d.month,team_id,owner_key,revision:v?.revision||0,target_count,target_cents,reason:f.reason});
+ });
+ prefill({target_count:v?.target_count||0,target_amount:v?v.target_cents/100:0});
+ if(!v){$('f_team_id').onchange=()=>{const t=teams.find(t=>t.id===Number($('f_team_id').value));$('f_owner_key').replaceChildren(new Option('Todo el equipo','0'));for(const id of t?.eligible_members||[])$('f_owner_key').append(new Option(names.get(id)||'Usuario #'+id,String(id)))}}
 }
