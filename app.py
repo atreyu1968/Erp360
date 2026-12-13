@@ -94,8 +94,11 @@ def session(c,response,uid):
     token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),uid,int(time.time())+28800));response.set_cookie('erp_session',token,max_age=28800,httponly=True,samesite='strict',secure=os.getenv('ERP_SECURE_COOKIE')=='1')
 @app.middleware('http')
 async def protections(r,call_next):
-    if r.method in ('POST','PUT','PATCH','DELETE') and r.headers.get('x-erp-request')!='1':return Response('Solicitud no autorizada',403)
-    res=await call_next(r);res.headers['X-Content-Type-Options']='nosniff';res.headers['X-Frame-Options']='DENY';res.headers['Cache-Control']='no-store';return res
+    if r.method in ('POST','PUT','PATCH','DELETE') and r.headers.get('x-erp-request')!='1':
+        res=Response('Solicitud no autorizada',403)
+    else:
+        res=await call_next(r)
+    res.headers['X-Content-Type-Options']='nosniff';res.headers['X-Frame-Options']='DENY';res.headers['Cache-Control']='no-store';return res
 @app.on_event('startup')
 def startup():init()
 @app.get('/')
