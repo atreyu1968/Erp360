@@ -402,6 +402,24 @@ def inspect(path):
             except (ValueError,TypeError,KeyError):
                 results['payroll_calculation_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_calculation_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_calculations GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from payroll_adjustments import estimate
+        results['payroll_adjustment_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_adjustment_estimates'):
+            try:
+                d=json.loads(x['snapshot'])
+                h=c.execute('SELECT month,input_digest FROM payroll_drafts WHERE company_id=? AND id=?',(x['company_id'],x['draft_id'])).fetchone()
+                if not h or d['month']!=h['month'] or d['draft_digest']!=h['input_digest'] or d['legal_validated'] is not False or d['included_in_payroll'] is not False or d['method']!='manual_calendar_days_half_away_v1' or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+                if not isinstance(d['items'],list) or len(d['items'])>60:raise ValueError()
+                seen=set()
+                for v in d['items']:
+                    if estimate({k:z for k,z in v.items() if k not in ('period_days','amount_cents')},h['month'])!=v:raise ValueError()
+                    k=(v['kind'],v['start'],v['end']) if v['kind']=='extra' else (v['kind'],v['origin_month'])
+                    if k in seen:raise ValueError()
+                    seen.add(k)
+                if d['extra_cents']!=sum(v['amount_cents'] for v in d['items'] if v['kind']=='extra') or d['arrears_cents']!=sum(v['amount_cents'] for v in d['items'] if v['kind']=='arrears'):raise ValueError()
+            except Exception:
+                results['payroll_adjustment_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_adjustment_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_adjustment_estimates GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
