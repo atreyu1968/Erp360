@@ -119,8 +119,26 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     info=admin.status(target)
     assert info['schema']==112 and info['database_exists'] and not info['occupied']
     assert info['policy']['interval_hours']==0
+    diagnostic=admin.diagnostic_snapshot(target)
+    assert diagnostic['schema']==112 and diagnostic['database_exists']
+    assert diagnostic['runtime_audit_available'] and diagnostic['installation_inventory_present']
+    assert diagnostic['free_disk_bytes']>=0
+    assert diagnostic['network_mode']=='local' and diagnostic['tls_configured'] is False
+    assert diagnostic['manual_or_preupdate_backups']>=1
+    assert str(target) not in json.dumps(diagnostic)
+    report_path=target/'diagnostic-test.json'
+    admin.export_diagnostic(report_path,diagnostic)
+    assert json.loads(report_path.read_text(encoding='utf-8'))==diagnostic
+    try:admin.export_diagnostic(report_path,diagnostic)
+    except FileExistsError:pass
+    else:raise AssertionError('Se sobrescribió un informe')
+    report_path.unlink()
+    audit_cmd=admin.command(target,'runtime-audit')
+    audit=subprocess.run(audit_cmd,check=True,capture_output=True,text=True,cwd=ROOT)
+    assert json.loads(audit.stdout)['environment_ok']
     with locked(target):
         assert admin.status(target)['occupied']
+        assert admin.diagnostic_snapshot(target)['maintenance_lock_occupied']
     cmd=admin.command(target,'check')
     assert cmd==[sys.executable,str(target.resolve()/'deploy.py'),'check','--target',str(target.resolve())]
     subprocess.run(cmd,check=True,cwd=ROOT)
