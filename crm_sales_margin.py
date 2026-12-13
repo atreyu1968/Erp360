@@ -26,7 +26,21 @@ def summarize_costs(movements,outgoing,returns):
             'margin_cents':None,'margin_bp':None}
     return result
 
-def margin(c,co,docs,finance):
+def valuation_context(c,co):
+    ms=rows(c,"""SELECT m.*,b.kind,b.source_id,rt.original_movement_id FROM stock_movements m
+        JOIN stock_batches b ON b.id=m.batch_id AND b.company_id=m.company_id
+        LEFT JOIN stock_returns rt ON rt.batch_id=b.id AND rt.company_id=b.company_id AND b.kind='devolucion_cliente'
+        WHERE m.company_id=? ORDER BY m.id LIMIT ?""",(co,MAX_MOVEMENTS+1))
+    if len(ms)>MAX_MOVEMENTS:return {'state':'limite_historico'}
+    try:_,outgoing=calculate(ms,include_outgoing=True)
+    except (ValueError,KeyError,ZeroDivisionError):return {'state':'valoracion_incoherente'}
+    batches=defaultdict(list);returns=defaultdict(list)
+    for m in ms:
+        batches[m['batch_id']].append(m)
+        if m['kind']=='devolucion_cliente':returns[m['original_movement_id']].append(m)
+    return {'batches':batches,'outgoing':outgoing,'returns':returns}
+
+def margin(c,co,docs,finance,context=None):
     result={'state':'sin_expedicion','dispatch_base_cents':None,'posted_base_cents':None,
             'returned_quantity':0,'methods':None,
             'note':'Margen bruto orientativo por valoración logística, no beneficio contable ni ROI. No incluye costes indirectos, servicios, campañas ni impuestos sobre beneficios.'}
@@ -34,24 +48,20 @@ def margin(c,co,docs,finance):
     if not delivery:return result
     batch=c.execute("SELECT id FROM stock_batches WHERE company_id=? AND kind='expedicion' AND source_id=?",(co,delivery['id'])).fetchone()
     if not batch:return result
-    ms=rows(c,"""SELECT m.*,b.kind,b.source_id,rt.original_movement_id FROM stock_movements m
-        JOIN stock_batches b ON b.id=m.batch_id AND b.company_id=m.company_id
-        LEFT JOIN stock_returns rt ON rt.batch_id=b.id AND rt.company_id=b.company_id AND b.kind='devolucion_cliente'
-        WHERE m.company_id=? ORDER BY m.id LIMIT ?""",(co,MAX_MOVEMENTS+1))
-    if len(ms)>MAX_MOVEMENTS:return {**result,'state':'limite_historico'}
-    selected=[m for m in ms if m['batch_id']==batch['id']]
+    ctx=valuation_context(c,co) if context is None else context
+    if 'state' in ctx:return {**result,'state':ctx['state']}
+    selected=ctx['batches'].get(batch['id'],[])
     if not selected or any(m['quantity']>=0 for m in selected):return {**result,'state':'expedicion_incoherente'}
     expected=defaultdict(int);actual=defaultdict(int);bases=defaultdict(int)
     for l in rows(c,'SELECT product_id,quantity,base FROM lines WHERE document_id=?',(delivery['id'],)):
         expected[l['product_id']]+=l['quantity'];bases[l['product_id']]+=l['base']
     for m in selected:actual[m['product_id']]+=-m['quantity']
     if dict(expected)!=dict(actual):return {**result,'state':'expedicion_incoherente'}
-    try:_,outgoing=calculate(ms,include_outgoing=True)
-    except (ValueError,KeyError,ZeroDivisionError):return {**result,'state':'valoracion_incoherente'}
+    outgoing=ctx['outgoing']
     selected_by_id={m['id']:m for m in selected}
     returns=defaultdict(int)
-    for m in ms:
-        if m['kind']=='devolucion_cliente' and m['original_movement_id'] in selected_by_id:
+    for original_id in selected_by_id:
+        for m in ctx['returns'].get(original_id,[]):
             original=selected_by_id[m['original_movement_id']]
             if m['quantity']<=0 or m['product_id']!=original['product_id'] or m['warehouse_id']!=original['warehouse_id']:
                 return {**result,'state':'devolucion_incoherente'}
