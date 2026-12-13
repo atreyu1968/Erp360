@@ -20,6 +20,7 @@ ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unat
 def command(root,action,*args):
     root=Path(root).resolve()
     if action in ('task-register','task-remove','task-status'):
+        if (root/'portable.json').is_file():raise ValueError('El modo portable no admite tareas de Windows con rutas fijas')
         script=root/'windows_task.py'
         if not script.is_file():raise ValueError('No se encuentra windows_task.py')
         return [sys.executable,str(script),action[5:],'--target',str(root),*map(str,args)]
@@ -217,6 +218,8 @@ def main():
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def task_change(action):
+        if (root/'portable.json').is_file():
+            messagebox.showinfo('ERP360','El modo portable no admite inicio automático con rutas fijas.');return
         if os.name!='nt':
             messagebox.showinfo('ERP360','Solo disponible en Windows.');return
         label='Registrar inicio al iniciar sesión' if action=='task-register' else 'Eliminar inicio al iniciar sesión'
@@ -242,7 +245,11 @@ def main():
         execute('backup-policy','--interval-hours',h,'--keep',k)
     def add(text,fn,n):
         b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
-    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore),('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status')),('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls)]):add(label,fn,n)
+    menu=[('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]
+    if not (root/'portable.json').is_file():
+        menu.extend([('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))])
+    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls)])
+    for n,(label,fn) in enumerate(menu):add(label,fn,n)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)

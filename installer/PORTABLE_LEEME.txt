@@ -1,0 +1,11 @@
+ERP360 Local Portable x64 — edición experimental
+
+Extraiga TODO el ZIP a una carpeta de disco local con permiso de escritura. Ejecute PORTABLE_WINDOWS.bat. No requiere instalar Python globalmente ni descargar paquetes para el arranque.
+
+Para trasladarlo: detenga ERP360 por completo, compruebe que el bloqueo está libre, cree una copia de seguridad y mueva toda la carpeta. No copie en caliente ni extraiga sobre una instalación existente. El intérprete se localiza por rutas relativas; la base se crea en data/erp.sqlite3 y los respaldos quedan en backups/.
+
+No use SQLite desde SMB/NFS, carpetas sincronizadas ni dispositivos extraíbles inestables. La ejecución directa desde USB no está validada; se recomienda SSD local. No desconecte el almacenamiento mientras el programa está en ejecución. Proteja la carpeta y los backups mediante permisos y cifrado del disco. Los certificados y claves externas no viajan automáticamente: revisar sus rutas y configuración tras mover la carpeta.
+
+Esta edición no registra servicios de Windows ni tareas de inicio automático. No contiene datos empresariales de ejemplo. Para actualizar, conserve una copia completa y use un procedimiento de migración verificado; no sobrescriba el programa ni el directorio de datos indiscriminadamente.
+
+Paquete sin firma digital, no apto todavía para explotación comercial o fiscal real. Pendiente validación en Windows limpio sin Python global, revisión de licencias de redistribución y firma.

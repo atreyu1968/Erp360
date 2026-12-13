@@ -1,0 +1,33 @@
+name: ERP360 Windows portable
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build private runtime and ZIP
+        shell: pwsh
+        run: ./installer/build-portable.ps1
+      - name: Extract and relocate disposable portable installation
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem ./dist/portable/*.zip | Select-Object -First 1).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'ERP360 portable test'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          python tests/portable_smoke.py (Join-Path $dest 'ERP360 Portable')
+          if ($LASTEXITCODE -ne 0) { throw 'La prueba portable no superada' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERP360-Local-Portable-Windows-x64-unsigned
+          path: dist/portable/*
+          if-no-files-found: error

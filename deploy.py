@@ -187,6 +187,10 @@ def restore(root,source,confirm=False):
     return preventive
 
 def py(release):
+    # A portable release uses a private full interpreter, not a venv
+    # whose pyvenv.cfg may refer to a previous absolute installation path.
+    portable=release/'.runtime'/'python.exe'
+    if os.name=='nt' and portable.is_file():return portable
     return release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
 def active(root):
