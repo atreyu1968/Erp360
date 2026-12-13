@@ -91,7 +91,7 @@ function hero(title,sub,button=''){return `<div class="hero"><div><div class="ey
 async function render(){remoteCatalogue=null;let n=++seq,root=$('content');root.innerHTML='<p class="muted">Cargando…</p>';try{let html='',action=null,post=null;const c=company();if(active==='Empresas'){let a=await api('/companies');html=hero('Administración de empresas','Alta de organizaciones y asignación del administrador inicial','Nueva empresa')+table(['Empresa','NIF','Régimen'],a.map(x=>[esc(x.name),esc(x.tax_id),esc(x.region)]));action=()=>modal('Nueva empresa',field('name','Razón social')+field('tax_id','NIF')+select('region','Fiscalidad',[['IGIC','IGIC · Canarias'],['IVA','IVA']])+field('admin_email','Correo del administrador','email')+field('admin_password','Contraseña inicial (solo usuario nuevo)','password',false),async d=>{await api('/companies','POST',d);me=await api('/me');$('company').innerHTML=me.companies.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!me.companies.length;if(!co)co=me.companies[0]?.id??null;if(co)$('company').value=co;nav()})}
 else if(!c){html=hero('Bienvenido a ERP360','No tienes empresas asignadas. Contacta con el administrador de la plataforma.');}
 else if(active==='Inicio'){let [ct,pr,ds]=await Promise.all([api(p()+'/contacts'),access('articulos')?api(p()+'/products'):[],access('ventas')?api(p()+'/documents'):[]]);let drafts=ds.filter(x=>x.kind==='factura_borrador');let stats=[['Clientes',ct.filter(x=>x.kind==='cliente').length,'users','#7664e9'],['Proveedores',ct.filter(x=>x.kind==='proveedor').length,'cart','#12a789'],['Artículos',pr.length,'box','#e89d39'],['Borradores de factura',eur(drafts.reduce((a,x)=>a+x.total,0)),'doc','#3e89e9']];html=hero('Tu empresa, bajo control.',c.name+' · '+c.region,access('ventas',true)?'Nuevo documento':'')+'<div class="sectionhead"><h2>Actividad comercial</h2><small>Datos reales de la empresa</small>'+(access('gestion')?'<button class="mini" id="managementhome">Cuadro de mando de dirección</button>':'')+'</div><div class="cards">'+stats.filter((x,i)=>access(['clientes','proveedores','articulos','ventas'][i])).map(x=>`<div class="card kpi"><div class="khead">${x[0]}${tile(x[2],x[3])}</div><strong>${x[1]}</strong><span class="sub">Registro acumulado</span></div>`).join('')+'</div><div class="sectionhead"><h2>Áreas operativas</h2><small>Versión 0.7 beta 1</small></div><div class="modules">'+modules.filter(x=>moduleKeys[x[0]]&&moduleVisible(x[0])).map(x=>`<button class="module" data-open="${x[0]}">${tile(x[2],x[3])}<div><b>${x[0]}</b><small>${x[1]}</small></div></button>`).join('')+'</div><div class="sectionhead"><h2>Últimos documentos</h2></div>'+docTable(ds.slice(0,6),false)+'<div class="sectionhead"><h2>Próximos módulos</h2></div><div class="modules">'+pending.map(x=>`<div class="module">${tile('clock','#64748b')}<div><b>${x}</b><small>No disponible todavía</small></div></div>`).join('')+'</div>';action=newDoc;post=()=>{document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>go(b.dataset.open));if($('managementhome'))$('managementhome').onclick=()=>managementDashboardHome(p())}}
-else if(active==='CRM'){const base=p(),desk=crmDeskState?.base===base&&access('clientes'),agenda=!desk&&crmAgendaState?.base===base&&access('clientes'),board=!desk&&!agenda&&crmBoardState?.base===base&&access('clientes');html=hero(desk?'CRM · Mi escritorio comercial':agenda?'CRM · Agenda comercial':board?'CRM · Embudo comercial':'CRM · Prospectos',c.name,desk?'':access('crm',true)?(agenda?'Nueva actividad':board?'Nueva oportunidad':'Nuevo prospecto'):'')+'<div id="crmregister"></div>';action=()=>agenda?crmActivityChoose(base):board?opportunityCreate(base):crmEdit(base);post=()=>desk?crmDeskLoad(base):agenda?crmAgendaLoad(base):board?crmBoardLoad(base):crmList(base)}
+else if(active==='CRM'){const base=p(),policy=access('clientes')?await api(base+'/crm/scope-policy'):null;if(n!==seq||base!==p())return;crmScoped=!!policy?.restricted;if(crmScoped&&!crmDeskState&&!crmAgendaState&&!crmBoardState)crmDeskState={base,month:crmLocalDay().slice(0,7),overdue:false,customer_offset:0,opportunity_offset:0,activity_offset:0,goal_offset:0};const desk=crmDeskState?.base===base&&access('clientes'),agenda=!desk&&crmAgendaState?.base===base&&access('clientes'),board=!desk&&!agenda&&crmBoardState?.base===base&&access('clientes');html=hero(desk?'CRM · Mi escritorio comercial':agenda?'CRM · Agenda comercial':board?'CRM · Embudo comercial':'CRM · Prospectos',c.name,desk||crmScoped&&!agenda?'':access('crm',true)?(agenda?'Nueva actividad':board?'Nueva oportunidad':'Nuevo prospecto'):'')+'<div id="crmregister"></div>';action=()=>agenda?crmActivityChoose(base):board?opportunityCreate(base):crmEdit(base);post=()=>desk?crmDeskLoad(base):agenda?crmAgendaLoad(base):board?crmBoardLoad(base):crmList(base)}
 else if(['Clientes','Proveedores'].includes(active)){let k=active==='Clientes'?'cliente':'proveedor',a=(await api(p()+'/contacts')).filter(x=>x.kind===k),allow=access(moduleKeys[active],true);html=hero(active,c.name,allow?'Nuevo '+k:'')+table(['Nombre','NIF','Correo','Municipio','Estado','Ficha'],a.map(x=>[esc(x.name),esc(x.tax_id),esc(x.email),esc(x.city),status(x.active),editBtn(x.id,allow)]));action=()=>editRecord('contacts',null,k,allow);post=()=>bindEdit(a,x=>editRecord('contacts',x,k,allow))}
 else if(active==='Artículos'){const base=p();let [first,cat]=await Promise.all([api(base+'/products-page?q='+encodeURIComponent($('search').value)),api(base+'/catalogue?include_classifications=false')]),allow=access('articulos',true);html=hero('Catálogo de artículos',c.name,allow?'Nuevo artículo':'')+'<div class="sectionhead"><h2>Herramientas de catálogo</h2><div class="actionbar"><button class="mini" id="scanproduct">Buscar código</button><button class="mini" id="exportcatalogue">Exportar CSV</button>'+(allow?'<button class="primary" id="importcatalogue">Importar CSV</button>':'')+'</div></div><div id="cataloguepage"></div><div class="sectionhead"><h2>Familias y subfamilias</h2>'+(allow?'<button class="primary" id="newfamily">Nueva familia</button>':'')+'</div>'+table(['Código','Familia','Familia superior'],cat.families.map(x=>[esc(x.code),esc(x.name),esc(x.parent_name||'—')]));action=()=>editRecord('products',null,null,allow);post=()=>{$('scanproduct').onclick=scanProduct;$('exportcatalogue').onclick=exportCatalogue;if($('importcatalogue'))$('importcatalogue').onclick=importCatalogue;if($('newfamily'))$('newfamily').onclick=()=>newFamily(cat.families);mountCatalogue(first,cat,base,c.region,allow)}}
 else if(active==='Centros'){let a=await api(p()+'/centers'),allow=access('centros',true);html=hero('Centros de trabajo',c.name+' · Oficinas, tiendas y establecimientos',allow?'Nuevo centro':'')+table(['Código','Centro','Municipio','Teléfono','Estado','Ficha'],a.map(x=>[esc(x.code),esc(x.name),esc(x.city),esc(x.phone),status(x.active),editBtn(x.id,allow)]));action=()=>editRecord('centers',null,null,allow);post=()=>bindEdit(a,x=>editRecord('centers',x,null,allow))}
@@ -2764,7 +2764,7 @@ async function opportunityList(base,filters={},offset=0){
  table(['Etapa','Operaciones','Importe estimado','Valor ponderado'],Object.entries(d.stages).map(([k,v])=>[opportunityStages[k],v.count,eur(v.amount_cents),eur(v.weighted_cents)]))+
  '<div class="recordgrid">'+field('oppq','Buscar por título','text',false)+select('oppstage','Etapa',[['all','Todas'],...Object.entries(opportunityStages)])+'</div>'+
  '<button type="button" class="mini" id="oppfilter">Buscar oportunidades</button>'+
- (access('crm',true)?'<button type="button" class="mini" id="oppnew">Nueva oportunidad</button>':'')+
+ (access('crm',true)&&!crmScoped?'<button type="button" class="mini" id="oppnew">Nueva oportunidad</button>':'')+
  table(['Oportunidad','Origen','Etapa','Importe sin impuesto','Probabilidad','Ponderado','Cierre previsto','Ficha'],d.items.map(v=>[esc(v.title),esc(v.origin.name),opportunityStages[v.stage],eur(v.amount_cents),oppPct(v.probability_bp),eur(v.weighted_cents),esc(v.expected_close)+(v.overdue?' · Vencida':''),'<button type="button" class="mini" data-opp="'+v.id+'">Ver oportunidad</button>']))+
  '<p>'+d.count+' registros</p><button type="button" class="mini" id="oppprev">Anterior</button><button type="button" class="mini" id="oppnext">Siguiente</button>',null);
  $('save').classList.add('hidden');prefill({oppq:filters.q||'',oppstage:filters.stage||'all'});
@@ -2846,7 +2846,7 @@ async function crmBoardLoad(base){
  '<span>'+(c.count?c.offset+1:0)+'–'+Math.min(c.offset+d.page_size,c.count)+' / '+c.count+'</span>'+
  '<button class="mini" data-board-next="'+c.stage+'" '+(c.offset+d.page_size>=c.count?'disabled':'')+' aria-label="Página siguiente '+esc(opportunityStages[c.stage])+'">›</button></footer></section>').join('')+'</div>';
  prefill({boardq:filters.q||'',boardstart:filters.start||'',boardend:filters.end||''});$('boardlate').checked=!!filters.overdue;
- $('boardprospects').onclick=()=>{crmBoardState=null;render()};
+ $('boardprospects').hidden=crmScoped;$('boardteams').hidden=crmScoped;$('boardprospects').onclick=()=>{crmBoardState=null;render()};
  $('boardtable').onclick=()=>opportunityList(base);$('boardagenda').onclick=()=>crmAgendaOpen(base);$('boardteams').onclick=()=>crmTeamsList(base);$('boarddesk').onclick=()=>crmDeskOpen(base);
  function update(f){crmBoardState={base,filters:f};crmBoardLoad(base)}
  $('boardfilter').onclick=()=>{const q=$('f_boardq').value,start=$('f_boardstart').value,end=$('f_boardend').value;if(start&&end&&start>end){toast('Intervalo inválido');return}update({q,...(start?{start}:{}),...(end?{end}:{}),...($('boardlate').checked?{overdue:true}:{})})};
@@ -2940,7 +2940,7 @@ async function crmAgendaLoad(base){
  '<p class="notice">Planificación por fecha, sin horas. '+(d.count>d.page_size?'El calendario muestra únicamente la página seleccionada; cambia de página para consultar las demás actividades. ':'')+(allow?'Selecciona una actividad para ver su ficha.':'Vista de solo lectura.')+'</p>'+body+
  '<div class="actionbar"><button class="mini" id="agprevpage">Anterior</button><span>'+ (d.count?s.offset+1:0)+'–'+Math.min(s.offset+d.page_size,d.count)+' de '+d.count+'</span><button class="mini" id="agnextpage">Siguiente</button></div>';
  prefill({agmode:s.mode,aganchor:s.anchor,agstate:s.state});$('aglate').checked=s.overdue;
- $('agprospects').onclick=()=>{crmAgendaState=null;render()};
+ $('agprospects').hidden=crmScoped;$('agteams').hidden=crmScoped;$('agprospects').onclick=()=>{crmAgendaState=null;render()};
  $('agboard').onclick=()=>{crmAgendaState=null;crmBoardState={base,filters:{}};render()};
  $('agopps').onclick=()=>opportunityList(base);$('agteams').onclick=()=>crmTeamsList(base);$('agdesk').onclick=()=>crmDeskOpen(base);
  if($('agclear'))$('agclear').onclick=()=>update({opportunityId:null});
@@ -3005,11 +3005,11 @@ async function crmTeamsList(base,offset=0){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/teams?'+new URLSearchParams({offset}));if(base!==p()||g!==modalGeneration)return;
  modal('Equipos comerciales','<p class="notice">Organización de equipos por centro y responsables. La pertenencia no concede permisos adicionales.</p>'+
- '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button> <button type="button" class="mini" id="teamgoals">Objetivos comerciales</button> <button type="button" class="mini" id="teamportfolios">Cartera de clientes</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button>':'')+
+ '<button type="button" class="mini" id="teamworkload">Cartera y actividad comercial</button> <button type="button" class="mini" id="teamgoals">Objetivos comerciales</button> <button type="button" class="mini" id="teamportfolios">Cartera de clientes</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="teamnew">Nuevo equipo</button> <button type="button" class="mini" id="teamscope">Política de acceso CRM</button>':'')+
  table(['Código','Equipo','Centro','Miembros disponibles','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),v.center_id??'General',v.eligible_members.length+' / '+v.members.length,v.active?'Activo':'Inactivo','<button type="button" class="mini" data-team="'+v.id+'">Ver equipo</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="teamprev">Anterior</button><span>'+d.count+' equipos</span><button type="button" class="mini" id="teamnext">Siguiente</button></div>',null);
  $('save').classList.add('hidden');
- $('teamworkload').onclick=()=>crmWorkload(base);$('teamgoals').onclick=()=>crmGoals(base);$('teamportfolios').onclick=()=>crmCustomerPortfolios(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);
+ $('teamworkload').onclick=()=>crmWorkload(base);$('teamgoals').onclick=()=>crmGoals(base);$('teamportfolios').onclick=()=>crmCustomerPortfolios(base);if($('teamnew'))$('teamnew').onclick=()=>crmTeamForm(base);if($('teamscope'))$('teamscope').onclick=()=>crmScopePolicy(base);
  $('teamprev').disabled=offset===0;$('teamnext').disabled=offset+100>=d.count;
  $('teamprev').onclick=()=>crmTeamsList(base,Math.max(0,offset-100));$('teamnext').onclick=()=>crmTeamsList(base,offset+100);
  $('fields').querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>crmTeamDetail(base,Number(b.dataset.team),offset));
@@ -3191,7 +3191,7 @@ function crmCustomerPortfolioForm(base,d,options){
  $('f_team_id').onchange=fill;
 }
 
-let crmDeskState=null,crmDeskRequest=0;
+let crmDeskState=null,crmDeskRequest=0,crmScoped=false;
 function crmDeskOpen(base){
  if(base!==p()||!access('crm')||!access('clientes'))return;
  close();crmBoardState=null;crmAgendaState=null;
@@ -3217,7 +3217,7 @@ async function crmDeskLoad(base){
  '<h2>Mis objetivos individuales</h2><div class="actionbar">'+field('deskmonth','Mes','month',true,'min="1900-01" max="2099-12"')+'<button class="mini" id="deskgoalfilter">Consultar</button></div>'+
  table(['Equipo','Ganadas / objetivo','Cumplimiento','Importe ganado / objetivo','Cumplimiento'],d.goals.items.map(v=>[esc(v.team_name),v.actual_count+' / '+v.target_count,ratio(v.actual_count,v.target_count),eur(v.actual_cents)+' / '+eur(v.target_cents),ratio(v.actual_cents,v.target_cents)]))+pager('goal',d.goals);
  $('deskoverdue').checked=s.overdue;prefill({deskmonth:d.month});
- $('deskprospects').onclick=()=>{crmDeskState=null;render()};
+ $('deskprospects').hidden=crmScoped;$('deskprospects').onclick=()=>{crmDeskState=null;render()};
  $('deskboard').onclick=()=>{crmDeskState=null;crmBoardState={base,filters:{}};render()};
  $('deskagenda').onclick=()=>{crmDeskState=null;crmAgendaOpen(base)};
  $('deskrefresh').onclick=()=>crmDeskLoad(base);
@@ -3230,4 +3230,14 @@ async function crmDeskLoad(base){
  root.querySelectorAll('[data-desk-activity]').forEach(b=>b.onclick=()=>crmActivityDetail(base,Number(b.dataset.deskActivity)));
  root.querySelectorAll('[data-desk-opp]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.deskOpp)));
  }catch(e){if(valid()){root.textContent=e.message;toast(e.message)}}
+}
+
+async function crmScopePolicy(base){
+ if(!crmTeamAdmin()||base!==p())return;
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/scope-policy');if(base!==p()||g!==modalGeneration)return;
+ modal('Política de acceso CRM','<p class="notice">Modo empresa: los permisos generales del CRM determinan el acceso. Modo asignado: comerciales ven sus oportunidades vigentes; responsables ven las de sus equipos. Administración conserva las operaciones globales. La creación de oportunidades y la gestión de prospectos y carteras globales quedan reservadas a administración. El directorio de clientes de otros módulos no cambia.</p>'+
+ select('mode','Visibilidad',[['company','Empresa (permisos generales)'],['assigned','Asignaciones vigentes']])+field('reason','Motivo del cambio','text',true,'maxlength="500"'),f=>api(base+'/crm/scope-policy','PUT',{mode:f.mode,revision:d.revision,reason:f.reason}));
+ prefill({mode:d.mode});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
