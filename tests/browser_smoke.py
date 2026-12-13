@@ -430,7 +430,10 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#modal')).to_be_hidden()
             page.get_by_role('button',name='Cuadro de mando de dirección',exact=True).click()
             page.get_by_role('button',name='Indicadores y objetivos KPI',exact=True).click()
-            expect(page.locator('#fields')).to_contain_text('1.000,00')
+            expect(page.locator('#fields tr').filter(has=page.locator('[data-kpi="income"]'))).to_contain_text('Incumplido')
+            page.locator('[data-kpi="income"]').click()
+            expect(page.locator('#f_target')).to_have_value('1000')
+            page.get_by_role('button',name='Volver',exact=True).click()
             with page.expect_download() as downloaded:
                 page.get_by_role('link',name='Descargar Excel',exact=True).click()
             assert downloaded.value.suggested_filename.endswith('.xlsx')
