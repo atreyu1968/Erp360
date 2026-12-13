@@ -465,7 +465,8 @@ def main():
         audit=ttk.Button(controls,text='Auditar dependencias',command=lambda:run('runtime-audit'));audit.grid(row=1,column=0,sticky='ew',padx=3,pady=3)
         ttk.Button(controls,text='Comprobar integridad SQLite',command=lambda:run('check')).grid(row=1,column=1,sticky='ew',padx=3,pady=3)
         ttk.Button(controls,text='Consultar licencia',command=lambda:run('license-status')).grid(row=2,column=0,sticky='ew',padx=3,pady=3)
-        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=2,column=1,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Informe técnico ampliado…',command=lambda:(dialog.destroy(),support_center())).grid(row=2,column=1,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=3,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
         reload()
     def support_center():
         dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
@@ -513,7 +514,7 @@ def main():
     menu=[('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]
     if not (root/'portable.json').is_file():
         menu.extend([('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))])
-    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing),('Diagnóstico y asistencia…',support_center)])
+    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing)])
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
     b=ttk.Button(content,text='Centro de Diagnóstico y Asistencia…',command=diagnostics)
     b.pack(fill='x',pady=(8,0));buttons.append(b)
