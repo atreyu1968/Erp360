@@ -237,7 +237,7 @@ def install(root):
     print('Instalación preparada:',root,'·',version,flush=True)
     print('Inicia con: python "'+str(root/'deploy.py')+'" start --target "'+str(root)+'"',flush=True)
 
-def start(root,host,port,secure):
+def start(root,host,port,secure,managed=False):
     release,m=active(root);db=database(root)
     old=schema(db)
     if old is not None and old>m['schema']:raise RuntimeError('La base pertenece a una versión posterior; arranque rechazado')
@@ -252,7 +252,8 @@ def start(root,host,port,secure):
         worker=threading.Thread(target=automatic_loop,args=(root,release,m,d,stop),name='erp360-backups')
         worker.start()
     try:
-        subprocess.run([str(py(release)),'-m','uvicorn','app:app','--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
+        cmd=[str(py(release)),str(release/'server_runner.py')] if managed else [str(py(release)),'-m','uvicorn','app:app']
+        subprocess.run([*cmd,'--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
     finally:
         stop.set()
         if worker:worker.join()
@@ -264,6 +265,7 @@ def main():
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
+    parser.add_argument('--managed',action='store_true',help='Canal de parada por stdin; solo para el centro local')
     parser.add_argument('--source',type=Path,help='Copia de origen para recover o restore')
     parser.add_argument('--confirm-restore',action='store_true',help='Autoriza reemplazar la base activa por la copia seleccionada')
     parser.add_argument('--output',type=Path,help='Nuevo fichero de recuperación para recover')
@@ -282,13 +284,14 @@ def main():
         parser.error('--output requiere recover')
     if args.action!='restore' and args.confirm_restore:
         parser.error('--confirm-restore requiere restore')
+    if args.managed and args.action!='start':parser.error('--managed requiere start')
     if not 1<=args.port<=65535:parser.error('Puerto inválido')
     try:
         with locked(root):
             if args.action=='install':
                 if root==SOURCE or not (SOURCE/'app.py').is_file():raise RuntimeError('Ejecuta install desde una distribución y elige otro directorio de destino')
                 install(root)
-            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie)
+            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie,args.managed)
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)

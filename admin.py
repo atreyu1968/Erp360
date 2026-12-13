@@ -1,5 +1,7 @@
 """Local, trusted-host administration console. No remote administration or shell commands."""
 import argparse
+import json
+import urllib.request
 import os
 import queue
 import subprocess
@@ -16,6 +18,28 @@ def command(root,action,*args):
     if action not in ACTIONS:raise ValueError('Acción no permitida')
     if not (root/'deploy.py').is_file():raise ValueError('No se encuentra deploy.py')
     return [sys.executable,str(root/'deploy.py'),action,'--target',str(root),*map(str,args)]
+
+def network(root):
+    path=Path(root)/'server-config.json'
+    if not path.exists():return {'host':'127.0.0.1','port':8000}
+    d=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(d,dict) or set(d)!={'host','port'} or d['host'] not in ('127.0.0.1','0.0.0.0') or type(d['port']) is not int or not 1<=d['port']<=65535:raise ValueError('Configuración de red inválida')
+    return d
+
+def save_network(root,host,port):
+    if host not in ('127.0.0.1','0.0.0.0') or type(port) is not int or not 1<=port<=65535:raise ValueError('Dirección o puerto inválidos')
+    with deploy.locked(root):
+        deploy.active(root)
+        deploy.write_json(Path(root)/'server-config.json',{'host':host,'port':port})
+
+def probe(port):
+    """Check response on loopback; not an authentication or instance identity proof."""
+    try:
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f'http://127.0.0.1:{port}/api/setup',timeout=0.6) as response:
+            d=json.loads(response.read(4096))
+            return response.status==200 and isinstance(d,dict) and type(d.get('needed')) is bool
+    except (OSError,ValueError,TypeError):return False
 
 def status(root):
     root=Path(root).resolve()
@@ -40,8 +64,8 @@ def main():
     root=Path(args.target).expanduser().resolve()
     window=tk.Tk()
     window.title('ERP360 Local · Centro de Administración')
-    window.geometry('870x670')
-    window.minsize(740,580)
+    window.geometry('900x760')
+    window.minsize(780,670)
     style=ttk.Style(window)
     style.configure('TButton',padding=8)
     style.configure('Title.TLabel',font=('Segoe UI',21,'bold'),foreground='#6259e8')
@@ -53,11 +77,15 @@ def main():
     ttk.Label(content,textvariable=state,wraplength=730).pack(anchor='w',pady=(0,8))
     actions=ttk.LabelFrame(content,text='Servidor y mantenimiento',padding=10);actions.pack(fill='x')
     for col in range(3):actions.columnconfigure(col,weight=1)
-    jobs=queue.Queue();busy=False;buttons=[]
+    jobs=queue.Queue();busy=False;buttons=[];server=None;stopping=False
+    config=network(root)
+    host=tk.StringVar(value=config['host']);port=tk.StringVar(value=str(config['port']))
     def refresh():
         try:
             s=status(root)
-            state.set(f"Versión {s['version']} · Esquema {s['schema']} · "+('Bloqueo ocupado (servidor o mantenimiento)' if s['occupied'] else 'Bloqueo libre')+' · '+('Base existente' if s['database_exists'] else 'Sin base inicializada'))
+            own=server is not None and server.poll() is None
+            service=('Parada solicitada' if stopping else ('Proceso propio · responde HTTP' if probe(network(root)['port']) else 'Proceso propio · esperando HTTP')) if own else ('Bloqueo ocupado (proceso externo o mantenimiento)' if s['occupied'] else 'Bloqueo libre')
+            state.set(f"Versión {s['version']} · Esquema {s['schema']} · "+service+' · '+('Base existente' if s['database_exists'] else 'Sin base inicializada'))
             return s
         except Exception as e:
             state.set('Instalación no disponible: '+str(e))
@@ -83,14 +111,40 @@ def main():
                 jobs.put(('line',str(e)));jobs.put(('done',1))
         threading.Thread(target=run,daemon=True).start()
     def start_server():
+        nonlocal server,stopping
         s=refresh()
-        if not s or s['occupied'] or busy:return
+        if not s or s['occupied'] or busy or (server is not None and server.poll() is None):return
         try:
-            if os.name!='nt':
-                messagebox.showinfo('ERP360','En Linux, inicia deploy.py start desde una terminal.');return
-            subprocess.Popen(command(root,'start'),cwd=root,creationflags=subprocess.CREATE_NEW_CONSOLE)
-            append('Arranque solicitado. Para detenerlo, pulsa Ctrl+C en su consola. Comprueba el estado antes de abrir.')
-        except (OSError,ValueError) as e:messagebox.showerror('ERP360',str(e))
+            cfg=network(root)
+            if cfg['host']=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Se habilitará HTTP en todas las interfaces. Solo red de confianza, firewall y configuración inicial ya realizada. No expongas el puerto a Internet. ¿Continuar?',default='no'):return
+            if cfg['host']=='0.0.0.0' and not s['database_exists']:
+                raise ValueError('Inicializa el sistema primero en modo local')
+            if probe(cfg['port']):raise ValueError('El puerto ya responde como un ERP; no se iniciará otro')
+            server=subprocess.Popen(command(root,'start','--managed','--host',cfg['host'],'--port',cfg['port']),cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env={**os.environ,'PYTHONIOENCODING':'utf-8'})
+            stopping=False
+            proc=server
+            def watch():
+                for line in proc.stdout:jobs.put(('line',line.rstrip()))
+                jobs.put(('server_done',(proc,proc.wait())))
+            threading.Thread(target=watch,daemon=True).start()
+            append('Arranque solicitado; espera a que responda HTTP.')
+        except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
+    def stop_server():
+        nonlocal stopping
+        if server is None or server.poll() is not None or stopping:return
+        if not messagebox.askyesno('Detener servidor','Los terminales perderán temporalmente la conexión. ¿Detener ERP360?',default='no'):return
+        try:
+            server.stdin.write('STOP\n');server.stdin.flush();server.stdin.close()
+            stopping=True;append('Parada solicitada; esperando cierre de solicitudes y copias.')
+        except OSError as e:messagebox.showerror('ERP360',str(e))
+    def save_config():
+        try:
+            if host.get()=='0.0.0.0' and not messagebox.askyesno('Acceso LAN','Configura firewall y HTTPS antes de utilizar datos reales. ¿Guardar modo LAN?',default='no'):return
+            save_network(root,host.get(),int(port.get()))
+            append('Configuración guardada; se aplicará en el siguiente arranque.')
+        except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
+    def open_erp():
+        webbrowser.open('http://127.0.0.1:'+str(network(root)['port']))
     def choose_backup():
         return filedialog.askopenfilename(parent=window,initialdir=root/'backups',title='Seleccionar copia de seguridad',filetypes=[('SQLite','*.sqlite3 *.db'),('Todos','*.*')])
     def recover():
@@ -111,7 +165,13 @@ def main():
         execute('backup-policy','--interval-hours',h,'--keep',k)
     def add(text,fn,n):
         b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
-    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Abrir ERP360',lambda:webbrowser.open('http://127.0.0.1:8000')),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]):add(label,fn,n)
+    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]):add(label,fn,n)
+    net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
+    ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
+    ttk.Radiobutton(net,text='Red local (HTTP)',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
+    ttk.Label(net,text='Puerto').grid(row=0,column=2,padx=4)
+    ttk.Entry(net,textvariable=port,width=7).grid(row=0,column=3,padx=4)
+    b=ttk.Button(net,text='Guardar red',command=save_config);b.grid(row=0,column=4,padx=4);buttons.append(b)
     frame=ttk.LabelFrame(content,text='Política de copias · aplicar con el servidor detenido',padding=10);frame.pack(fill='x',pady=10)
     hours=tk.StringVar(value='0');keep=tk.StringVar(value='14')
     ttk.Label(frame,text='Intervalo (horas; 0 desactiva)').grid(row=0,column=0,padx=4)
@@ -123,11 +183,18 @@ def main():
     log=tk.Text(content,height=10,wrap='word',state='disabled',background='#17243d',foreground='#edf1fa')
     log.pack(fill='both',expand=True)
     def poll():
-        nonlocal busy
+        nonlocal busy,server,stopping
         for _ in range(100):
             try:kind,value=jobs.get_nowait()
             except queue.Empty:break
             if kind=='line':append(value)
+            elif kind=='server_done':
+                proc,rc=value
+                if proc is server:
+                    if not proc.stdin.closed:proc.stdin.close()
+                    proc.stdout.close()
+                    server=None;stopping=False
+                    append('Servidor finalizado: '+str(rc));refresh()
             else:
                 busy=False;append('Resultado: '+('correcto' if value==0 else f'error ({value})'))
                 for button in buttons:button.configure(state='normal')
@@ -135,6 +202,8 @@ def main():
         window.after(100,poll)
     def close_window():
         if busy:messagebox.showwarning('ERP360','Hay una operación de mantenimiento en curso.');return
+        if server is not None and server.poll() is None:
+            messagebox.showwarning('ERP360','Detén el servidor propio y espera su cierre antes de salir.');return
         window.destroy()
     window.protocol('WM_DELETE_WINDOW',close_window)
     s=refresh()

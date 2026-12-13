@@ -127,4 +127,27 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     try:admin.command(target,'unknown')
     except ValueError:pass
     else:raise AssertionError('Acción desconocida aceptada')
-    print('Installation, restore, reversal and administration controller verified')
+    # Real managed HTTP process, using a local ephemeral port and private stdin.
+    import socket,time
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    admin.save_network(target,'127.0.0.1',port)
+    assert admin.network(target)=={'host':'127.0.0.1','port':port}
+    with locked(target):
+        try:admin.save_network(target,'127.0.0.1',8000)
+        except RuntimeError:pass
+        else:raise AssertionError('Configuración con bloqueo aceptada')
+    with subprocess.Popen(admin.command(target,'start','--managed','--host','127.0.0.1','--port',port),cwd=target,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,encoding='utf-8') as server:
+        try:
+            deadline=time.monotonic()+45
+            while not admin.probe(port) and server.poll() is None and time.monotonic()<deadline:time.sleep(.25)
+            assert server.poll() is None and admin.probe(port)
+            assert admin.status(target)['occupied']
+        finally:
+            if server.poll() is None:
+                server.stdin.write('STOP\n');server.stdin.flush();server.stdin.close()
+                server.wait(timeout=45)
+        assert server.returncode==0
+    assert not admin.status(target)['occupied']
+    assert not admin.probe(port)
+    print('Installation, restore, reversal, administration and managed HTTP lifecycle verified')
