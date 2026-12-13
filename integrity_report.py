@@ -385,6 +385,23 @@ def inspect(path):
                 results['payroll_withholding_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
         results['payroll_withholding_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_withholding_simulations
           GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from payroll_calculation import aggregate
+        results['payroll_calculation_integrity']=[]
+        for x in c.execute('SELECT * FROM payroll_calculations'):
+            try:
+                d=json.loads(x['snapshot']);args=(x['company_id'],x['draft_id'])
+                h=c.execute('SELECT month,input_digest FROM payroll_drafts WHERE company_id=? AND id=?',args).fetchone()
+                sources={}
+                for name,table in [('input','payroll_input_events'),('contribution','payroll_contribution_simulations'),('withholding','payroll_withholding_simulations')]:
+                    rev=x[name+'_revision']
+                    r=c.execute('SELECT * FROM '+table+' WHERE company_id=? AND draft_id=? AND revision=?',(*args,rev)).fetchone()
+                    if not r or d['sources'][name+'_revision']!=rev or d[name+'_digest']!=r['digest']:raise ValueError()
+                    if name!='input' and r['input_revision']!=x['input_revision']:raise ValueError()
+                    sources[name]=json.loads(r['snapshot'])
+                if not h or d['month']!=h['month'] or d['draft_digest']!=h['input_digest'] or d['legal_validated'] is not False or d['confirm_no_double_count'] is not True or d['method']!='synthetic_aggregation_v1' or d['totals']!=aggregate(sources['input'],sources['contribution'],sources['withholding']) or hashlib.sha256(x['snapshot'].encode()).hexdigest()!=x['digest']:raise ValueError()
+            except (ValueError,TypeError,KeyError):
+                results['payroll_calculation_integrity'].append({'draft_id':x['draft_id'],'revision':x['revision']})
+        results['payroll_calculation_sequence']=[dict(x) for x in c.execute("""SELECT draft_id FROM payroll_calculations GROUP BY company_id,draft_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
