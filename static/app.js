@@ -2704,7 +2704,7 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button> <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
@@ -2712,7 +2712,7 @@ async function crmList(base,filters={},offset=0){
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
  if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
  if($('crmboardopen'))$('crmboardopen').onclick=()=>{crmAgendaState=null;crmBoardState={base,filters:{}};render()};
- if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
+ if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -3246,3 +3246,56 @@ async function crmScopePolicy(base){
 }
 
 function crmActivitySlot(v){return v.start_time?v.start_time+'–'+v.end_time+' · '+(v.time_zone==='Atlantic/Canary'?'Canarias':'Península'):'Sin hora'}
+
+const crmCampaignStates={borrador:'Borrador',planificada:'Planificada',activa:'Activa',pausada:'Pausada',finalizada:'Finalizada',cancelada:'Cancelada'};
+const crmCampaignChannels={email:'Correo',telefono:'Teléfono',presencial:'Presencial',digital:'Digital',mixta:'Mixta',otra:'Otra'};
+const crmCampaignTransitions={borrador:['borrador','planificada','cancelada'],planificada:['planificada','borrador','activa','cancelada'],activa:['activa','pausada','finalizada','cancelada'],pausada:['pausada','activa','finalizada','cancelada']};
+async function crmCampaignList(base,filters={},offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns?'+new URLSearchParams({...filters,offset}));if(base!==p()||g!==modalGeneration)return;
+ modal('Marketing · Campañas comerciales','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(crmCampaignStates[k])+'</span><strong>'+v+'</strong></div>').join('')+'<div class="card kpi"><span>Presupuesto de la selección</span><strong>'+esc(eur(d.budget_cents))+'</strong></div></div>'+
+ '<div class="crm-filter card">'+field('campaignq','Buscar por nombre o código','text',false,'maxlength="150"')+select('campaignstate','Estado',[['all','Todos'],...Object.entries(crmCampaignStates)])+'<button type="button" class="mini" id="campaignfilter">Buscar</button></div>'+
+ (crmTeamAdmin()?'<button type="button" class="mini" id="campaignnew">Nueva campaña</button>':'')+
+ table(['Código','Campaña','Canal','Periodo','Presupuesto','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),esc(crmCampaignChannels[v.channel]),esc(v.start_date)+' – '+esc(v.end_date),eur(v.budget_cents),esc(crmCampaignStates[v.state]),'<button type="button" class="mini" data-campaign="'+v.id+'">Ver campaña</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="campaignprev">Anterior</button><span>'+d.count+' campañas</span><button type="button" class="mini" id="campaignnext">Siguiente</button></div>',null);
+ $('save').classList.add('hidden');prefill({campaignq:filters.q||'',campaignstate:filters.state||'all'});
+ $('campaignfilter').onclick=()=>{const state=$('f_campaignstate').value;crmCampaignList(base,{q:$('f_campaignq').value,...(state==='all'?{}:{state})})};
+ if($('campaignnew'))$('campaignnew').onclick=()=>crmCampaignForm(base);
+ $('campaignprev').disabled=offset===0;$('campaignnext').disabled=offset+d.page_size>=d.count;
+ $('campaignprev').onclick=()=>crmCampaignList(base,filters,Math.max(0,offset-d.page_size));$('campaignnext').onclick=()=>crmCampaignList(base,filters,offset+d.page_size);
+ $('fields').querySelectorAll('[data-campaign]').forEach(b=>b.onclick=()=>crmCampaignDetail(base,Number(b.dataset.campaign),filters,offset));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmCampaignDetail(base,i,filters={},offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/'+i);if(base!==p()||g!==modalGeneration)return;
+ const v=d.campaign;
+ modal(v.code+' · '+v.name,'<p class="notice">'+esc(crmCampaignStates[v.state])+' · Revisión '+v.revision+' · No se realizan envíos automáticos.</p>'+
+ table(['Campo','Valor'],[['Objetivo',esc(v.objective)],['Canal',esc(crmCampaignChannels[v.channel])],['Inicio',esc(v.start_date)],['Fin',esc(v.end_date)],['Presupuesto previsto',eur(v.budget_cents)],['Centro',v.center_id??'General'],['Responsable',v.owner_id??'Sin asignar']])+
+ (crmTeamAdmin()&&crmCampaignTransitions[v.state]?'<button type="button" class="mini" id="campaignedit">Editar campaña</button>':'')+
+ '<h3>Historial de planificación</h3>'+table(['Rev.','Estado','Presupuesto','Motivo','Fecha'],d.history.map(x=>[x.revision,esc(crmCampaignStates[x.state]),eur(x.budget_cents),esc(x.reason),esc(x.created)]))+
+ '<button type="button" class="mini" id="campaignback">Volver a campañas</button>',null);
+ $('save').classList.add('hidden');if($('campaignedit'))$('campaignedit').onclick=()=>crmCampaignForm(base,v);
+ $('campaignback').onclick=()=>crmCampaignList(base,filters,offset);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmCampaignForm(base,v=null){
+ if(!crmTeamAdmin()||base!==p())return;
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/campaigns/options');if(base!==p()||g!==modalGeneration)return;
+ const centers=[[0,'General'],...d.centers.map(c=>[c.id,c.code+' · '+c.name])],owners=[[0,'Sin asignar'],...d.users.map(u=>[u.id,u.email])];
+ if(v?.center_id&&!centers.some(x=>x[0]===v.center_id))centers.push([v.center_id,'Centro #'+v.center_id+' (revisar)']);
+ if(v?.owner_id&&!owners.some(x=>x[0]===v.owner_id))owners.push([v.owner_id,'Usuario #'+v.owner_id+' (revisar)']);
+ modal(v?'Editar campaña':'Nueva campaña','<p class="notice">Planificación manual; no se envían mensajes. Para finalizar o cancelar conserva la planificación anterior.</p>'+
+ (v?'<p>Código: '+esc(v.code)+'</p>':field('code','Código','text',true,'maxlength="30"'))+
+ field('name','Nombre','text',true,'maxlength="150"')+'<div class="field"><label for="f_objective">Objetivo comercial</label><textarea id="f_objective" name="objective" maxlength="2000" required></textarea></div>'+
+ select('channel','Canal',Object.entries(crmCampaignChannels))+field('start_date','Inicio','date',true)+field('end_date','Fin','date',true)+field('budget','Presupuesto previsto (€)','number',true,'min="0" max="10000000000" step="0.01"')+
+ select('center_id','Centro de trabajo',centers)+select('owner_id','Responsable',owners)+select('state','Estado',(v?crmCampaignTransitions[v.state]:['borrador']).map(k=>[k,crmCampaignStates[k]]))+field('reason','Motivo','text',true,'maxlength="500"'),f=>{
+ const budget_cents=Math.round(Number(f.budget)*100);
+ if(!Number.isSafeInteger(budget_cents)||budget_cents<0)throw Error('Presupuesto inválido');
+ const x={name:f.name,objective:f.objective,channel:f.channel,start_date:f.start_date,end_date:f.end_date,budget_cents,center_id:Number(f.center_id)||null,owner_id:Number(f.owner_id)||null,state:f.state,reason:f.reason};
+ return api(base+'/crm/campaigns'+(v?'/'+v.id:''),v?'PUT':'POST',v?{...x,revision:v.revision}:{...x,code:f.code});
+ });
+ prefill({name:v?.name||'',objective:v?.objective||'',channel:v?.channel||'mixta',start_date:v?.start_date||crmLocalDay(),end_date:v?.end_date||crmLocalDay(),budget:v?v.budget_cents/100:0,center_id:v?.center_id||0,owner_id:v?.owner_id||0,state:v?.state||'borrador'});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
