@@ -4,6 +4,7 @@ from fastapi import Request,HTTPException
 from crm_opportunities import access
 from crm_teams import team,validate_month
 from crm_customer_portfolios import available
+from crm_activity_planning import effective_owner
 
 PAGE=50
 
@@ -38,14 +39,16 @@ def workspace(co:int,r:Request,month:str|None=None,customer_offset:int=0,opportu
             ORDER BY e.expected_close,o.id""",(co,uid))
         opp=[{**x,'team_name':teams[x['team_id']],'weighted_cents':(x['amount_cents']*x['probability_bp']+5000)//10000} for x in opp if x['team_id'] in teams]
         # Include pending follow-up of closed opportunities when assignment remains effective.
-        acts=rows(c,"""SELECT t.id,t.opportunity_id,e.title,e.kind,e.due_date,a.team_id
+        candidates=rows(c,"""SELECT t.id,t.opportunity_id,e.title,e.kind,e.due_date,e.owner_id,e.owner_team_id,e.start_time,e.end_time,e.time_zone
             FROM crm_activities t JOIN crm_activity_events e ON e.company_id=t.company_id AND e.activity_id=t.id
-            AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=t.company_id AND x.activity_id=t.id)
-            JOIN crm_assignment_events a ON a.company_id=t.company_id AND a.opportunity_id=t.opportunity_id
-            AND a.revision=(SELECT MAX(y.revision) FROM crm_assignment_events y WHERE y.company_id=t.company_id AND y.opportunity_id=t.opportunity_id)
-            WHERE t.company_id=? AND e.state='pendiente' AND a.owner_id=?
-            ORDER BY e.due_date,t.id""",(co,uid))
-        acts=[{**x,'team_name':teams[x['team_id']],'overdue':x['due_date']<today} for x in acts if x['team_id'] in teams]
+            AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=e.company_id AND x.activity_id=e.activity_id)
+            WHERE t.company_id=? AND e.state='pendiente'
+            ORDER BY e.due_date,COALESCE(e.start_time,''),t.id""",(co,))
+        acts=[]
+        for x in candidates:
+            tid,owner=effective_owner(c,co,x['opportunity_id'],x)
+            if owner==uid and tid in teams:
+                acts.append({**x,'team_id':tid,'team_name':teams[tid],'overdue':x['due_date']<today})
         late=sum(x['overdue'] for x in acts)
         selected=[x for x in acts if not overdue or x['overdue']]
         targets=rows(c,"""SELECT g.team_id,g.target_count,g.target_cents,g.revision FROM crm_goal_events g
@@ -68,4 +71,4 @@ def workspace(co:int,r:Request,month:str|None=None,customer_offset:int=0,opportu
                 'activities':page(selected,activity_offset),'goals':page(targets,goal_offset),
                 'pending_count':len(acts),'overdue_count':late,
                 'amount_cents':sum(x['amount_cents'] for x in opp),'weighted_cents':sum(x['weighted_cents'] for x in opp),
-                'note':'Vista personal según usuario autenticado y asignaciones vigentes. Actividades vinculadas a oportunidades, incluso cerradas; no son citas con propietario independiente. Objetivos de importes estimados ganados, no facturación. No modifica permisos generales del CRM.'}
+                'note':'Vista personal según usuario autenticado y asignaciones vigentes. Actividades propias, por delegación vigente o por herencia de oportunidad; horas locales cuando se han planificado. Objetivos de importes estimados ganados, no facturación. No modifica permisos generales del CRM.'}
