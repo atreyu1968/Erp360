@@ -151,16 +151,16 @@ def export(co:int,r:Request,year_id:int,cutoff:str,soon:int=7,minimum:int=0,conc
         t=one(c,'SELECT name,tax_id FROM companies WHERE id=?',(co,))
     meta={'informe':'Dirección financiera · informe interno','empresa':t['name'],'NIF':t['tax_id'],'ejercicio':str(year_id),'fecha':cutoff,
       'umbral EUR':str(minimum/100),'vencimientos días':soon,'concentración %':concentration_pct,'extractos días':stale_days}
-    p=d['portfolio'];sheets=[sheet('Cartera',['Indicador','Cobros','Pagos'],[[k,p['totals']['venta'][k],p['totals']['compra'][k]] for k in ('pending','overdue','due_soon','undated','unconfirmed_gross','reserved')]),
-      sheet('Antigüedad',['Tramo','Cobros','Pagos'],[[k,p['totals']['venta']['aging'][k],p['totals']['compra']['aging'][k]] for k in p['totals']['venta']['aging']]),
-      sheet('Terceros',['Dirección','Tercero','Pendiente','Vencido','Cuota %'],[[v['direction'],v['contact'],v['pending'],v['overdue'],str(v['share_pct'])] for k in ('venta','compra') for v in p['concentration'][k]['third_parties']]),
+    p=d['portfolio'];sheets=[sheet('Cartera',['Indicador','Cobros (EUR)','Pagos (EUR)'],[[k,p['totals']['venta'][k],p['totals']['compra'][k]] for k in ('pending','overdue','due_soon','undated','unconfirmed_gross','reserved')]),
+      sheet('Antigüedad',['Tramo','Cobros (EUR)','Pagos (EUR)'],[[k,p['totals']['venta']['aging'][k],p['totals']['compra']['aging'][k]] for k in p['totals']['venta']['aging']]),
+      sheet('Terceros',['Dirección','Tercero','Pendiente (EUR)','Vencido (EUR)','Cuota %'],[[v['direction'],v['contact'],v['pending'],v['overdue'],str(v['share_pct'])] for k in ('venta','compra') for v in p['concentration'][k]['third_parties']]),
       sheet('Vencimientos',['Dirección','Factura','Tercero','Fecha','Importe'],[[v[k] for k in ('direction','document','contact','due_date','amount')] for v in p['due']]),
       sheet('Liquidaciones',['Dirección','Importe','Operaciones (n)','Días ponderados'],[[k,v['settled_amount'],str(v['operations']),str(v['weighted_days']) if v['weighted_days'] is not None else 'Sin datos'] for k,v in d['settlement_metrics'].items()]),
-      sheet('Liquidez',['Fecha','Cobros','Pagos','Saldo','Déficit'],[[v[k] for k in ('date','receipts','payments','balance','gap')] for v in d['liquidity']['daily']]),
-      sheet('Bancos',['Cuenta','Último extracto','Pendientes (n)','Neto pendiente','Diferencia movimientos'],[[v['code'],v['end'] or '',str(v['pending_count']) if v['pending_count'] is not None else '',v['pending_net'],v['movement_difference']] for v in d['banks']]),
+      sheet('Liquidez',['Fecha','Cobros (EUR)','Pagos (EUR)','Saldo','Déficit (EUR)'],[[v[k] for k in ('date','receipts','payments','balance','gap')] for v in d['liquidity']['daily']]),
+      sheet('Bancos',['Cuenta','Último extracto','Pendientes (n)','Neto pendiente (EUR)','Diferencia movimientos (EUR)'],[[v['code'],v['end'] or '',str(v['pending_count']) if v['pending_count'] is not None else '',v['pending_net'],v['movement_difference']] for v in d['banks']]),
       sheet('Alertas',['Nivel','Mensaje','Importe','Número'],[[v['level'],v['message'],v['amount'],str(v['count']) if v['count'] is not None else ''] for v in d['alerts']]),
       sheet('Advertencias',['Advertencia'],[[w] for w in d['warnings']])]
     if d['financial'] and d['financial']['ratios'] is not None:
-        sheets.append(sheet('Ratios',['Indicador','Valor'],[[k,v if k=='working_capital' else str(v) if v is not None else 'Sin datos'] for k,v in d['financial']['ratios'].items()]))
+        sheets.append(sheet('Ratios',['Indicador','Valor'],[[k,str(v/100)+' EUR' if k=='working_capital' else str(v) if v is not None else 'Sin datos'] for k,v in d['financial']['ratios'].items()]))
     body=xlsx(meta,sheets) if format=='xlsx' else pdf(meta,sheets)
     return Response(body,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format=='xlsx' else 'application/pdf',headers={'Content-Disposition':f'attachment; filename="ERP360-direccion-financiera.{format}"','Cache-Control':'private, no-store'})
