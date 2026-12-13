@@ -1689,13 +1689,14 @@ async function payrollList(base,allow,month='',offset=0){
  const token=++modalGeneration,path=base+'/payroll';
  try{const d=await api(path+'?'+new URLSearchParams({month,limit:'50',offset:String(offset)}));if(base!==p()||token!==modalGeneration)return;
  modal('Borradores de nómina','<p class="notice">Solo preparación de datos. No hay cálculo salarial.</p>'+field('month','Mes','month')+
- '<button type="button" class="mini" id="payrollfilter">Consultar</button>'+(access('tesoreria')?'<button type="button" class="mini" id="payrollremit">Remesas salariales</button>':'')+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
+ '<button type="button" class="mini" id="payrollfilter">Consultar</button><button type="button" class="mini" id="payrollreports">Informes salariales</button>'+(access('tesoreria')?'<button type="button" class="mini" id="payrollremit">Remesas salariales</button>':'')+(allow?'<button type="button" class="primary" id="payrollnew">Nuevo borrador</button>':'')+
  table(['Trabajador','Contrato','Cierre','Estado','Origen','Acción'],d.items.map(x=>[esc(x.worker_code),esc(x.contract_code),x.period_revision,x.state==='draft'?'Borrador':'Cancelado',x.stale?'Desactualizado':'Vigente','<button type="button" class="mini" data-payroll="'+x.id+'">Ver</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="payrollprev">Anterior</button><button type="button" class="mini" id="payrollnext">Siguiente</button><span>'+d.total+' registros</span></div>',null);
  $('save').classList.add('hidden');prefill({month});
  $('payrollfilter').onclick=()=>{if($('form').reportValidity())payrollList(base,allow,$('f_month').value)};
  if($('payrollnew'))$('payrollnew').onclick=()=>payrollNew(base,month);
  if($('payrollremit'))$('payrollremit').onclick=()=>payrollRemittances(base,allow,month);
+ $('payrollreports').onclick=()=>payrollReports(base,allow,month,month);
  $('payrollprev').disabled=offset===0;$('payrollnext').disabled=offset+50>=d.total;
  $('payrollprev').onclick=()=>payrollList(base,allow,month,Math.max(0,offset-50));$('payrollnext').onclick=()=>payrollList(base,allow,month,offset+50);
  $('fields').querySelectorAll('[data-payroll]').forEach(b=>b.onclick=()=>payrollDetail(base,allow,Number(b.dataset.payroll)));
@@ -2062,5 +2063,27 @@ async function payrollRemittanceDetail(base,allow,month,i){
  table(['Revisión','Estado','Responsable','Motivo'],d.history.map(v=>[v.revision,esc(v.state),v.actor,esc(v.reason)]))+'<button type="button" class="mini" id="premdetailback">Volver</button>',null);
  $('save').classList.add('hidden');$('premdetailback').onclick=()=>payrollRemittances(base,allow,month);
  $('fields').querySelectorAll('[data-premdecision]').forEach(b=>b.onclick=()=>modal('Decisión de remesa de ensayo',field('reason','Motivo'),f=>api(path+'/decision','POST',{revision:d.revision,action:b.dataset.premdecision,reason:f.reason})));
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function payrollReports(base,allow,start,end){
+ const g=++modalGeneration,path=base+'/payroll-reports',qs=new URLSearchParams({start,end});
+ try{const d=await api(path+'?'+qs);if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals;
+ const headers=['Nóminas','Devengado','Cuotas trabajador','Cuotas empresa','Retención','Líquido','Coste parcial'];
+ const vals=v=>[v.payroll_count,...['gross_cents','worker_contributions_cents','employer_contributions_cents','withholding_cents','net_cents','employer_cost_cents'].map(k=>payrollEuro(v[k]))];
+ modal('Informes salariales internos','<p class="notice">Solo nóminas cerradas de ensayo. No acredita pago ni retenciones fiscales reales. Adscripción al cierre de jornada, agrupada por nombre.</p>'+
+ field('start','Desde','month')+field('end','Hasta','month')+'<button type="button" class="mini" id="prun">Consultar</button>'+
+ '<h3>Totales · '+esc(d.start)+' / '+esc(d.end)+'</h3>'+table(headers,[vals(t)])+
+ '<p>Borradores abiertos excluidos: '+d.excluded_open_drafts+'</p>'+
+ '<h3>Resumen mensual</h3>'+table(['Mes',...headers],d.monthly.map(v=>[esc(v.month),...vals(v)]))+
+ '<h3>Por trabajador</h3>'+table(['Código',...headers],d.workers.map(v=>[esc(v.worker_code),...vals(v)]))+
+ '<h3>Centros al cierre</h3>'+table(['Centro',...headers],d.centers.map(v=>[esc(v.center),...vals(v)]))+
+ '<h3>Departamentos al cierre</h3>'+table(['Departamento',...headers],d.departments.map(v=>[esc(v.department),...vals(v)]))+
+ '<h3>Retención por ejercicio simulado</h3>'+table(['Ejercicio','Nóminas','Retención'],d.retention_by_simulated_year.map(v=>[v.tax_year,v.payroll_count,payrollEuro(v.withholding_cents)]))+
+ '<div class="actionbar"><a class="mini" download href="/api'+path+'/export?'+qs+'&format=xlsx">Exportar Excel</a><a class="mini" download href="/api'+path+'/export?'+qs+'&format=pdf">Exportar PDF</a><button type="button" class="mini" id="prback">Volver a nóminas</button></div>',null);
+ $('save').classList.add('hidden');prefill({start,end});
+ $('prun').onclick=()=>{if($('form').reportValidity())payrollReports(base,allow,$('f_start').value,$('f_end').value)};
+ $('prback').onclick=()=>payrollList(base,allow,start);
  }catch(e){if(base===p())toast(e.message)}
 }

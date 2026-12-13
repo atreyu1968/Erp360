@@ -955,6 +955,13 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#fields')).to_contain_text('Selecciona un contrato registrado')
             page.locator('#save').click()
             expect(page.get_by_role('dialog')).to_be_hidden()
+            page.get_by_role('button',name='Consultar mes',exact=True).click()
+            page.locator('#f_month').fill('2025-01')
+            page.get_by_role('button',name='Consultar',exact=True).click()
+            page.get_by_role('button',name='Informes salariales',exact=True).click()
+            expect(page.locator('#fields')).to_contain_text('Borradores abiertos excluidos: 1')
+            expect(page.get_by_role('link',name='Exportar Excel')).to_be_visible()
+            page.locator('#close').click()
             def open_payroll_draft():
                 page.get_by_role('button',name='Consultar mes',exact=True).click()
                 page.locator('#f_month').fill('2025-01')
