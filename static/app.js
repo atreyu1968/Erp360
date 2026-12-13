@@ -104,11 +104,11 @@ else if(active==='Recursos humanos'){
  const base=p(),[o,d]=await Promise.all([api(base+'/hr/options'),api(base+'/hr/workers')]),allow=access('rrhh',true);
  html=hero('Recursos humanos',c.name+' · Organización y directorio profesional',allow?'Nuevo trabajador':'')+
  '<div class="cards">'+[['Trabajadores activos',d.counts.active_workers],['Trabajadores inactivos',d.counts.inactive_workers],['Departamentos activos',d.counts.departments],['Puestos activos',d.counts.positions]].map(([l,v])=>'<div class="card kpi"><span>'+esc(l)+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button><button class="mini" id="hrreadiness">Estado de preparación</button><button class="mini" id="hrcorrections">Incidencias de fichaje</button><button class="mini" id="hrqrterminals">Terminales QR</button></div>'+
+ '<div class="sectionhead"><h2>Directorio profesional</h2><button class="mini" id="hrdepartments">Departamentos</button><button class="mini" id="hrpositions">Puestos</button><button class="mini" id="hrexpirations">Vencimientos contractuales</button><button class="mini" id="hrleaveall">Vacaciones y ausencias</button><button class="mini" id="hrschedules">Planificación laboral</button><button class="mini" id="hrreports">Informes de RRHH</button><button class="mini" id="hrperiods">Cierres mensuales</button><button class="mini" id="hrreadiness">Estado de preparación</button><button class="mini" id="hrcorrections">Incidencias de fichaje</button><button class="mini" id="hrqrterminals">Terminales QR</button></div>'+
  '<p class="notice">Estado administrativo, no alta ni baja laboral. Usa datos ficticios; no introduzcas DNI, datos de salud o información bancaria.</p>'+
  '<div id="hrdirectory"></div>';
  action=()=>hrWorkerEdit(base,o,null,[],allow);
- post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow);$('hrqrterminals').onclick=()=>hrQrTerminals(base,o.centers,allow)};
+ post=()=>{$('hrdepartments').onclick=()=>hrOrganization(base,o,'departments',allow);$('hrpositions').onclick=()=>hrOrganization(base,o,'positions',allow);mountHrDirectory(base,o,d,allow);$('hrexpirations').onclick=()=>hrExpirations(base);$('hrleaveall').onclick=()=>hrLeave(base,null,allow);$('hrschedules').onclick=()=>hrSchedules(base,null,o.centers,allow);$('hrreports').onclick=()=>hrReports(base,o.centers);$('hrperiods').onclick=()=>hrPeriods(base,allow);$('hrreadiness').onclick=()=>hrReadiness(base);$('hrcorrections').onclick=()=>hrCorrections(base,allow);$('hrqrterminals').onclick=()=>hrQrTerminals(base,o.centers,allow)};
 }
 else if(active==='Tesorería'){
  const base=p(),[a,m,o]=await Promise.all([api(base+'/treasury/accounts'),api(base+'/treasury/methods'),api(base+'/treasury/options')]),allow=access('tesoreria',true);
@@ -1636,5 +1636,44 @@ async function hrDocDownload(base,path,j,v){
  const g=modalGeneration;
  try{const r=await fetch('/api'+path+'/versions/'+v+'/pdf',{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Descarga no disponible')}const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-DOC-'+j+'-V'+v+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ }catch(e){toast(e.message)}
+}
+
+async function hrPeriods(base,allow,offset=0){
+ const token=++modalGeneration,path=base+'/hr/periods';
+ try{const d=await api(path+'?limit=50&offset='+offset);if(base!==p()||token!==modalGeneration)return;
+ modal('Cierres mensuales de jornada','<p class="notice">Cierre interno de fichajes, no cierre de nóminas. Cada revisión conserva su instantánea.</p>'+
+ field('month','Mes','month')+'<button type="button" class="mini" id="hrperiodopen">Consultar mes</button>'+
+ table(['Mes','Zona','Revisión','Estado','Acción'],d.items.map(x=>[esc(x.month),esc(x.zone),x.revision,x.state==='closed'?'Cerrado':'Reabierto','<button type="button" class="mini" data-period="'+x.month+'">Consultar</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="hrperiodprev">Anterior</button><button type="button" class="mini" id="hrperiodnext">Siguiente</button><span>'+d.total+' meses</span></div>',null);
+ $('save').classList.add('hidden');prefill({month:hrMonth()[0].slice(0,7)});
+ $('hrperiodopen').onclick=()=>{if($('form').reportValidity())hrPeriodDetail(base,allow,$('f_month').value)};
+ $('fields').querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>hrPeriodDetail(base,allow,b.dataset.period));
+ $('hrperiodprev').disabled=offset===0;$('hrperiodnext').disabled=offset+50>=d.total;
+ $('hrperiodprev').onclick=()=>hrPeriods(base,allow,Math.max(0,offset-50));$('hrperiodnext').onclick=()=>hrPeriods(base,allow,offset+50);
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrPeriodDetail(base,allow,month,exportRevision=null){
+ const token=++modalGeneration,path=base+'/hr/periods/'+encodeURIComponent(month);
+ try{const d=await api(path+(exportRevision===null?'':'?export_revision='+exportRevision));if(base!==p()||token!==modalGeneration)return;
+ const closed=d.state==='closed';
+ modal('Cierre mensual · '+month,'<p class="notice">'+(closed?'Cerrado':d.state==='reopened'?'Reabierto':'Abierto')+' · Revisión '+d.revision+' · '+esc(d.zone||'Zona sin configurar')+'</p>'+
+ (allow?'<button type="button" class="primary" id="hrperiodchange">'+(closed?'Reabrir período':'Cerrar período')+'</button>':'')+
+ '<h3>Historial de revisiones</h3>'+table(['Revisión','Estado','Motivo','Fecha','Exportación'],d.history.map(x=>[x.revision,x.state==='closed'?'Cerrado':'Reabierto',esc(x.reason),esc(x.created),x.state==='closed'?'<button type="button" class="mini" data-period-rev="'+x.revision+'">Seleccionar revisión</button>':'—']))+
+ (d.export_revision!==null?'<h3>Exportar revisión '+d.export_revision+'</h3><button type="button" class="mini" id="hrperiodxlsx">Excel completo</button>'+select('worker','Trabajador',d.workers.map(w=>[w.id,w.code+' · '+w.name]))+'<button type="button" class="mini" id="hrperiodpdf">PDF individual</button>':'')+
+ '<button type="button" class="mini" id="hrperiodback">Volver</button>',null);
+ $('save').classList.add('hidden');$('hrperiodback').onclick=()=>hrPeriods(base,allow);
+ $('fields').querySelectorAll('[data-period-rev]').forEach(b=>b.onclick=()=>hrPeriodDetail(base,allow,month,Number(b.dataset.periodRev)));
+ if($('hrperiodchange'))$('hrperiodchange').onclick=()=>{modal(closed?'Reabrir período':'Cerrar período','<p class="notice">La operación se audita. Las revisiones anteriores se conservan.</p>'+
+ (closed?'':select('zone','Zona horaria',[['Atlantic/Canary','Canarias'],['Europe/Madrid','Península'],['UTC','UTC']]))+field('reason','Motivo','text',true,'maxlength="200"'),
+ f=>api(path+(closed?'/reopen':'/close'),'POST',{revision:d.revision,reason:f.reason,...(closed?{}:{zone:f.zone})}));if(!closed)prefill({zone:d.zone||'Atlantic/Canary'})};
+ if($('hrperiodxlsx'))$('hrperiodxlsx').onclick=()=>hrPeriodDownload(base,path,month,d.export_revision,'xlsx');
+ if($('hrperiodpdf')){$('hrperiodpdf').disabled=!d.workers.length;$('hrperiodpdf').onclick=()=>hrPeriodDownload(base,path,month,d.export_revision,'pdf',$('f_worker').value)}
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function hrPeriodDownload(base,path,month,revision,format,worker){
+ const g=modalGeneration,q=new URLSearchParams({revision:String(revision),format});if(worker)q.set('worker_id',worker);
+ try{const r=await fetch('/api'+path+'/export?'+q,{headers:{'X-ERP-Request':'1'},cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Exportación no disponible')}
+ const blob=await r.blob();if(base!==p()||g!==modalGeneration)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ERP360-jornada-'+month+'-R'+revision+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
  }catch(e){toast(e.message)}
 }
