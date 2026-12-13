@@ -1,0 +1,6 @@
+# CRM Alfa 7 — Integración comercial con ventas
+
+Versión 0.11.0-alpha.7, esquema 110; rama experimental dependiente de Alfa 6.
+
+## Primera entrega
+Vinculación manual de presupuestos existentes de un cliente activo a oportunidades no perdidas del mismo cliente, incluidos prospectos convertidos. Cada presupuesto raíz tiene un único vínculo vigente; permite varias cadenas por oportunidad. Revisiones optimistas, revocación motivada, historial inmutable y auditoría. La lectura requiere acceso CRM, clientes, ventas y a la oportunidad; las mutaciones corresponden a administradores. La cadena se reconstruye desde source_id en el orden presupuesto, pedido, albarán y factura borrador, comprobando empresa, cliente y centro. Se muestran bases, impuestos y totales por etapa sin sumar varias veces el mismo flujo. La vista no crea, convierte ni modifica documentos. No implica reserva de existencias, expedición, facturación fiscal, cobro ni contabilización. Pendiente generación transaccional de presupuestos desde oportunidad, trazabilidad fiscal y tesorería, y rentabilidad real. Pruebas API añadidas, pendiente CI. En Alfa 6 se incorporó una regresión completa de interfaz de marketing; no integrar Alfa 7 antes de validar esa fase.
