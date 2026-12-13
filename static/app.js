@@ -2782,11 +2782,11 @@ async function opportunityDetail(base,i,filters={},offset=0){
  table(['Concepto','Valor'],[['Importe estimado sin impuesto',eur(v.amount_cents)],['Probabilidad manual',oppPct(v.probability_bp)],['Valor ponderado',eur(v.weighted_cents)],['Cierre previsto',esc(v.expected_close)],['Cierre registrado',esc(v.closed_date||'—')],['Estado del origen',esc(v.origin.state)],['Cliente vinculado',v.origin.resolved_contact_id??'—']])+
  (v.origin.do_not_contact?'<p class="notice">Prospecto marcado como no contactar.</p>':'')+
  (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppedit">Editar oportunidad</button>':'')+
- '<div class="actionbar"><button type="button" class="mini" id="oppactivities">Ver actividades</button> <button type="button" class="mini" id="oppassignment">Responsabilidad comercial</button>'+ (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppactivitynew">Nueva actividad</button>':'')+'</div><h3>Historial de negociación</h3>'+table(['Rev.','Etapa','Importe','Probabilidad','Cierre previsto','Motivo'],d.history.map(x=>[x.revision,opportunityStages[x.stage],eur(x.amount_cents),oppPct(x.probability_bp),esc(x.expected_close),esc(x.reason)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="oppactivities">Ver actividades</button> <button type="button" class="mini" id="oppassignment">Responsabilidad comercial</button>'+(access('ventas')?'<button type="button" class="mini" id="oppsales">Documentos de venta</button>':'')+''+ (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppactivitynew">Nueva actividad</button>':'')+'</div><h3>Historial de negociación</h3>'+table(['Rev.','Etapa','Importe','Probabilidad','Cierre previsto','Motivo'],d.history.map(x=>[x.revision,opportunityStages[x.stage],eur(x.amount_cents),oppPct(x.probability_bp),esc(x.expected_close),esc(x.reason)]))+
  '<button type="button" class="mini" id="oppback">Volver a oportunidades</button>',null);
  $('save').classList.add('hidden');if($('oppedit'))$('oppedit').onclick=()=>opportunityForm(base,v);
  $('oppback').onclick=()=>opportunityList(base,filters,offset);
- $('oppactivities').onclick=()=>{close();crmAgendaOpen(base,i)};$('oppassignment').onclick=()=>crmAssignmentDetail(base,v);if($('oppactivitynew'))$('oppactivitynew').onclick=()=>crmActivityForm(base,i,null,v.title);
+ $('oppactivities').onclick=()=>{close();crmAgendaOpen(base,i)};$('oppassignment').onclick=()=>crmAssignmentDetail(base,v);if($('oppsales'))$('oppsales').onclick=()=>crmSalesList(base,v);if($('oppactivitynew'))$('oppactivitynew').onclick=()=>crmActivityForm(base,i,null,v.title);
  }catch(e){if(base===p())toast(e.message)}
 }
 async function opportunityCreate(base,q=''){
@@ -3528,5 +3528,43 @@ async function crmAttributionHistory(base,camp,offset=0){
  modal('Historial de atribución','<p class="notice">Vínculos y revocaciones conservados sin modificación.</p>'+table(['Oportunidad','Rev.','Estado','Motivo','Registro'],d.items.map(v=>[v.opportunity_id,v.revision,v.state==='linked'?'Vinculada':'Revocada',esc(v.reason),esc(v.created)]))+
  '<div class="actionbar"><button type="button" class="mini" id="attrhistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="attrhistnext">Siguiente</button><button type="button" class="mini" id="attrhistback">Conversiones</button></div>',null);
  $('save').classList.add('hidden');$('attrhistprev').disabled=offset===0;$('attrhistnext').disabled=offset+d.page_size>=d.count;$('attrhistprev').onclick=()=>crmAttributionHistory(base,camp,Math.max(0,offset-d.page_size));$('attrhistnext').onclick=()=>crmAttributionHistory(base,camp,offset+d.page_size);$('attrhistback').onclick=()=>crmCampaignAttribution(base,camp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+async function crmSalesList(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Documentos de venta · '+opp.title,'<p class="notice">'+esc(d.note)+'</p>'+
+ '<div class="actionbar">'+(crmTeamAdmin()&&access('ventas',true)&&opp.stage!=='perdida'&&d.resolved_contact_id?'<button type="button" class="mini" id="saleslinknew">Vincular presupuesto existente</button>':'')+'<button type="button" class="mini" id="saleslinkhistory">Historial de vínculos</button></div>'+
+ d.items.map(v=>'<section class="card"><h3>Presupuesto #'+v.quotation_id+'</h3><p>'+esc(v.reason)+'</p>'+(v.consistent?'':'<p class="notice">Cadena o cliente incompatible: requiere revisión.</p>')+
+ table(['Documento','Fecha','Estado','Base','Impuesto','Total','Ficha'],v.documents.map(x=>[esc(kinds[x.kind])+' #'+x.id,esc(x.date),esc(x.status),eur(x.base_cents),eur(x.tax_cents),eur(x.total_cents),'<button type="button" class="mini" data-crm-sale-doc="'+x.id+'">Ver documento</button>']))+
+ (crmTeamAdmin()&&access('ventas',true)?'<button type="button" class="mini" data-sales-revoke="'+v.quotation_id+'">Revocar vínculo</button>':'')+'</section>').join('')+
+ '<div class="actionbar"><button type="button" class="mini" id="saleslinkprev">Anterior</button><span>'+d.count+' cadenas vinculadas</span><button type="button" class="mini" id="saleslinknext">Siguiente</button><button type="button" class="mini" id="saleslinkback">Oportunidad</button></div>',null);
+ $('save').classList.add('hidden');$('saleslinkback').onclick=()=>opportunityDetail(base,opp.id);
+ $('saleslinkhistory').onclick=()=>crmSalesHistory(base,opp);if($('saleslinknew'))$('saleslinknew').onclick=()=>crmSalesOptions(base,opp);
+ $('saleslinkprev').disabled=offset===0;$('saleslinknext').disabled=offset+d.page_size>=d.count;
+ $('saleslinkprev').onclick=()=>crmSalesList(base,opp,Math.max(0,offset-d.page_size));$('saleslinknext').onclick=()=>crmSalesList(base,opp,offset+d.page_size);
+ $('fields').querySelectorAll('[data-crm-sale-doc]').forEach(b=>b.onclick=()=>details(Number(b.dataset.crmSaleDoc)));
+ $('fields').querySelectorAll('[data-sales-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.quotation_id===Number(b.dataset.salesRevoke));if(v)modal('Revocar vínculo documental','<p class="notice">No elimina ni modifica documentos de venta.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales/'+v.quotation_id+'/revoke','POST',{revision:v.revision,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmSalesOptions(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/options?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Vincular presupuesto','<p class="notice">Presupuestos existentes del cliente, sin vínculo vigente. No se generan documentos ni se modifican importes.</p>'+
+ table(['Presupuesto','Fecha','Centro','Base','Total','Acción'],d.items.map(v=>['#'+v.id,esc(v.date),v.center_id??'General',eur(v.base_cents),eur(v.total_cents),'<button type="button" class="mini" data-sales-link="'+v.id+'">Vincular</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="salesoptprev">Anterior</button><span>'+d.count+' presupuestos</span><button type="button" class="mini" id="salesoptnext">Siguiente</button><button type="button" class="mini" id="salesoptback">Volver</button></div>',null);
+ $('save').classList.add('hidden');$('salesoptprev').disabled=offset===0;$('salesoptnext').disabled=offset+d.page_size>=d.count;
+ $('salesoptprev').onclick=()=>crmSalesOptions(base,opp,Math.max(0,offset-d.page_size));$('salesoptnext').onclick=()=>crmSalesOptions(base,opp,offset+d.page_size);$('salesoptback').onclick=()=>crmSalesList(base,opp);
+ $('fields').querySelectorAll('[data-sales-link]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.id===Number(b.dataset.salesLink));if(v)modal('Confirmar vínculo','<p>Presupuesto #'+v.id+' · '+esc(eur(v.total_cents))+'</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/opportunities/'+opp.id+'/sales','POST',{quotation_id:v.id,revision:v.link_revision,reason:f.reason}))});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmSalesHistory(base,opp,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/opportunities/'+opp.id+'/sales/history?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Historial de vínculos documentales',table(['Presupuesto','Revisión','Estado','Motivo','Fecha'],d.items.map(v=>[v.quotation_id,v.revision,v.state==='linked'?'Vinculado':'Revocado',esc(v.reason),esc(v.created)]))+
+ '<div class="actionbar"><button type="button" class="mini" id="saleshistprev">Anterior</button><span>'+d.count+' registros</span><button type="button" class="mini" id="saleshistnext">Siguiente</button><button type="button" class="mini" id="saleshistback">Volver</button></div>',null);
+ $('save').classList.add('hidden');$('saleshistprev').disabled=offset===0;$('saleshistnext').disabled=offset+d.page_size>=d.count;
+ $('saleshistprev').onclick=()=>crmSalesHistory(base,opp,Math.max(0,offset-d.page_size));$('saleshistnext').onclick=()=>crmSalesHistory(base,opp,offset+d.page_size);$('saleshistback').onclick=()=>crmSalesList(base,opp);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
