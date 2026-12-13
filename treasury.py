@@ -145,6 +145,8 @@ def update(co:int,i:int,r:Request,d:dict):
             if k in d and d[k]!=x[k]:raise HTTPException(422,'Identidad contable o IBAN inmutables')
         name,center,bic,bank=metadata(c,co,{**d,'iban':None if kind=='caja' else x['iban']},kind)
         linked_account(c,co,x['account_id'],kind,bool(active))
+        if (not active or center!=x['center_id']) and c.execute("""SELECT 1 FROM treasury_sepa_batches b WHERE b.company_id=? AND b.treasury_id=?
+          AND NOT EXISTS(SELECT 1 FROM treasury_sepa_cancellations z WHERE z.batch_id=b.id)""",(co,i)).fetchone():raise HTTPException(409,'Cancela las reservas activas antes de desactivar o cambiar el centro del banco')
         if not active and c.execute('SELECT 1 FROM treasury_methods WHERE company_id=? AND treasury_id=? AND active=1',(co,i)).fetchone():raise HTTPException(409,'Desactiva primero los medios asociados')
         c.execute('UPDATE treasury_accounts SET name=?,center_id=?,bic=?,bank_name=?,active=?,revision=revision+1 WHERE id=?',(name,center,bic,bank,active,i))
         audit(c,u,co,'treasury.account.update',i);return {'revision':x['revision']+1}
