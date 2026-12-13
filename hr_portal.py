@@ -31,6 +31,16 @@ def register_portal(g):
         c.execute("""CREATE TABLE IF NOT EXISTS hr_portal_sessions(
           token_hash TEXT PRIMARY KEY,company_id INTEGER NOT NULL,worker_id INTEGER NOT NULL,expires INTEGER NOT NULL,
           FOREIGN KEY(company_id,worker_id) REFERENCES hr_portal_accounts(company_id,worker_id))""")
+        for table in ('memberships','sessions'):
+            for op in ('INSERT','UPDATE'):
+                c.execute(f"""CREATE TRIGGER IF NOT EXISTS hr_portal_deny_{table}_{op.lower()} BEFORE {op} ON {table}
+                  WHEN EXISTS(SELECT 1 FROM hr_portal_accounts WHERE actor_id=NEW.user_id)
+                  BEGIN SELECT RAISE(ABORT,'Identidad exclusiva del portal'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS hr_portal_account_identity BEFORE UPDATE ON hr_portal_accounts
+          WHEN NEW.company_id<>OLD.company_id OR NEW.worker_id<>OLD.worker_id OR NEW.actor_id<>OLD.actor_id
+          BEGIN SELECT RAISE(ABORT,'Identidad de portal inmutable'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS hr_portal_revoke_worker AFTER UPDATE OF active ON hr_workers
+          WHEN NEW.active=0 BEGIN DELETE FROM hr_portal_sessions WHERE company_id=NEW.company_id AND worker_id=NEW.id; END""")
         c.execute('PRAGMA user_version=66')
     g['migrate']=migrate
     app.add_api_route('/worker',home,methods=['GET'],include_in_schema=False)
