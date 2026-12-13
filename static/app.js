@@ -2207,14 +2207,14 @@ async function managementBudgetDetail(base,i,revision=null){
  '<p>Partidas: '+d.snapshot.items.length+(d.snapshot.items.length>200?' · Mostrando primeras 200':'')+'</p>'+
  (current&&access('gestion',true)?'<button type="button" class="mini" id="mbedit">Nueva revisión</button>':'')+
  (current&&d.state==='draft'&&!d.own_revision&&access('gestion_aprobacion',true)?'<button type="button" class="mini" id="mbapprove">Aprobar revisión</button>':'')+
- '<button type="button" class="mini" id="mbcompare">Comparar revisión</button>'+
+ '<button type="button" class="mini" id="mbcompare">Comparar revisión</button><button type="button" class="mini" id="mbexecution">Ejecución presupuestaria</button>'+
  (d.approved_revision?'<button type="button" class="mini" id="mbapproved">Comparar última aprobada</button>':'')+
  '<h3>Historial</h3>'+table(['Revisión','Estado','Responsable','Motivo','Acción'],d.history.map(v=>[v.revision,esc(v.state),v.actor,esc(v.reason),'<button type="button" class="mini" data-mbrev="'+v.revision+'">Ver</button>']))+
  '<button type="button" class="mini" id="mbback">Volver</button>',null);
  $('save').classList.add('hidden');$('mbback').onclick=()=>managementBudgets(base,d.budget.year_id);
  if($('mbedit'))$('mbedit').onclick=()=>managementBudgetEdit(base,o,d);
  if($('mbapprove'))$('mbapprove').onclick=()=>modal('Aprobar presupuesto R'+d.revision,'<p class="notice">Se conservará la revisión aprobada como referencia histórica.</p>'+field('reason','Motivo'),f=>api(path+'/approve','POST',{revision:d.revision,digest:d.digest,reason:f.reason}));
- $('mbcompare').onclick=()=>managementBudgetComparison(base,i,d.revision);
+ $('mbcompare').onclick=()=>managementBudgetComparison(base,i,d.revision);$('mbexecution').onclick=()=>managementExecution(base,i,d.revision);
  if($('mbapproved'))$('mbapproved').onclick=()=>managementBudgetComparison(base,i,d.approved_revision);
  $('fields').querySelectorAll('[data-mbrev]').forEach(b=>b.onclick=()=>managementBudgetDetail(base,i,Number(b.dataset.mbrev)));
  }catch(e){if(base===p())toast(e.message)}
@@ -2376,5 +2376,42 @@ async function analyticRulePreview(base,year,dim,i,scope){
  (allow?field('reason','Motivo')+'<label><input id="arconfirm" type="checkbox" required> Confirmo aplicar las imputaciones revisadas.</label>':'')+'<button type="button" class="mini" id="arpback">Volver</button>',
  allow?f=>{if(!$('arconfirm').checked)throw Error('Confirma el reparto');return api(path+'/apply','POST',{...scope,digest:d.digest,reason:f.reason,confirm:true})}:null);
  if(!allow)$('save').classList.add('hidden');$('arpback').onclick=()=>analyticRuleDetail(base,year,dim,i);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const executionAlerts={unbudgeted:'No presupuestada',zero_budget:'Presupuesto cero',unfavorable:'Desviación desfavorable'};
+async function managementExecution(base,i,rev,filters={},offset=0){
+ const g=++modalGeneration,path=base+'/management/budgets/'+i+'/execution';
+ try{const d=await api(path+'?'+new URLSearchParams({revision:rev,offset,...filters}));if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals,pct=v=>v===null?'—':(v/100).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' %';
+ const params={revision:d.revision,as_of:d.as_of,first:d.first,last:d.last,threshold:d.threshold_bp};
+ if(d.center_id!==null)params.center_id=d.center_id;
+ const download=fmt=>'/api'+path+'/export?'+new URLSearchParams({...params,format:fmt});
+ const resultRows=(v)=>[eur(v.planned_margin_cents),eur(v.actual_margin_cents),eur(v.margin_variance_cents)];
+ const groupTable=groups=>table(['Grupo','Ingresos prev.','Ingresos real','Gastos prev.','Gastos real','Desv. resultado'],groups.map(v=>[esc(v.name),eur(v.planned_income_cents),eur(v.actual_income_cents),eur(v.planned_expense_cents),eur(v.actual_expense_cents),eur(v.margin_variance_cents)]));
+ modal('Ejecución presupuestaria','<p class="notice">'+esc(d.code)+' · R'+d.revision+' · '+(d.state==='approved'?'Referencia aprobada':'Simulación de borrador')+' · Períodos completos; excluye asientos especiales de cierre y apertura.</p>'+
+ '<div class="recordgrid">'+select('first','Primer período',d.period_options.map(v=>[v.ordinal,v.ordinal+' · '+v.start_date+' / '+v.end_date]))+
+ select('last','Último período',d.period_options.map(v=>[v.ordinal,v.ordinal+' · '+v.start_date+' / '+v.end_date]))+
+ select('center','Centro',[['all','Todos'],['0','Sin centro'],...d.center_options.map(v=>[v.id,v.code+' · '+v.name])])+
+ field('threshold','Umbral desfavorable (%)','number',true,'min="0" max="1000" step="0.01"')+
+ field('cut','Corte contable','number',true,'min="0" max="'+d.latest_number+'" step="1"')+
+ select('alerts','Partidas',[['false','Todas'],['true','Solo alertas']])+'</div>'+
+ '<button type="button" class="mini" id="merun">Actualizar ejecución</button>'+
+ '<h3>Resumen del período</h3>'+table(['Concepto','Previsto','Real','Ejecución'],[['Ingresos',eur(t.planned_income_cents),eur(t.actual_income_cents),pct(t.income_execution_bp)],['Gastos',eur(t.planned_expense_cents),eur(t.actual_expense_cents),pct(t.expense_execution_bp)],['Resultado grupos 6/7',eur(t.planned_margin_cents),eur(t.actual_margin_cents),pct(t.margin_execution_bp)]])+
+ '<p>Alertas: '+d.alerts.unbudgeted+' sin presupuesto · '+d.alerts.zero_budget+' con presupuesto cero · '+d.alerts.unfavorable+' desfavorables.</p>'+
+ '<h3>Evolución por período</h3>'+table(['Período','Resultado previsto','Resultado real','Desviación','Desviación acumulada'],d.periods.map(v=>[v.ordinal,...resultRows(v.totals),eur(v.cumulative.margin_variance_cents)]))+
+ '<h3>Por cuenta</h3>'+groupTable(d.accounts.map(v=>({...v,name:v.code+' · '+v.name})))+
+ '<h3>Por centro</h3>'+groupTable(d.centers)+
+ '<h3>Detalle · '+d.row_count+' partidas</h3>'+table(['Período','Cuenta','Centro','Previsto','Real','Favorable','Ejecución','Alerta'],d.rows.map(v=>[v.ordinal,esc(v.account_code),esc(v.center_name),eur(v.planned_cents),eur(v.actual_cents),eur(v.favorable_cents),pct(v.execution_bp),esc(executionAlerts[v.alert]||'—')]))+
+ '<button type="button" class="mini" id="meprev">Anterior</button><button type="button" class="mini" id="menext">Siguiente</button>'+
+ '<p><a class="mini" download href="'+esc(download('xlsx'))+'">Descargar Excel</a> <a class="mini" download href="'+esc(download('pdf'))+'">Descargar PDF</a></p>'+
+ '<p class="notice">Las exportaciones incluyen todas las partidas del ámbito, también si se muestran solo alertas. PDF limitado a 2500 filas.</p>'+
+ '<button type="button" class="mini" id="meback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({first:d.first,last:d.last,center:d.center_id===null?'all':d.center_id,threshold:d.threshold_bp/100,cut:d.as_of,alerts:String(d.alerts_only)});
+ const next={...params,alerts_only:d.alerts_only};delete next.revision;
+ $('meprev').disabled=offset===0;$('menext').disabled=offset+100>=d.row_count;
+ $('meprev').onclick=()=>managementExecution(base,i,rev,next,Math.max(0,offset-100));$('menext').onclick=()=>managementExecution(base,i,rev,next,offset+100);
+ $('merun').onclick=()=>{if(!$('form').reportValidity())return;const o={first:$('f_first').value,last:$('f_last').value,threshold:Math.round(Number($('f_threshold').value)*100),as_of:$('f_cut').value,alerts_only:$('f_alerts').value};if($('f_center').value!=='all')o.center_id=$('f_center').value;managementExecution(base,i,rev,o)};
+ $('meback').onclick=()=>managementBudgetDetail(base,i,rev);
  }catch(e){if(base===p())toast(e.message)}
 }
