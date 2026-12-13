@@ -35,7 +35,7 @@ class BusinessCircuit(base.V03):
    i,h=external.ExternalDocuments.register(self,payload,'audit-external-'+key)
    path=ext+'/'+str(i)
    self.assertIsNone(q(a,'GET',path)['posting'])
-   req={'confirm':True,'data_hash':h,'request_key':'audit-post-'+key}
+   req={'confirm':True,'data_hash':h,'request_key':'audit-document-post-'+key}
    entry=q(a,'POST',path+'/post',req)['entry_id']
    self.assertTrue(q(a,'POST',path+'/post',req)['replayed'])
    journal=q(a,'GET',pa+'/accounting/journal/'+str(entry))
