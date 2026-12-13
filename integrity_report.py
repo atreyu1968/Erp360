@@ -247,6 +247,20 @@ def inspect(path):
           LEFT JOIN hr_leave_allowances a ON a.company_id=h.company_id AND a.worker_id=h.worker_id AND a.year=h.year
           WHERE h.state='approved' AND h.kind='vacation' GROUP BY h.company_id,h.worker_id,h.year
           HAVING SUM(h.days)>COALESCE(MAX(a.days),0)""")]
+        results['hr_shift_scope']=[dict(x) for x in c.execute("""SELECT s.id FROM hr_shifts s LEFT JOIN centers z ON z.company_id=s.company_id AND z.id=s.center_id
+          WHERE z.id IS NULL OR (s.state='planned' AND (s.revision<>0 OR s.cancelled_by IS NOT NULL OR s.cancelled_at IS NOT NULL))
+          OR (s.state='cancelled' AND (s.revision<>1 OR s.cancelled_by IS NULL OR s.cancelled_at IS NULL))""")]
+        results['hr_calendar_scope']=[dict(x) for x in c.execute("""SELECT d.company_id,d.center_id,d.day FROM hr_calendar_days d LEFT JOIN centers z
+          ON z.company_id=d.company_id AND z.id=d.center_id WHERE z.id IS NULL""")]
+        results['hr_shift_overlap']=[dict(x) for x in c.execute("""SELECT a.id,b.id conflicting_id FROM hr_shifts a JOIN hr_shifts b
+          ON a.company_id=b.company_id AND a.worker_id=b.worker_id AND a.day=b.day AND a.id<b.id
+          WHERE a.state='planned' AND b.state='planned' AND a.start_min<b.end_min AND b.start_min<a.end_min""")]
+        results['hr_shift_closed']=[dict(x) for x in c.execute("""SELECT s.id FROM hr_shifts s JOIN hr_calendar_days d
+          ON d.company_id=s.company_id AND d.center_id=s.center_id AND d.day=s.day
+          WHERE s.state='planned' AND d.closed=1""")]
+        results['hr_shift_leave']=[dict(x) for x in c.execute("""SELECT s.id,h.id leave_id FROM hr_shifts s JOIN hr_leave_requests h
+          ON h.company_id=s.company_id AND h.worker_id=s.worker_id AND s.day BETWEEN h.start_date AND h.end_date
+          WHERE s.state='planned' AND h.state='approved'""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
