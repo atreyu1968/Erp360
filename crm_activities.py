@@ -5,7 +5,7 @@ from accounting_periods import parse_date
 from crm_opportunities import access, get as opportunity, origin, latest as opportunity_latest, OPEN
 
 from crm_acl import require_opportunity,ids
-from crm_activity_planning import COLS,normalize_plan,check_overlap,activity_filter,require_activity,effective_owner
+from crm_activity_planning import COLS,normalize_plan,check_overlap,activity_filter,require_activity,effective_owner,clock,overdue as is_overdue
 
 KINDS=('tarea','llamada','correo','reunion','visita')
 STATES=('pendiente','realizada','cancelada')
@@ -136,7 +136,7 @@ def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|Non
     a=parse_date(start).isoformat() if start is not None else None
     b=parse_date(end).isoformat() if end is not None else None
     if a and b and a>b:raise HTTPException(422,'Intervalo inválido')
-    today=date.today().isoformat()
+    today,now=clock()
     with db() as c:
         c.execute('BEGIN');u=access(c,r,co)
         sql=""" FROM crm_activities t JOIN crm_activity_events e
@@ -148,11 +148,11 @@ def listing(co:int,r:Request,state:str|None=None,start:str|None=None,end:str|Non
         for value,clause in [(state,'e.state=?'),(a,'e.due_date>=?'),(b,'e.due_date<=?'),
                              (opportunity_id,'t.opportunity_id=?')]:
             if value is not None:sql+=' AND '+clause;args.append(value)
-        if overdue:sql+=" AND e.state='pendiente' AND e.due_date<?";args.append(today)
+        if overdue:sql+=" AND e.state='pendiente' AND ((e.end_utc IS NULL AND e.due_date<?) OR (e.end_utc IS NOT NULL AND e.end_utc<?))";args.extend((today,now))
         n=c.execute('SELECT COUNT(*)'+sql,args).fetchone()[0]
         items=rows(c,'SELECT t.id,t.opportunity_id,e.revision,e.kind,e.title,e.due_date,e.state,e.note,'+','.join('e.'+k for k in COLS)+sql+
             ' ORDER BY e.due_date,COALESCE(e.start_time,\'\'),t.id LIMIT ? OFFSET ?',args+[PAGE,offset])
-        return {'items':[{**v,'overdue':v['state']=='pendiente' and v['due_date']<today} for v in items],
+        return {'items':[{**v,'overdue':v['state']=='pendiente' and is_overdue(v,today,now)} for v in items],
             'count':n,'offset':offset,'page_size':PAGE,'today':today}
 
 def detail(co:int,i:int,r:Request):
