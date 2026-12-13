@@ -21,7 +21,7 @@ class PayrollMultiWorker(base.V03):
    q(a,'POST',hr+'/contracts/'+str(k)+'/transition',dict(revision=0,state='recorded',reason='Ensayo'))
    for ordinal,kind,stamp in [(0,'in','2025-03-03T08:00:00+00:00'),(1,'out','2025-03-03T16:00:00+00:00')]:
     with patch.object(hr_attendance,'now',return_value=datetime.fromisoformat(stamp)):
-     q(a,'POST',hr+'/workers/'+str(w)+'/attendance',dict(kind=kind,ordinal=ordinal,request_key=f'audit-punch-{n}-{ordinal}'))
+     q(a,'POST',hr+'/workers/'+str(w)+'/attendance',dict(kind=kind,ordinal=ordinal,request_key=f'audit-payroll-punch-{n}-{ordinal}'))
    workers.append((w,k))
   q(a,'POST',hr+'/periods/2025-03/close',dict(revision=0,zone='Atlantic/Canary',reason='Ensayo de jornada'))
   concept=q(a,'POST',pay+'/concepts/catalog',dict(code='BASE',label='Salario ficticio',kind='salary',effective='2025-01-01',active=True))['id']
