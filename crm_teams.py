@@ -1,0 +1,188 @@
+"""CRM team directory and opportunity responsibility; no row-level ACL changes."""
+import json,re
+from fastapi import Request,HTTPException
+from crm_opportunities import access, get as opportunity, latest as opportunity_latest, OPEN
+
+def register_teams(g):
+    globals().update({k:g[k] for k in ('app','db','rows','one','audit','role','permissions')})
+    previous=g['migrate']
+    def migrate(c):
+        previous(c)
+        migrate_teams(c)
+        c.execute('PRAGMA user_version=98')
+    g['migrate']=migrate
+    root='/api/c/{co}/crm'
+    for method,suffix,fn in [('GET','/teams/options',options),('GET','/teams',listing),
+        ('POST','/teams',create),('GET','/teams/{i}',detail),('PUT','/teams/{i}',edit),
+        ('GET','/opportunities/{i}/assignment',assignment),('PUT','/opportunities/{i}/assignment',assign)]:
+        app.add_api_route(root+suffix,fn,methods=[method])
+
+def migrate_teams(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS crm_teams(
+        id INTEGER PRIMARY KEY,company_id INTEGER NOT NULL REFERENCES companies(id),
+        code TEXT NOT NULL COLLATE NOCASE,created_by INTEGER NOT NULL REFERENCES users(id),
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(company_id,id),UNIQUE(company_id,code))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS crm_team_events(
+        company_id INTEGER NOT NULL,team_id INTEGER NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),
+        name TEXT NOT NULL,center_id INTEGER REFERENCES centers(id),leader_id INTEGER NOT NULL REFERENCES users(id),
+        members_json TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),reason TEXT NOT NULL,
+        actor INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(company_id,team_id,revision),
+        FOREIGN KEY(company_id,team_id) REFERENCES crm_teams(company_id,id))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS crm_assignment_events(
+        company_id INTEGER NOT NULL,opportunity_id INTEGER NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),
+        team_id INTEGER,owner_id INTEGER REFERENCES users(id),reason TEXT NOT NULL,
+        actor INTEGER NOT NULL REFERENCES users(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(company_id,opportunity_id,revision),
+        FOREIGN KEY(company_id,opportunity_id) REFERENCES crm_opportunities(company_id,id),
+        FOREIGN KEY(company_id,team_id) REFERENCES crm_teams(company_id,id),
+        CHECK((team_id IS NULL)=(owner_id IS NULL)))""")
+    for t in ('crm_teams','crm_team_events','crm_assignment_events'):
+        for op in ('UPDATE','DELETE'):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS {t}_no_{op.lower()} BEFORE {op} ON {t}
+              BEGIN SELECT RAISE(ABORT,'Historial comercial protegido'); END""")
+    for t,k in [('crm_team_events','team_id'),('crm_assignment_events','opportunity_id')]:
+        c.execute(f"""CREATE TRIGGER IF NOT EXISTS {t}_sequence BEFORE INSERT ON {t}
+          WHEN NEW.revision<>COALESCE((SELECT MAX(revision)+1 FROM {t} e
+           WHERE e.company_id=NEW.company_id AND e.{k}=NEW.{k}),1)
+          BEGIN SELECT RAISE(ABORT,'Secuencia comercial incompatible'); END""")
+    c.execute("""CREATE TRIGGER IF NOT EXISTS crm_team_center_scope BEFORE INSERT ON crm_team_events
+        WHEN NEW.center_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM centers
+        WHERE id=NEW.center_id AND company_id=NEW.company_id)
+        BEGIN SELECT RAISE(ABORT,'Centro ajeno a la empresa'); END""")
+
+def admin(c,r,co):
+    u=access(c,r,co,True);role(c,u,co,{'admin'});return u
+
+def eligible(c,co,uid):
+    m=c.execute('SELECT * FROM memberships WHERE company_id=? AND user_id=?',(co,uid)).fetchone()
+    if m is None:return False
+    p=permissions(m)
+    return p.get('crm')=='write' and p.get('clientes') in ('read','write')
+
+def normalize(d):
+    if set(d)!={'name','center_id','leader_id','members','active','reason'}:
+        raise HTTPException(422,'Ficha incompatible')
+    x=dict(d)
+    for k,n in [('name',150),('reason',500)]:
+        if not isinstance(x[k],str) or not 1<=len(x[k].strip())<=n:
+            raise HTTPException(422,'Campo inválido: '+k)
+        x[k]=x[k].strip()
+    if type(x['active']) is not bool or type(x['leader_id']) is not int or (x['center_id'] is not None and type(x['center_id']) is not int):
+        raise HTTPException(422,'Equipo incompatible')
+    m=x['members']
+    if not isinstance(m,list) or not 1<=len(m)<=100 or any(type(i) is not int or i<=0 for i in m):
+        raise HTTPException(422,'Selecciona entre 1 y 100 usuarios')
+    if len(set(m))!=len(m) or x['leader_id'] not in m:
+        raise HTTPException(422,'Responsable incluido en el equipo, sin duplicados')
+    x['members']=sorted(m)
+    return x
+
+def verify(c,co,x):
+    if not x['active']:return
+    if x['center_id'] is not None:
+        one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,x['center_id']))
+    if any(not eligible(c,co,i) for i in x['members']):
+        raise HTTPException(409,'Hay usuarios sin pertenencia o permisos comerciales vigentes')
+
+def team(c,co,i):
+    h=one(c,'SELECT * FROM crm_teams WHERE company_id=? AND id=?',(co,i))
+    e=one(c,'SELECT * FROM crm_team_events WHERE company_id=? AND team_id=? ORDER BY revision DESC LIMIT 1',(co,i))
+    x=dict(e);x['members']=json.loads(x.pop('members_json'))
+    return {**x,'id':h['id'],'code':h['code'],
+        'active':bool(x['active']),'eligible_members':[uid for uid in x['members'] if eligible(c,co,uid)]}
+
+def write_team(c,u,co,i,revision,x):
+    # Even historical inactive revisions cannot reference foreign centers or nonexistent users.
+    if x['center_id'] is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=?',(co,x['center_id']))
+    c.execute("""INSERT INTO crm_team_events(company_id,team_id,revision,name,center_id,leader_id,members_json,active,reason,actor)
+      VALUES(?,?,?,?,?,?,?,?,?,?)""",(co,i,revision,x['name'],x['center_id'],x['leader_id'],json.dumps(x['members']),int(x['active']),x['reason'],u['id']))
+    audit(c,u,co,'crm.team.revision',f'{i}/{revision}')
+    return {'id':i,'revision':revision}
+
+def options(co:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');admin(c,r,co)
+        users=rows(c,'SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=? ORDER BY u.email,u.id',(co,))
+        return {'users':[v for v in users if eligible(c,co,v['id'])],
+            'centers':rows(c,'SELECT id,code,name FROM centers WHERE company_id=? AND active=1 ORDER BY name,id',(co,))}
+
+def listing(co:int,r:Request,offset:int=0):
+    if not 0<=offset<=10000:raise HTTPException(422,'Página inválida')
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co)
+        n=c.execute('SELECT COUNT(*) FROM crm_teams WHERE company_id=?',(co,)).fetchone()[0]
+        ids=rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id LIMIT 100 OFFSET ?',(co,offset))
+        return {'count':n,'offset':offset,'items':[team(c,co,x['id']) for x in ids]}
+
+def create(co:int,r:Request,d:dict):
+    if not isinstance(d.get('code'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,30}',d['code']):
+        raise HTTPException(422,'Código inválido')
+    x=normalize({k:v for k,v in d.items() if k!='code'})
+    if not x['active']:raise HTTPException(422,'El equipo comienza activo')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=admin(c,r,co);verify(c,co,x)
+        if c.execute('SELECT 1 FROM crm_teams WHERE company_id=? AND code=?',(co,d['code'])).fetchone():
+            raise HTTPException(409,'Código duplicado')
+        if c.execute('SELECT COUNT(*) FROM crm_teams WHERE company_id=?',(co,)).fetchone()[0]>=1000:
+            raise HTTPException(409,'Límite de equipos alcanzado')
+        i=c.execute('INSERT INTO crm_teams(company_id,code,created_by) VALUES(?,?,?)',(co,d['code'].upper(),u['id'])).lastrowid
+        return write_team(c,u,co,i,1,x)
+
+def detail(co:int,i:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co)
+        history=rows(c,'SELECT * FROM crm_team_events WHERE company_id=? AND team_id=? ORDER BY revision DESC LIMIT 100',(co,i))
+        for e in history:e['members']=json.loads(e.pop('members_json'))
+        return {'team':team(c,co,i),'history':history}
+
+def edit(co:int,i:int,r:Request,d:dict):
+    if type(d.get('revision')) is not int:raise HTTPException(422,'Revisión inválida')
+    x=normalize({k:v for k,v in d.items() if k!='revision'})
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=admin(c,r,co);old=team(c,co,i)
+        if old['revision']!=d['revision']:raise HTTPException(409,'Revisión modificada')
+        if not x['active'] and any(x[k]!=old[k] for k in ('name','center_id','leader_id','members')):
+            raise HTTPException(422,'Desactiva sin cambiar la composición del equipo')
+        verify(c,co,x)
+        if all(x[k]==old[k] for k in ('name','center_id','leader_id','members','active')):
+            raise HTTPException(409,'Sin cambios')
+        return write_team(c,u,co,i,old['revision']+1,x)
+
+def current_assignment(c,co,i):
+    r=c.execute('SELECT * FROM crm_assignment_events WHERE company_id=? AND opportunity_id=? ORDER BY revision DESC LIMIT 1',(co,i)).fetchone()
+    if r is None:return {'revision':0,'team_id':None,'owner_id':None,'effective':False}
+    v=dict(r);v['effective']=False
+    if v['team_id'] is not None:
+        t=team(c,co,v['team_id'])
+        center_ok=t['center_id'] is None or c.execute('SELECT 1 FROM centers WHERE company_id=? AND id=? AND active=1',(co,t['center_id'])).fetchone() is not None
+        v['effective']=bool(t['active'] and center_ok and t['leader_id'] in t['eligible_members'] and v['owner_id'] in t['eligible_members'])
+    return v
+
+def assignment(co:int,i:int,r:Request):
+    with db() as c:
+        c.execute('BEGIN');access(c,r,co);opportunity(c,co,i)
+        return {'assignment':current_assignment(c,co,i),'history':rows(c,'SELECT * FROM crm_assignment_events WHERE company_id=? AND opportunity_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
+
+def assign(co:int,i:int,r:Request,d:dict):
+    if set(d)!={'team_id','owner_id','revision','reason'} or type(d['revision']) is not int or any(d[k] is not None and type(d[k]) is not int for k in ('team_id','owner_id')):
+        raise HTTPException(422,'Asignación inválida')
+    if (d['team_id'] is None)!=(d['owner_id'] is None) or not isinstance(d['reason'],str) or not 1<=len(d['reason'].strip())<=500:
+        raise HTTPException(422,'Indica equipo, comercial y motivo, o desasigna ambos')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=admin(c,r,co);opportunity(c,co,i)
+        if opportunity_latest(c,co,i)['stage'] not in OPEN:raise HTTPException(409,'Oportunidad cerrada')
+        old=current_assignment(c,co,i)
+        if old['revision']!=d['revision']:raise HTTPException(409,'Revisión modificada')
+        if (d['team_id'],d['owner_id'])==(old['team_id'],old['owner_id']):raise HTTPException(409,'Sin cambios')
+        if d['team_id'] is not None:
+            t=team(c,co,d['team_id'])
+            if not t['active'] or t['leader_id'] not in t['eligible_members'] or d['owner_id'] not in t['eligible_members']:
+                raise HTTPException(409,'Equipo o responsable no disponible')
+            if t['center_id'] is not None:one(c,'SELECT id FROM centers WHERE company_id=? AND id=? AND active=1',(co,t['center_id']))
+        rev=old['revision']+1
+        c.execute('INSERT INTO crm_assignment_events(company_id,opportunity_id,revision,team_id,owner_id,reason,actor) VALUES(?,?,?,?,?,?,?)',
+            (co,i,rev,d['team_id'],d['owner_id'],d['reason'].strip(),u['id']))
+        audit(c,u,co,'crm.opportunity.assignment',f'{i}/{rev}')
+        return {'id':i,'revision':rev}
