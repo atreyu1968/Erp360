@@ -2704,12 +2704,13 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML='<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
  '<p>'+d.count+' registros</p><button class="mini" id="crmprev">Anterior</button><button class="mini" id="crmnext">Siguiente</button>';
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
+ if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -2748,4 +2749,64 @@ async function crmConvert(base,v,q=''){
  return api(base+'/crm/prospects/'+v.id+'/convert','POST',{revision:v.revision,contact_id:f.contact_id==='new'?null:Number(f.contact_id),confirm:true})});
  prefill({search:q,contact_id:'choose'});$('crmfind').onclick=()=>crmConvert(base,v,$('f_search').value);
  }catch(e){if(base===p())toast(e.message)}
+}
+
+const opportunityStages={deteccion:'Detección',propuesta:'Propuesta',negociacion:'Negociación',ganada:'Ganada',perdida:'Perdida'};
+const oppOpen=v=>['deteccion','propuesta','negociacion'].includes(v.stage);
+function oppPct(v){return (v/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %'}
+async function opportunityList(base,filters={},offset=0){
+ const g=++modalGeneration,path=base+'/crm/opportunities';
+ try{const d=await api(path+'?'+new URLSearchParams({offset,...filters}));if(base!==p()||g!==modalGeneration)return;
+ modal('Oportunidades comerciales','<p class="notice">'+esc(d.note)+'</p>'+
+ '<div class="cards"><div class="card kpi"><span>Cartera abierta</span><strong>'+esc(eur(d.open_amount_cents))+'</strong></div><div class="card kpi"><span>Valor ponderado abierto</span><strong>'+esc(eur(d.open_weighted_cents))+'</strong></div></div>'+
+ table(['Etapa','Operaciones','Importe estimado','Valor ponderado'],Object.entries(d.stages).map(([k,v])=>[opportunityStages[k],v.count,eur(v.amount_cents),eur(v.weighted_cents)]))+
+ '<div class="recordgrid">'+field('oppq','Buscar por título','text',false)+select('oppstage','Etapa',[['all','Todas'],...Object.entries(opportunityStages)])+'</div>'+
+ '<button type="button" class="mini" id="oppfilter">Buscar oportunidades</button>'+
+ (access('crm',true)?'<button type="button" class="mini" id="oppnew">Nueva oportunidad</button>':'')+
+ table(['Oportunidad','Origen','Etapa','Importe sin impuesto','Probabilidad','Ponderado','Cierre previsto','Ficha'],d.items.map(v=>[esc(v.title),esc(v.origin.name),opportunityStages[v.stage],eur(v.amount_cents),oppPct(v.probability_bp),eur(v.weighted_cents),esc(v.expected_close)+(v.overdue?' · Vencida':''),'<button type="button" class="mini" data-opp="'+v.id+'">Ver oportunidad</button>']))+
+ '<p>'+d.count+' registros</p><button type="button" class="mini" id="oppprev">Anterior</button><button type="button" class="mini" id="oppnext">Siguiente</button>',null);
+ $('save').classList.add('hidden');prefill({oppq:filters.q||'',oppstage:filters.stage||'all'});
+ $('oppfilter').onclick=()=>{const stage=$('f_oppstage').value;opportunityList(base,{q:$('f_oppq').value,...(stage==='all'?{}:{stage})})};
+ $('oppprev').disabled=offset===0;$('oppnext').disabled=offset+100>=d.count;
+ $('oppprev').onclick=()=>opportunityList(base,filters,Math.max(0,offset-100));$('oppnext').onclick=()=>opportunityList(base,filters,offset+100);
+ if($('oppnew'))$('oppnew').onclick=()=>opportunityCreate(base);
+ $('fields').querySelectorAll('[data-opp]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.opp),filters,offset));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function opportunityDetail(base,i,filters={},offset=0){
+ const g=++modalGeneration;try{const d=await api(base+'/crm/opportunities/'+i);if(base!==p()||g!==modalGeneration)return;
+ const v=d.opportunity;
+ modal(v.title,'<p class="notice">'+esc(v.origin.name)+' · '+opportunityStages[v.stage]+' · R'+v.revision+'</p>'+
+ table(['Concepto','Valor'],[['Importe estimado sin impuesto',eur(v.amount_cents)],['Probabilidad manual',oppPct(v.probability_bp)],['Valor ponderado',eur(v.weighted_cents)],['Cierre previsto',esc(v.expected_close)],['Cierre registrado',esc(v.closed_date||'—')],['Estado del origen',esc(v.origin.state)],['Cliente vinculado',v.origin.resolved_contact_id??'—']])+
+ (v.origin.do_not_contact?'<p class="notice">Prospecto marcado como no contactar.</p>':'')+
+ (oppOpen(v)&&access('crm',true)?'<button type="button" class="mini" id="oppedit">Editar oportunidad</button>':'')+
+ '<h3>Historial de negociación</h3>'+table(['Rev.','Etapa','Importe','Probabilidad','Cierre previsto','Motivo'],d.history.map(x=>[x.revision,opportunityStages[x.stage],eur(x.amount_cents),oppPct(x.probability_bp),esc(x.expected_close),esc(x.reason)]))+
+ '<button type="button" class="mini" id="oppback">Volver a oportunidades</button>',null);
+ $('save').classList.add('hidden');if($('oppedit'))$('oppedit').onclick=()=>opportunityForm(base,v);
+ $('oppback').onclick=()=>opportunityList(base,filters,offset);
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function opportunityCreate(base,q=''){
+ const g=++modalGeneration;try{const d=await api(base+'/crm/opportunities/options?'+new URLSearchParams({q}));if(base!==p()||g!==modalGeneration)return;
+ modal('Seleccionar origen de oportunidad',field('search','Buscar prospecto o cliente','text',false)+'<button type="button" class="mini" id="oppfind">Buscar origen</button>'+
+ select('origin','Origen',[['none','Seleccionar'],...d.prospects.map(v=>['p:'+v.id,'Prospecto · '+v.name]),...d.contacts.map(v=>['c:'+v.id,'Cliente · '+v.name])])+
+ '<button type="button" class="mini" id="oppcontinue">Continuar</button><button type="button" class="mini" id="oppback">Volver a oportunidades</button>',null);
+ $('save').classList.add('hidden');prefill({search:q,origin:'none'});
+ $('oppfind').onclick=()=>opportunityCreate(base,$('f_search').value);$('oppback').onclick=()=>opportunityList(base);
+ $('oppcontinue').onclick=()=>{const value=$('f_origin').value;if(value==='none'){toast('Selecciona un origen');return}const [kind,id]=value.split(':');opportunityForm(base,null,{prospect_id:kind==='p'?Number(id):null,contact_id:kind==='c'?Number(id):null})};
+ }catch(e){if(base===p())toast(e.message)}
+}
+function opportunityForm(base,v=null,origin=null){
+ modal(v?'Editar oportunidad':'Nueva oportunidad',field('title','Título comercial')+
+ field('amount','Importe estimado sin impuesto (€)','number',true,'min="0" max="10000000000" step="0.01"')+
+ field('probability','Probabilidad (%)','number',true,'min="0" max="100" step="0.01"')+
+ field('expected_close','Cierre previsto','date')+
+ (v?select('stage','Etapa',Object.entries(opportunityStages)):'')+field('reason','Motivo de la revisión')+
+ '<p class="notice">Estimación comercial, no venta ni factura. Ganada exige cliente activo y probabilidad 100%; perdida, 0%. Los cierres son definitivos.</p>',f=>{
+ const amount=Math.round(Number(f.amount)*100),bp=Math.round(Number(f.probability)*100);
+ if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(bp))throw Error('Importe o probabilidad inválidos');
+ const d={title:f.title,amount_cents:amount,probability_bp:bp,expected_close:f.expected_close,stage:v?f.stage:'deteccion',reason:f.reason};
+ return api(base+'/crm/opportunities'+(v?'/'+v.id:''),v?'PUT':'POST',v?{...d,revision:v.revision}:{...d,...origin})});
+ prefill({title:v?.title||'',amount:(v?.amount_cents??0)/100,probability:(v?.probability_bp??1000)/100,expected_close:v?.expected_close||new Date().toISOString().slice(0,10),stage:v?.stage||'deteccion'});
+ if(v)$('f_stage').onchange=()=>{if($('f_stage').value==='ganada')$('f_probability').value=100;if($('f_stage').value==='perdida')$('f_probability').value=0};
 }
