@@ -5,3 +5,7 @@ Esquema 98. Equipos por empresa y centro opcional, código único, responsable, 
 Interfaz: Equipos comerciales desde prospectos, embudo y agenda; creación y edición del equipo, historial y asignación desde ficha de oportunidad. Pruebas API y navegador incorporadas, pendientes de resultados de CI. Instalador ajustado a esquema 98.
 
 Límites: asignaciones organizativas, no ACL por equipo o centro; no hay asignación directa de cartera de clientes, agenda por responsable, objetivos o informes individuales en esta entrega. Solo administradores modifican equipos y asignaciones. Los ID históricos pueden corresponder a usuarios retirados de la empresa. No desplegar hasta comprobar pruebas y consolidar Alfa 4.
+
+## Cartera y actividad comercial
+
+Vista de oportunidades abiertas con filtros por equipo, comercial y vigencia de asignación (vigente, requiere revisión/sin asignar, todas). Totales de toda la selección: oportunidades, orígenes distintos, importe estimado, ponderado, actividades pendientes y vencidas. Actividades vinculadas a las oportunidades de la cartera actual; se muestran las primeras 100 por fecha. Las oportunidades se paginan de 100 en 100. No representa cartera contractual de clientes, ventas reales, autoría histórica ni asignación independiente de citas. La vista no modifica ACL. Pruebas API añadidas. Pendientes objetivos cuantificados, asignaciones directas de clientes y control de acceso granular.
