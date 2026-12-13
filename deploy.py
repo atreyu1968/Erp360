@@ -149,6 +149,43 @@ def recover(root,source,output):
     print('Base activa intacta. No se ha realizado una sustitución automática.',flush=True)
     return output
 
+def restore(root,source,confirm=False):
+    """Offline, explicitly confirmed replacement; preserve the pre-restore snapshot."""
+    if not confirm:raise RuntimeError('La restauración requiere --confirm-restore; se perderán cambios posteriores a la copia')
+    live=database(root)
+    if live.is_symlink() or not live.is_file():raise RuntimeError('Se requiere una base activa existente, no un enlace')
+    release,m=active(root)
+    if schema(live)!=m['schema']:raise RuntimeError('Esquema de la base activa incompatible')
+    source=source.expanduser().resolve()
+    # Temporary directory on the same filesystem as the active database.
+    with tempfile.TemporaryDirectory(prefix='erp360-restore-',dir=live.parent) as tmp:
+        stage=Path(tmp)/'restored.sqlite3'
+        recover(root,source,stage)
+        # Never revive authenticated sessions contained in an older backup.
+        with contextlib.closing(sqlite3.connect(stage)) as c:
+            c.execute('PRAGMA foreign_keys=ON')
+            c.execute('DELETE FROM sessions')
+            c.execute('DELETE FROM hr_portal_sessions')
+            c.commit()
+            if c.execute('PRAGMA journal_mode=DELETE').fetchone()[0]!='delete':raise RuntimeError('No se pudo aislar el fichero restaurado')
+        subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(stage)],cwd=release,check=True)
+        # Do not detach WAL files manually. Reject if a connection remains busy.
+        with contextlib.closing(sqlite3.connect(live,timeout=2)) as c:
+            if c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:raise RuntimeError('Base ocupada; detén todos los procesos ERP360')
+            if c.execute('PRAGMA journal_mode=DELETE').fetchone()[0]!='delete':raise RuntimeError('Base activa ocupada')
+        for path in (live,stage):
+            if any(Path(str(path)+suffix).exists() for suffix in ('-wal','-shm','-journal')):
+                raise RuntimeError('Persisten ficheros auxiliares SQLite; no se sustituirá la base')
+        preventive=backup(root)
+        if preventive is None:raise RuntimeError('No se pudo crear la copia preventiva')
+        print('Conserva esta copia para revertir la restauración:',preventive,flush=True)
+        # Single atomic replacement; if it fails, the original remains in place.
+        # All checks are completed before replacing the active file.
+        with stage.open('rb') as f:os.fsync(f.fileno())
+        os.replace(stage,live)
+    print('Restauración completada. Inicia ERP360 y vuelve a autenticarte.',flush=True)
+    return preventive
+
 def py(release):
     return release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
@@ -220,12 +257,13 @@ def start(root,host,port,secure):
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check','recover','backup-policy','backup-due'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
-    parser.add_argument('--source',type=Path,help='Copia de origen para recover')
+    parser.add_argument('--source',type=Path,help='Copia de origen para recover o restore')
+    parser.add_argument('--confirm-restore',action='store_true',help='Autoriza reemplazar la base activa por la copia seleccionada')
     parser.add_argument('--output',type=Path,help='Nuevo fichero de recuperación para recover')
     parser.add_argument('--interval-hours',type=int,help='Intervalo automático; 0 desactiva')
     parser.add_argument('--keep',type=int,help='Número de copias automáticas que conservar')
@@ -234,8 +272,14 @@ def main():
         parser.error('--interval-hours y --keep requieren backup-policy')
     if args.action=='recover' and (args.source is None or args.output is None):
         parser.error('recover requiere --source y --output')
-    if args.action!='recover' and (args.source is not None or args.output is not None):
-        parser.error('--source y --output se utilizan solo con recover')
+    if args.action=='restore' and args.source is None:
+        parser.error('restore requiere --source')
+    if args.action not in ('recover','restore') and args.source is not None:
+        parser.error('--source requiere recover o restore')
+    if args.action!='recover' and args.output is not None:
+        parser.error('--output requiere recover')
+    if args.action!='restore' and args.confirm_restore:
+        parser.error('--confirm-restore requiere restore')
     if not 1<=args.port<=65535:parser.error('Puerto inválido')
     try:
         with locked(root):
@@ -246,6 +290,7 @@ def main():
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)
+            elif args.action=='restore':restore(root,args.source,args.confirm_restore)
             elif args.action=='backup-policy':
                 active(root);configure_policy(root,args.interval_hours,args.keep)
             elif args.action=='backup-due':

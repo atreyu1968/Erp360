@@ -81,4 +81,36 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     assert all(p.is_file() for p in manual)
     subprocess.run(cmd+['--interval-hours','0'],check=True,cwd=ROOT)
     assert backup_due(target,rel,meta,policy(target),now+timedelta(days=3)) is None
-    print('Installation, update, recovery and automatic backup retention verified')
+    # Restore a known backup, keep the current data in a separate preventive
+    # snapshot, and use that snapshot to reverse the restore.
+    from contextlib import closing
+    with closing(sqlite3.connect(database(target))) as c:
+        c.execute("UPDATE companies SET name='Cambio posterior'")
+        c.commit()
+    def restore(source,confirm=True,check=True):
+        cmd=[sys.executable,str(target/'deploy.py'),'restore','--target',str(target),'--source',str(source)]
+        if confirm:cmd.append('--confirm-restore')
+        return subprocess.run(cmd,check=check,cwd=ROOT)
+    def company_name(path):
+        with closing(sqlite3.connect(path)) as c:return c.execute('SELECT name FROM companies').fetchone()[0]
+    prior=set((target/'backups').glob('*.sqlite3'))
+    assert restore(backup,False,False).returncode!=0
+    assert restore(incompatible,True,False).returncode!=0
+    assert restore(database(target),True,False).returncode!=0
+    with locked(target):
+        assert restore(backup,True,False).returncode!=0
+    assert company_name(database(target))=='Cambio posterior'
+    assert set((target/'backups').glob('*.sqlite3'))==prior
+    restore(backup)
+    assert company_name(database(target))=='Conservar'
+    preventive=set((target/'backups').glob('*.sqlite3'))-prior
+    assert len(preventive)==1
+    old=preventive.pop()
+    assert company_name(old)=='Cambio posterior'
+    with closing(sqlite3.connect(database(target))) as c:
+        assert c.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]==0
+        assert c.execute('SELECT COUNT(*) FROM hr_portal_sessions').fetchone()[0]==0
+    restore(old)
+    assert company_name(database(target))=='Cambio posterior'
+    run(target/'deploy.py','check',target)
+    print('Installation, update, backup retention, controlled restore and reversal verified')
