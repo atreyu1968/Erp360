@@ -3,6 +3,7 @@ from datetime import date
 from fastapi import Request,HTTPException
 from accounting_periods import parse_date
 from crm_prospects import access as crm_access
+from crm_acl import require_global,require_opportunity,filter_sql
 
 OPEN=('deteccion','propuesta','negociacion')
 STAGES=(*OPEN,'ganada','perdida')
@@ -99,7 +100,7 @@ def weighted(amount,bp):return (amount*bp+5000)//10000
 def options(co:int,r:Request,q:str=''):
     if len(q)>150:raise HTTPException(422,'Búsqueda demasiado larga')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         return {'prospects':rows(c,"""SELECT id,name,state FROM crm_prospects WHERE company_id=? AND state IN ('nuevo','cualificado')
           AND instr(lower(name),lower(?))>0 ORDER BY name,id LIMIT 100""",(co,q.strip())),
           'contacts':rows(c,"""SELECT id,name FROM contacts WHERE company_id=? AND kind='cliente' AND active=1
@@ -108,11 +109,11 @@ def options(co:int,r:Request,q:str=''):
 def listing(co:int,r:Request,stage:str|None=None,q:str='',offset:int=0):
     if (stage is not None and stage not in STAGES) or len(q)>150 or offset<0:raise HTTPException(422,'Filtro inválido')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co)
         sql=""" FROM crm_opportunities o JOIN crm_opportunity_events e ON e.company_id=o.company_id AND e.opportunity_id=o.id
           AND e.revision=(SELECT MAX(x.revision) FROM crm_opportunity_events x WHERE x.company_id=o.company_id AND x.opportunity_id=o.id)
           WHERE o.company_id=?"""
-        args=[co]
+        args=[co];extra,params=filter_sql(c,u,co,'o.id');sql+=extra;args+=params
         counts={k:{'count':0,'amount_cents':0,'weighted_cents':0} for k in STAGES}
         for v in c.execute("SELECT e.stage,COUNT(*) n,SUM(e.amount_cents) amount,SUM((e.amount_cents*e.probability_bp+5000)/10000) weighted"+sql+" GROUP BY e.stage",args):
             counts[v['stage']]={'count':v['n'],'amount_cents':v['amount'],'weighted_cents':v['weighted']}
@@ -125,14 +126,14 @@ def listing(co:int,r:Request,stage:str|None=None,q:str='',offset:int=0):
                 'overdue':v['stage'] in OPEN and v['expected_close']<date.today().isoformat()})
         return {'items':result,'count':n,'offset':offset,'stages':counts,
             'open_amount_cents':sum(counts[k]['amount_cents'] for k in OPEN),'open_weighted_cents':sum(counts[k]['weighted_cents'] for k in OPEN),
-            'note':'Importes estimados sin impuestos; probabilidades manuales. Los totales incluyen todas las oportunidades de la empresa y no equivalen a ventas.'}
+            'note':'Importes estimados sin impuestos; probabilidades manuales. Los totales incluyen las oportunidades autorizadas y no equivalen a ventas.'}
 
 def create(co:int,r:Request,d:dict):
     if set(d)!=FIELDS|{'prospect_id','contact_id'} or any(d[k] is not None and type(d[k]) is not int for k in ('prospect_id','contact_id')):raise HTTPException(422,'Origen inválido')
     x=normalize({k:d[k] for k in FIELDS})
     if x['stage']!='deteccion':raise HTTPException(422,'Una oportunidad comienza en detección')
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);require_global(c,u,co)
         origin(c,co,d['prospect_id'],d['contact_id'],True)
         if c.execute('SELECT COUNT(*) FROM crm_opportunities WHERE company_id=?',(co,)).fetchone()[0]>=MAX_OPPORTUNITIES:raise HTTPException(409,'Límite de oportunidades alcanzado')
         i=c.execute('INSERT INTO crm_opportunities(company_id,prospect_id,contact_id,created_by) VALUES(?,?,?,?)',(co,d['prospect_id'],d['contact_id'],u['id'])).lastrowid
@@ -140,7 +141,7 @@ def create(co:int,r:Request,d:dict):
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);h=get(c,co,i);v=latest(c,co,i)
+        c.execute('BEGIN');u=access(c,r,co);require_opportunity(c,u,co,i);h=get(c,co,i);v=latest(c,co,i)
         return {'opportunity':{**dict(v),'id':i,'origin':origin(c,co,h['prospect_id'],h['contact_id']),
             'weighted_cents':weighted(v['amount_cents'],v['probability_bp'])},
             'history':rows(c,'SELECT revision,title,stage,amount_cents,probability_bp,expected_close,closed_date,reason,actor,created FROM crm_opportunity_events WHERE company_id=? AND opportunity_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
@@ -149,7 +150,7 @@ def edit(co:int,i:int,r:Request,d:dict):
     if set(d)!=FIELDS|{'revision'} or type(d['revision']) is not int:raise HTTPException(422,'Revisión inválida')
     x=normalize({k:d[k] for k in FIELDS})
     with db() as c:
-        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);h=get(c,co,i);v=latest(c,co,i)
+        c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True);require_opportunity(c,u,co,i);h=get(c,co,i);v=latest(c,co,i)
         if v['revision']!=d['revision'] or v['stage'] not in OPEN:raise HTTPException(409,'Revisión modificada o cerrada')
         p=origin(c,co,h['prospect_id'],h['contact_id'])
         if x['stage']!='perdida' and (p['state'] in ('descartado','inactivo') or (p['state']=='convertido' and not p['contact_active'])):raise HTTPException(409,'Origen no disponible: revisa el cliente o cierra como perdida')
