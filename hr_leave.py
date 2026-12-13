@@ -115,6 +115,7 @@ def transition(co:int,i:int,r:Request,d:dict):
         if set(d)!={'state','revision'} or state not in ('approved','rejected','cancelled'):raise HTTPException(422,'Operación inválida')
         if type(d.get('revision')) is not int or d['revision']!=x['revision'] or not (x['state']=='pending' or x['state']=='approved' and state=='cancelled'):raise HTTPException(409,'Solicitud modificada o cerrada')
         if state=='approved':
+            if c.execute("SELECT 1 FROM hr_shifts WHERE company_id=? AND worker_id=? AND state='planned' AND day BETWEEN ? AND ?",(co,x['worker_id'],x['start_date'],x['end_date'])).fetchone():raise HTTPException(409,'Existen turnos planificados; cancélalos primero')
             if not worker(c,co,x['worker_id'])['active']:raise HTTPException(409,'Trabajador inactivo')
             if c.execute("SELECT 1 FROM hr_leave_requests WHERE company_id=? AND worker_id=? AND state='approved' AND start_date<=? AND end_date>=?",(co,x['worker_id'],x['end_date'],x['start_date'])).fetchone():raise HTTPException(409,'Solapamiento con ausencia aprobada')
             if x['kind']=='vacation':
