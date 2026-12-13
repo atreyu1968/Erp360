@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 import deploy
 
@@ -105,7 +106,6 @@ def scm_state(name):
 def diagnose(root):
     """Query service configuration and state, without changing SCM or ACL."""
     import winreg
-    from windows_task import task_name
     root=Path(root).resolve()
     name=service_name(root)
     state=scm_state(name)
@@ -118,9 +118,90 @@ def diagnose(root):
             except FileNotFoundError:pass
     arguments=windows_arguments(values.get('ImagePath',''))
     # Task Scheduler query failure does not prove absence (permissions, etc.).
-    task=subprocess.run(['schtasks.exe','/Query','/TN',task_name(root)],capture_output=True,timeout=15)
-    task_present=True if task.returncode==0 else None
+    task_present=logon_task_present(root)
     return configuration_checks(root,values,arguments,state,task_present)
+
+def logon_task_present(root):
+    from windows_task import task_name
+    task=subprocess.run(['schtasks.exe','/Query','/TN',task_name(root)],capture_output=True,timeout=15)
+    return True if task.returncode==0 else None
+
+def require_task_review(root,acknowledged):
+    if logon_task_present(root) is True:
+        raise RuntimeError('Existe una tarea de inicio de sesión; retírala antes de usar el servicio')
+    if not acknowledged:
+        raise RuntimeError('No se puede confirmar ausencia de tareas: revisa el Programador y usa --ack-task-review')
+
+def check_server_config(root):
+    from admin import network,tls_config,tls_args
+    cfg=network(root)
+    if cfg['host']=='0.0.0.0' and not tls_config(root):
+        raise RuntimeError('El servicio LAN requiere HTTPS configurado')
+    tls_args(root)
+
+def wait_state(name,wanted,timeout,query=scm_state,clock=time.monotonic,pause=time.sleep):
+    deadline=clock()+timeout
+    while True:
+        state=query(name)
+        if state==wanted:return
+        if state in ('not_registered','unknown') and wanted!='not_registered':
+            raise RuntimeError('Estado del servicio no disponible: '+state)
+        if wanted=='running' and state=='stopped':
+            raise RuntimeError('El servicio se ha detenido durante el arranque; consulta los registros')
+        if clock()>=deadline:
+            raise TimeoutError('No se confirmó el estado '+wanted+'; no se fuerza el proceso')
+        pause(min(1,max(0,deadline-clock())))
+
+def wait_unlocked(root,timeout=30):
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            with deploy.locked(root):return
+        except RuntimeError:
+            if time.monotonic()>=deadline:
+                raise TimeoutError('SCM detenido pero instalación ocupada; no realizar mantenimiento')
+            time.sleep(1)
+
+def manage_service(root,action,python,ack_task_review=False):
+    """Explicit local operation; no process termination or recovery policy changes."""
+    name=service_name(root)
+    state=scm_state(name)
+    if action=='register':
+        if state!='not_registered':raise RuntimeError('Ya existe un servicio; no se sustituye')
+        require_task_review(root,ack_task_review)
+        check_server_config(root)
+        with deploy.locked(root):
+            subprocess.run(registration(root,python),check=True,timeout=30)
+        print('Servicio registrado; revisa permisos antes de iniciar.',flush=True)
+    elif action=='start':
+        if state!='stopped':raise RuntimeError('Solo se puede iniciar un servicio detenido')
+        report=diagnose(root)
+        if not report.get('configuration_matches'):raise RuntimeError('Configuración del servicio no válida; consulta el diagnóstico')
+        require_task_review(root,ack_task_review)
+        check_server_config(root)
+        # Release maintenance lock before SCM launches the worker, which acquires it.
+        with deploy.locked(root):pass
+        subprocess.run(['sc.exe','start',name],check=True,timeout=60)
+        wait_state(name,'running',90)
+        print('SCM en ejecución; comprobar respuesta HTTPS y bloqueo antes de utilizar ERP360.',flush=True)
+    elif action=='stop':
+        if state=='stopped':
+            wait_unlocked(root)
+        elif state in ('running','paused','stop_pending'):
+            if state!='stop_pending':subprocess.run(['sc.exe','stop',name],check=True,timeout=60)
+            wait_state(name,'stopped',480)
+            wait_unlocked(root)
+        else:raise RuntimeError('Estado no admite parada controlada: '+state)
+        print('SCM detenido y bloqueo libre en el instante de comprobación.',flush=True)
+    elif action=='remove':
+        if state!='stopped':raise RuntimeError('Detén el servicio y comprueba su estado antes de retirarlo')
+        if not diagnose(root).get('expected_command'):
+            raise RuntimeError('Identidad del comando no coincide; revisar manualmente el servicio')
+        with deploy.locked(root):
+            if scm_state(name)!='stopped':raise RuntimeError('El estado del servicio ha cambiado')
+            subprocess.run(['sc.exe','delete',name],check=True,timeout=30)
+        print('Retirada solicitada; comprobar que desaparece de SCM. Datos conservados.',flush=True)
+    else:raise ValueError('Acción no admitida')
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360 servicio nativo Windows (experimental)')
@@ -128,6 +209,7 @@ def main():
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--python',type=Path,default=Path(sys.executable))
     parser.add_argument('--confirm',action='store_true')
+    parser.add_argument('--ack-task-review',action='store_true',help='Confirma revisión manual del Programador de tareas')
     a=parser.parse_args()
     try:
         if os.name!='nt':raise RuntimeError('Solo disponible en Windows')
@@ -137,13 +219,12 @@ def main():
         if a.action=='diagnose':print(json.dumps(diagnose(root),ensure_ascii=True,indent=2))
         elif a.action=='status':subprocess.run(['sc.exe','query',name],check=True)
         elif not a.confirm:raise RuntimeError('Se requiere confirmación explícita')
-        elif a.action in ('build','register','remove'):
+        elif (root/'portable.json').is_file():raise RuntimeError('Portable no admite servicios Windows')
+        elif a.action=='build':
             with deploy.locked(root):
-                if a.action=='build':print(build(root),flush=True)
-                elif a.action=='register':subprocess.run(registration(root,a.python),check=True)
-                else:subprocess.run(['sc.exe','delete',name],check=True)
-        else:
-            subprocess.run(['sc.exe',a.action,name],check=True)
+                if scm_state(name)!='not_registered':raise RuntimeError('Retira el servicio antes de compilar')
+                print(build(root),flush=True)
+        else:manage_service(root,a.action,a.python,a.ack_task_review)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:
         print('ERP360:',e,file=sys.stderr);return 1
     return 0
