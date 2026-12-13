@@ -42,3 +42,12 @@ class Dashboard(base.V03):
   self.assertIsNone(q(a,'GET',url)['settlement_metrics']['venta']['weighted_days'])
   q(self.b,'GET',url,status=403)
   q(self.v,'GET',url,status=401)
+  uid=q(a,'POST',pa+'/users',{'email':'dashboard@example.org','password':base.PW,'role':'consulta'})['id']
+  q(self.v,'POST','/api/login',{'email':'dashboard@example.org','password':base.PW})
+  q(self.v,'GET',url,status=403)
+  per={k:'none' for k in base.erp.MODULES};per['tesoreria']='read'
+  q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
+  self.assertIsNone(q(self.v,'GET',url)['financial'])
+  r=self.v.get(url.replace('/dashboard?','/dashboard/export?'))
+  self.assertEqual(r.status_code,200)
+  w=load_workbook(io.BytesIO(r.content));self.assertNotIn('Ratios',w.sheetnames);w.close()
