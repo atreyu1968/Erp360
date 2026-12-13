@@ -1,5 +1,6 @@
 """CRM team directory and opportunity responsibility; no row-level ACL changes."""
 import json,re
+from crm_acl import require_global,require_opportunity
 from datetime import date
 from fastapi import Request,HTTPException
 from crm_opportunities import access, get as opportunity, latest as opportunity_latest, OPEN
@@ -113,7 +114,7 @@ def options(co:int,r:Request):
 def listing(co:int,r:Request,offset:int=0):
     if not 0<=offset<=10000:raise HTTPException(422,'Página inválida')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         n=c.execute('SELECT COUNT(*) FROM crm_teams WHERE company_id=?',(co,)).fetchone()[0]
         ids=rows(c,'SELECT id FROM crm_teams WHERE company_id=? ORDER BY code,id LIMIT 100 OFFSET ?',(co,offset))
         return {'count':n,'offset':offset,'items':[team(c,co,x['id']) for x in ids]}
@@ -134,7 +135,7 @@ def create(co:int,r:Request,d:dict):
 
 def detail(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         history=rows(c,'SELECT * FROM crm_team_events WHERE company_id=? AND team_id=? ORDER BY revision DESC LIMIT 100',(co,i))
         for e in history:e['members']=json.loads(e.pop('members_json'))
         return {'team':team(c,co,i),'history':history}
@@ -164,7 +165,7 @@ def current_assignment(c,co,i):
 
 def assignment(co:int,i:int,r:Request):
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);opportunity(c,co,i)
+        c.execute('BEGIN');u=access(c,r,co);require_opportunity(c,u,co,i);opportunity(c,co,i)
         return {'assignment':current_assignment(c,co,i),'history':rows(c,'SELECT * FROM crm_assignment_events WHERE company_id=? AND opportunity_id=? ORDER BY revision DESC LIMIT 100',(co,i))}
 
 def assign(co:int,i:int,r:Request,d:dict):
@@ -196,7 +197,7 @@ def workload(co:int,r:Request,team_id:int|None=None,owner_id:int|None=None,
     if scope not in ('effective','review','all') or not 0<=offset<=10000:
         raise HTTPException(422,'Filtro inválido')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         if team_id is not None:team(c,co,team_id)
         # Cache eligibility by team; latest assignment and opportunity revisions only.
         ts={}
@@ -273,7 +274,7 @@ def goals(co:int,r:Request,month:str,team_id:int|None=None,offset:int=0):
     validate_month(month)
     if not 0<=offset<=10000:raise HTTPException(422,'Página inválida')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co)
         if team_id is not None:team(c,co,team_id)
         where='g.company_id=? AND g.month=?'
         args=[co,month]
@@ -336,7 +337,7 @@ def goal_history(co:int,r:Request,month:str,team_id:int,owner_key:int=0):
     validate_month(month)
     if owner_key<0:raise HTTPException(422,'Comercial inválido')
     with db() as c:
-        c.execute('BEGIN');access(c,r,co);team(c,co,team_id)
+        c.execute('BEGIN');u=access(c,r,co);require_global(c,u,co);team(c,co,team_id)
         return {'history':rows(c,"""SELECT revision,target_count,target_cents,reason,actor,created
           FROM crm_goal_events WHERE company_id=? AND team_id=? AND owner_key=? AND month=?
           ORDER BY revision DESC LIMIT 100""",(co,team_id,owner_key,month))}
