@@ -4,7 +4,7 @@ from fastapi import Request,HTTPException
 from crm_opportunities import access
 from crm_teams import team,validate_month
 from crm_customer_portfolios import available
-from crm_activity_planning import effective_owner
+from crm_activity_planning import effective_owner,clock,overdue as is_overdue
 
 PAGE=50
 
@@ -16,7 +16,7 @@ def workspace(co:int,r:Request,month:str|None=None,customer_offset:int=0,opportu
     month=validate_month(month if month is not None else date.today().isoformat()[:7])
     if any(not 0<=x<=100000 for x in (customer_offset,opportunity_offset,activity_offset,goal_offset)):
         raise HTTPException(422,'Página inválida')
-    today=date.today().isoformat()
+    today,now=clock()
     with db() as c:
         c.execute('BEGIN');u=access(c,r,co);uid=u['id']
         teams={}
@@ -39,7 +39,7 @@ def workspace(co:int,r:Request,month:str|None=None,customer_offset:int=0,opportu
             ORDER BY e.expected_close,o.id""",(co,uid))
         opp=[{**x,'team_name':teams[x['team_id']],'weighted_cents':(x['amount_cents']*x['probability_bp']+5000)//10000} for x in opp if x['team_id'] in teams]
         # Include pending follow-up of closed opportunities when assignment remains effective.
-        candidates=rows(c,"""SELECT t.id,t.opportunity_id,e.title,e.kind,e.due_date,e.owner_id,e.owner_team_id,e.start_time,e.end_time,e.time_zone
+        candidates=rows(c,"""SELECT t.id,t.opportunity_id,e.title,e.kind,e.due_date,e.owner_id,e.owner_team_id,e.start_time,e.end_time,e.time_zone,e.end_utc
             FROM crm_activities t JOIN crm_activity_events e ON e.company_id=t.company_id AND e.activity_id=t.id
             AND e.revision=(SELECT MAX(x.revision) FROM crm_activity_events x WHERE x.company_id=e.company_id AND x.activity_id=e.activity_id)
             WHERE t.company_id=? AND e.state='pendiente'
@@ -48,7 +48,7 @@ def workspace(co:int,r:Request,month:str|None=None,customer_offset:int=0,opportu
         for x in candidates:
             tid,owner=effective_owner(c,co,x['opportunity_id'],x)
             if owner==uid and tid in teams:
-                acts.append({**x,'team_id':tid,'team_name':teams[tid],'overdue':x['due_date']<today})
+                acts.append({**x,'team_id':tid,'team_name':teams[tid],'overdue':is_overdue(x,today,now)})
         late=sum(x['overdue'] for x in acts)
         selected=[x for x in acts if not overdue or x['overdue']]
         targets=rows(c,"""SELECT g.team_id,g.target_count,g.target_cents,g.revision FROM crm_goal_events g
