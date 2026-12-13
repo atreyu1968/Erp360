@@ -48,6 +48,33 @@ class ManagementBudgets(base.V03):
   self.assertEqual(forecast['monthly'][0]['posted_sales_cents'],0)
   self.assertEqual(forecast['monthly'][0]['forecast_gap_cents'],-20000)
   self.assertIsNone(forecast['monthly'][1]['budget_cents'])
+  self.assertEqual(forecast['monthly'][0]['alerts'],['posted_shortfall'])
+  self.assertEqual(forecast['monthly'][1]['alerts'],['budget_missing'])
+  self.assertEqual(forecast['monthly'][0]['posted_execution_bp'],0)
+  self.assertIsNone(forecast['monthly'][1]['posted_execution_bp'])
+  from crm_forecast_reports import shortfall,execution
+  self.assertTrue(shortfall(90,100,1000))
+  self.assertFalse(shortfall(91,100,1000))
+  self.assertFalse(shortfall(100,100,0))
+  self.assertEqual(execution(-25,100),-2500)
+  self.assertIsNone(execution(100,0))
+  q(a,'GET',compare+'&threshold_bp=10001',status=422)
+  from io import BytesIO
+  from openpyxl import load_workbook
+  export=crm+'/'+str(i)+'/export?start=2025-01&months=2&format='
+  for fmt in ('pdf','xlsx'):
+   response=a.get(export+fmt)
+   self.assertEqual(response.status_code,200)
+   self.assertTrue(response.content.startswith(b'%PDF' if fmt=='pdf' else b'PK'))
+   self.assertEqual(response.headers['cache-control'],'no-store')
+   self.assertEqual(b.get(export+fmt).status_code,403)
+   self.assertEqual(v.get(export+fmt).status_code,403)
+   if fmt=='xlsx':
+    wb=load_workbook(BytesIO(response.content))
+    self.assertEqual(wb['Contraste mensual']['E2'].value,200)
+    self.assertEqual(wb['Alertas']['B2'].value,'Ventas contabilizadas inferiores al presupuesto')
+  q(a,'GET',export+'csv',status=422)
+  q(a,'GET',export+'xlsx&revision=1',status=422)
   q(a,'GET',compare+'&revision=1',status=422)
   q(b,'GET',compare,status=403)
   q(v,'GET',compare,status=403)
@@ -71,6 +98,8 @@ class ManagementBudgets(base.V03):
   actual=q(a,'GET',compare)['monthly'][0]
   self.assertEqual(actual['posted_sales_cents'],25000)
   self.assertEqual(actual['posted_gap_cents'],5000)
+  self.assertEqual(actual['posted_execution_bp'],12500)
+  self.assertEqual(actual['alerts'],[])
   from integrity_report import inspect
   result=inspect(base.erp.DB)
   self.assertTrue(result['ok'],result)

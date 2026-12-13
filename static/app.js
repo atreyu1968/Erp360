@@ -3777,11 +3777,19 @@ async function crmForecastBudgets(base,params,offset=0){
 async function crmForecastBudgetCompare(base,params,v){
  const g=++modalGeneration;try{
  const d=await api(base+'/crm/forecast/budgets/'+v.id+'?'+new URLSearchParams({...params,revision:v.revision}));if(base!==p()||g!==modalGeneration)return;
- const money=x=>x==null?'No disponible':eur(x);
+ const money=x=>x==null?'No disponible':eur(x),pct=x=>x==null?'No disponible':crmMetricPercent(x);
+ const alerts={period_unavailable:'Período no compatible',budget_missing:'Sin presupuesto de ventas',forecast_shortfall:'Previsión insuficiente',posted_shortfall:'Ventas contabilizadas insuficientes',zero_budget_activity:'Actividad con presupuesto cero'};
+ const paramsUsed={start:d.start,months:d.months,down_bp:d.down_bp,up_bp:d.up_bp,revision:d.revision,threshold_bp:d.threshold_bp};
  modal('Previsión frente a presupuesto · '+d.code,'<p class="notice">'+esc(d.note)+'</p><p>Revisión aprobada '+d.revision+' · Corte contable '+d.as_of+'</p>'+
  table(['Mes','Objetivo CRM','Previsión CRM','Ganadas CRM','Presupuesto ventas','Ventas contabilizadas','Desv. prevista','Desv. contable'],d.monthly.map(x=>[esc(x.month),money(x.goal_cents),money(x.forecast_cents),money(x.won_cents),money(x.budget_cents),money(x.posted_sales_cents),money(x.forecast_gap_cents),money(x.posted_gap_cents)]))+
- '<button type="button" class="mini" id="fbcompareback">Volver a presupuestos</button>',null);
- $('save').classList.add('hidden');$('fbcompareback').onclick=()=>crmForecastBudgets(base,params);
+ '<h3>Alertas de desviación ('+d.alert_count+')</h3>'+field('fbthreshold','Umbral de desviación (%)','number',true,'min="0" max="100" step="0.01"')+'<button type="button" class="mini" id="fbthresholdapply">Aplicar umbral</button>'+
+ table(['Mes','Ejecución prevista','Ejecución contable','Mes terminado','Alertas'],d.monthly.map(x=>[esc(x.month),pct(x.forecast_execution_bp),pct(x.posted_execution_bp),x.closed_month?'Sí':'No',esc(x.alerts.map(a=>alerts[a]||a).join(' · ')||'Sin alertas')]))+
+ '<div class="actionbar"><button type="button" class="mini" id="fbpdf">Exportar PDF</button><button type="button" class="mini" id="fbxlsx">Exportar Excel</button><button type="button" class="mini" id="fbcompareback">Volver a presupuestos</button></div>',null);
+ $('save').classList.add('hidden');prefill({fbthreshold:d.threshold_bp/100});
+ $('fbthresholdapply').onclick=()=>{const el=$('f_fbthreshold');if(!el.checkValidity()){el.reportValidity();return}crmForecastBudgetCompare(base,{...params,threshold_bp:Math.round(Number(el.value)*100)},v)};
+ $('fbpdf').onclick=()=>crmForecastDownload(base,'/crm/forecast/budgets/'+v.id+'/export',paramsUsed,'pdf','ERP360-contraste-presupuestario');
+ $('fbxlsx').onclick=()=>crmForecastDownload(base,'/crm/forecast/budgets/'+v.id+'/export',paramsUsed,'xlsx','ERP360-contraste-presupuestario');
+ $('fbcompareback').onclick=()=>crmForecastBudgets(base,params);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 

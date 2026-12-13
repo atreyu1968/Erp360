@@ -14,7 +14,7 @@ def register_forecast_reports(g):
     globals().update({k:g[k] for k in ('app','db','rows','one','audit')})
     root='/api/c/{co}/crm/forecast'
     for suffix,fn in [('/export',export_live),('/snapshots/{i}/export',export_saved),
-        ('/budgets',budgets),('/budgets/{i}',budget_compare)]:
+        ('/budgets',budgets),('/budgets/{i}',budget_compare),('/budgets/{i}/export',budget_export)]:
         app.add_api_route(root+suffix,fn,methods=['GET'])
 
 def authorize(c,r,co):
@@ -85,9 +85,8 @@ def budgets(co:int,r:Request,offset:int=0):
         return {'items':rows(c,'SELECT b.id,b.code,b.name,b.year_id,v.revision'+sql+' ORDER BY b.year_id DESC,b.code LIMIT 100 OFFSET ?',(co,offset)),
           'count':c.execute('SELECT COUNT(*)'+sql,(co,)).fetchone()[0],'offset':offset,'page_size':100}
 
-def budget_compare(co:int,i:int,r:Request,start:str|None=None,months:int=12,down_bp:int=1500,up_bp:int=1500,revision:int|None=None):
-    with db() as c:
-        c.execute('BEGIN');authorize(c,r,co);budget_access(c,r,co)
+def build_budget_compare(c,co,i,start=None,months=12,down_bp=1500,up_bp=1500,revision=None,threshold_bp=1000):
+        if not 0<=threshold_bp<=10000:raise HTTPException(422,'Umbral entre 0 y 100 %')
         f=build(c,co,start,months,down_bp,up_bp)
         b=payload(c,co,i,revision,None,None,None,None,1000)
         if b['state']!='approved':raise HTTPException(422,'Selecciona una revisión presupuestaria aprobada')
@@ -101,15 +100,68 @@ def budget_compare(co:int,i:int,r:Request,start:str|None=None,months:int=12,down
             if not v['account_code'].startswith('70'):continue
             t=values.setdefault(v['ordinal'],{'planned':0,'posted':0,'lines':0})
             t['planned']+=v['planned_cents'];t['posted']+=v['actual_cents'];t['lines']+=int(v['budgeted'])
-        records=[]
+        records=[];current_month=date.today().isoformat()[:7]
         for m in f['monthly']:
             o=pmap.get(m['month']);v=values.get(o,{'planned':0,'posted':0,'lines':0})
             planned=v['planned'] if o is not None and v['lines'] else None
-            records.append({'month':m['month'],'goal_cents':m['target_cents'] if m['goal_count'] else None,
+            closed=m['month']<current_month
+            forecast=m['base_projection_cents'];posted=v['posted'] if o is not None else None
+            alerts=[]
+            if o is None:alerts.append('period_unavailable')
+            elif planned is None:alerts.append('budget_missing')
+            elif planned>0:
+                if not closed and shortfall(forecast,planned,threshold_bp):alerts.append('forecast_shortfall')
+                if closed and shortfall(posted,planned,threshold_bp):alerts.append('posted_shortfall')
+            elif planned==0 and (forecast!=0 or posted!=0):alerts.append('zero_budget_activity')
+            records.append({'alerts':alerts,'forecast_execution_bp':execution(forecast,planned),'posted_execution_bp':execution(posted,planned),'month':m['month'],'goal_cents':m['target_cents'] if m['goal_count'] else None,
               'forecast_cents':m['base_projection_cents'],'won_cents':m['won_cents'],'budget_cents':planned,
               'posted_sales_cents':v['posted'] if o is not None else None,
               'forecast_gap_cents':m['base_projection_cents']-planned if planned is not None else None,
               'posted_gap_cents':v['posted']-planned if planned is not None else None,
-              'closed_month':m['month']<date.today().isoformat()[:7]})
+              'closed_month':closed})
         return {'budget_id':i,'code':b['code'],'revision':b['revision'],'digest':b['digest'],'as_of':b['as_of'],
-          'monthly':records,'note':'Comparación global de empresa. Presupuesto aprobado y diario contabilizado de cuentas 70 (ventas y prestaciones), al corte de asiento indicado, incluso asientos de fecha futura. Solo períodos contables de mes natural completo. Sin partida presupuestaria o período compatible, importe no disponible. Cierres CRM estimados no equivalen a ingresos contabilizados; no se suman entre sí. No incluye cobros ni verifica correspondencia individual de facturas.'}
+          'start':f['start'],'months':f['months'],'down_bp':f['down_bp'],'up_bp':f['up_bp'],'threshold_bp':threshold_bp,
+          'alert_count':sum(len(v['alerts']) for v in records),'monthly':records,'note':'Comparación global de empresa. Presupuesto aprobado y diario contabilizado de cuentas 70 (ventas y prestaciones), al corte de asiento indicado, incluso asientos de fecha futura. Solo períodos contables de mes natural completo. Sin partida presupuestaria o período compatible, importe no disponible. Cierres CRM estimados no equivalen a ingresos contabilizados; no se suman entre sí. No incluye cobros ni verifica correspondencia individual de facturas. Alertas de previsión solo en meses actuales o futuros; alertas contables solo en meses naturales terminados (no implica cierre contable). Umbral sobre presupuesto positivo, sin prorrateo. Cero y ausencia de presupuesto se distinguen.'}
+
+def shortfall(actual,planned,threshold_bp):
+    return actual<planned and (planned-actual)*10000>=planned*threshold_bp
+
+def execution(actual,planned):
+    if actual is None or planned is None or planned<=0:return None
+    return (1 if actual>=0 else -1)*((abs(actual)*10000+planned//2)//planned)
+
+def budget_compare(co:int,i:int,r:Request,start:str|None=None,months:int=12,down_bp:int=1500,up_bp:int=1500,revision:int|None=None,threshold_bp:int=1000):
+    with db() as c:
+        c.execute('BEGIN');authorize(c,r,co);budget_access(c,r,co)
+        return build_budget_compare(c,co,i,start,months,down_bp,up_bp,revision,threshold_bp)
+
+ALERT_LABELS={'period_unavailable':'Período no compatible','budget_missing':'Sin presupuesto de ventas',
+    'forecast_shortfall':'Previsión inferior al presupuesto','posted_shortfall':'Ventas contabilizadas inferiores al presupuesto',
+    'zero_budget_activity':'Actividad con presupuesto cero'}
+
+def budget_sheets(d):
+    def pct(bp):return None if bp is None else bp/100
+    return [sheet('Contraste mensual',['Mes','Objetivo CRM (EUR)','Previsión CRM (EUR)','Ganadas CRM (EUR)',
+        'Presupuesto (EUR)','Ventas contabilizadas (EUR)','Desviación prevista (EUR)','Desviación contable (EUR)',
+        'Ejecución prevista (%)','Ejecución contable (%)','Mes terminado'],
+        [[v['month'],v['goal_cents'],v['forecast_cents'],v['won_cents'],v['budget_cents'],v['posted_sales_cents'],
+          v['forecast_gap_cents'],v['posted_gap_cents'],pct(v['forecast_execution_bp']),pct(v['posted_execution_bp']),
+          'Sí' if v['closed_month'] else 'No'] for v in d['monthly']]),
+        sheet('Alertas',['Mes','Alerta'],[[v['month'],ALERT_LABELS[a]] for v in d['monthly'] for a in v['alerts']])]
+
+def budget_export(co:int,i:int,r:Request,format:str,start:str|None=None,months:int=12,down_bp:int=1500,up_bp:int=1500,revision:int|None=None,threshold_bp:int=1000):
+    if format not in ('xlsx','pdf'):raise HTTPException(422,'Formato inválido')
+    with db() as c:
+        c.execute('BEGIN');authorize(c,r,co);budget_access(c,r,co)
+        d=build_budget_compare(c,co,i,start,months,down_bp,up_bp,revision,threshold_bp)
+        meta={'informe':'Contraste económico-comercial','empresa':one(c,'SELECT name FROM companies WHERE id=?',(co,))['name'],
+          'ejercicio':d['start']+' / '+str(d['months'])+' meses','presupuesto':d['code'],'revisión':d['revision'],
+          'huella_presupuesto':d['digest'],'corte_contable':d['as_of'],'umbral_alerta_pct':d['threshold_bp']/100,
+          'reducción_pesimista_pp':d['down_bp']/100,'incremento_optimista_pp':d['up_bp']/100,
+          'alcance':d['note'],'huella_informe':digest(canonical(d))}
+        docs=budget_sheets(d)
+    raw=xlsx(meta,docs) if format=='xlsx' else pdf(meta,docs,footer='ERP360 · Contraste interno · CRM no equivale a facturación')
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE');u=authorize(c,r,co);budget_access(c,r,co);audit(c,u,co,'crm.forecast.budget.export',meta['huella_informe'])
+    return Response(raw,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if format=='xlsx' else 'application/pdf',
+       headers={'Content-Disposition':f'attachment; filename="ERP360-contraste-presupuestario.{format}"','Cache-Control':'no-store'})
