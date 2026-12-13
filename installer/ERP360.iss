@@ -19,6 +19,10 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 MinVersion=10.0
 WizardStyle=modern
+SetupIconFile=ERP360.ico
+WizardImageFile=wizard-large.bmp
+WizardSmallImageFile=wizard-small.bmp
+UninstallDisplayIcon={app}\ERP360.ico
 Compression=lzma2
 SolidCompression=yes
 OutputBaseFilename=ERP360-Local-Setup-{#AppVersion}{#SetupSuffix}
@@ -42,6 +46,8 @@ Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; Flags
 
 [Files]
 Source: "payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "ERP360.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "GUIA-PRIMEROS-PASOS.html"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef Offline
 Source: "runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "wheels\*"; DestDir: "{app}\wheels"; Flags: ignoreversion recursesubdirs
@@ -52,8 +58,9 @@ Source: "ABRIR_CENTRO.bat"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 
 [Icons]
-Name: "{group}\ERP360 - Centro de Administración"; Filename: "{app}\ABRIR_CENTRO.bat"; WorkingDir: "{app}"
-Name: "{userdesktop}\ERP360"; Filename: "{app}\ABRIR_CENTRO.bat"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\ERP360 - Centro de Administración"; Filename: "{app}\ABRIR_CENTRO.bat"; WorkingDir: "{app}"; IconFilename: "{app}\ERP360.ico"
+Name: "{userdesktop}\ERP360"; Filename: "{app}\ABRIR_CENTRO.bat"; WorkingDir: "{app}"; IconFilename: "{app}\ERP360.ico"; Tasks: desktopicon
+Name: "{group}\ERP360 - Primeros pasos"; Filename: "{app}\GUIA-PRIMEROS-PASOS.html"; IconFilename: "{app}\ERP360.ico"
 Name: "{group}\ERP360 - Desinstalar distribución"; Filename: "{uninstallexe}"
 
 [Run]

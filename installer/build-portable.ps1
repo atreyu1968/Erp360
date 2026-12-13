@@ -49,6 +49,8 @@ try {
     }
     Copy-Item (Join-Path $PSScriptRoot 'PORTABLE_WINDOWS.bat') $package
     Copy-Item (Join-Path $PSScriptRoot 'PORTABLE_LEEME.txt') $package
+    & python (Join-Path $PSScriptRoot 'quickstart.py') --source (Join-Path $root 'static\logo360.webp') --output (Join-Path $package 'GUIA-PRIMEROS-PASOS.html') --version $version
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
     @{ release='portable'; version=$version; schema=$schema } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $package 'active.json')
     @{ mode='portable'; version=$version } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $package 'portable.json')
     # zipfile includes .runtime even when a Windows shell marks it hidden.

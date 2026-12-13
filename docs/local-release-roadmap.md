@@ -117,3 +117,7 @@ El candidato f06dab8 superó instalación Linux, dependencias y Licensing Center
 ## Gate de candidato Local
 
 Los tres paquetes f06dab8a1097 completaron sus workflows; diagnóstico comercial 2fd8cc5 superó instalación Windows/Linux y auditoría de dependencias, resto en curso al consultar. Se incorpora workflow consolidado reutilizando regresión, instaladores, portable y GUI del emisor; solo agrega los artefactos de la misma ejecución tras éxito, comprueba SHA-256 y genera manifiesto de revisión y esquema. No cambia versión, no fusiona PR 57, no firma ni publica release comercial. Pendiente comprobar el gate y auditoría real; consultar docs/local-candidate.md.
+
+## Identidad de distribución y primeros pasos
+
+El candidato 2fd8cc5 completó regresión, instaladores, Portable y GUI. El gate 49164396054 de 1f12ceef había completado instaladores, Portable, navegador, ambas instalaciones, dependencias y GUI; checks en curso. Se añade generación de ICO multirresolución y bitmaps Inno a partir del logo corporativo existente, sin rediseñarlo. Setup, desinstalador y accesos directos usan el ICO. Guía HTML autónoma en castellano con logo incrustado y versión real, incluida en ambos EXE y Portable. Se amplía el trigger del gate para cambios de instaladores. Pendiente compilación de recursos y prueba visual Windows; el generador usa Pillow solo en compilación, no añade dependencia al ERP cliente. No se altera SQLite ni la versión. No se fusiona todavía la PR.

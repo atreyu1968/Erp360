@@ -23,6 +23,14 @@ try {
     foreach ($name in @('ERP360.iss','ABRIR_CENTRO.bat','ANTES_DE_INSTALAR.txt','DESPUES_DE_INSTALAR.txt')) {
         Copy-Item (Join-Path $PSScriptRoot $name) $stage
     }
+    # Build assets using the existing corporate logo and a temporary build dependency.
+    $brandTools = Join-Path $stage 'brand-tools'
+    & python -m pip --disable-pip-version-check install --only-binary=:all: --target $brandTools 'Pillow==12.2.0'
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el generador de identidad' }
+    & python (Join-Path $PSScriptRoot 'brand_assets.py') --source (Join-Path $root 'static\logo360.webp') --output $stage --tools $brandTools
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar los recursos de marca' }
+    & python (Join-Path $PSScriptRoot 'quickstart.py') --source (Join-Path $root 'static\logo360.webp') --output (Join-Path $stage 'GUIA-PRIMEROS-PASOS.html') --version $version
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
     $defines = @("/DAppVersion=$version")
     $suffix = ''
     if ($Offline) {

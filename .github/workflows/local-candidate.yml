@@ -6,6 +6,8 @@ on:
       - '.github/workflows/local-candidate.yml'
       - 'installer/release_bundle.py'
       - 'tests/test_release_bundle.py'
+      - 'installer/**'
+      - 'docs/local-candidate.md'
 permissions:
   contents: read
 jobs:
