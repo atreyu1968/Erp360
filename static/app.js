@@ -3706,15 +3706,48 @@ async function crmForecast(base,filters={},period='monthly'){
  const t=d.totals,money=v=>v==null?'No disponible':eur(v);
  const cards=[['Cartera abierta del horizonte',eur(t.open_cents)],['Ganadas en CRM',eur(t.won_cents)],['Previsión base',eur(t.base_projection_cents)],['Objetivos declarados',t.goal_count?eur(t.target_cents):'Sin objetivos'],['Cartera vencida excluida',eur(d.overdue.open_cents)],['Cartera fuera del horizonte',eur(d.outside.open_cents)]];
  modal('Previsiones comerciales','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
- '<div class="recordgrid">'+field('forecaststart','Mes inicial','month',true)+field('forecastmonths','Horizonte (meses)','number',true,'min="1" max="24" step="1"')+field('forecastdown','Reducción pesimista (puntos porcentuales)','number',true,'min="0" max="100" step="0.01"')+field('forecastup','Incremento optimista (puntos porcentuales)','number',true,'min="0" max="100" step="0.01"')+select('forecastteam','Equipo',[['all','Todos'],...d.teams.map(v=>[v.id,v.name])])+select('forecastperiod','Agrupación',[['monthly','Mensual'],['quarterly','Trimestral']])+'</div>'+
- '<button type="button" class="mini" id="forecastapply">Recalcular escenarios</button>'+
+ '<div class="recordgrid">'+field('forecaststart','Mes inicial','month',true)+field('forecastmonths','Horizonte (meses)','number',true,'min="1" max="24" step="1"')+field('forecastdown','Reducción pesimista (puntos porcentuales)','number',true,'min="0" max="100" step="0.01"')+field('forecastup','Incremento optimista (puntos porcentuales)','number',true,'min="0" max="100" step="0.01"')+select('forecastteam','Equipo',[['all','Todos'],...d.teams.map(v=>[v.id,v.name])])+select('forecastowner','Comercial',[['all','Todos']])+select('forecastperiod','Agrupación',[['monthly','Mensual'],['quarterly','Trimestral']])+'</div>'+
+ '<button type="button" class="mini" id="forecastapply">Recalcular escenarios</button> <button type="button" class="mini" id="forecasthistory">Histórico de previsiones</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="forecastsave">Guardar previsión actual</button>':'')+
  table(['Periodo','Abiertas','Ganadas CRM','Pesimista','Base','Optimista','Objetivo','Desviación prevista'],d[period].map(v=>[esc(v.month||v.quarter),v.open_count,eur(v.won_cents),eur(v.pessimistic_projection_cents),eur(v.base_projection_cents),eur(v.optimistic_projection_cents),v.goal_count?eur(v.target_cents):'Sin objetivo',money(v.base_gap_cents)]))+
  '<h3>Resumen de escenarios</h3>'+table(['Pesimista','Base','Optimista'],[[eur(t.pessimistic_projection_cents),eur(t.base_projection_cents),eur(t.optimistic_projection_cents)]])+
  '<p>Vencidas: '+d.overdue.open_count+' · Fuera de horizonte: '+d.outside.open_count+' · Sin asignación efectiva: '+d.unassigned_count+'</p>'+
  '<button type="button" class="mini" id="forecastback">Volver a CRM</button>',null);
  $('save').classList.add('hidden');
  prefill({forecaststart:d.start,forecastmonths:d.months,forecastdown:d.down_bp/100,forecastup:d.up_bp/100,forecastteam:d.team_id??'all',forecastperiod:period});
- $('forecastapply').onclick=()=>{const f={start:$('f_forecaststart').value,months:Number($('f_forecastmonths').value),down_bp:Math.round(Number($('f_forecastdown').value)*100),up_bp:Math.round(Number($('f_forecastup').value)*100)};const team=$('f_forecastteam').value;if(team!=='all')f.team_id=Number(team);crmForecast(base,f,$('f_forecastperiod').value)};
+ const syncOwners=(selected='all')=>{const team=d.teams.find(v=>v.id===Number($('f_forecastteam').value));const el=$('f_forecastowner');el.replaceChildren(new Option('Todos','all'));if(team)for(const u of d.users.filter(v=>team.eligible_members.includes(v.id)))el.add(new Option(u.email,String(u.id)));el.disabled=!team;el.value=Array.from(el.options).some(o=>o.value===String(selected))?String(selected):'all';};
+ syncOwners(d.owner_id??'all');$('f_forecastteam').onchange=()=>syncOwners();
+ $('forecasthistory').onclick=()=>crmForecastHistory(base);
+ if($('forecastsave'))$('forecastsave').onclick=()=>crmForecastSave(base,d);
+ $('forecastapply').onclick=()=>{const f={start:$('f_forecaststart').value,months:Number($('f_forecastmonths').value),down_bp:Math.round(Number($('f_forecastdown').value)*100),up_bp:Math.round(Number($('f_forecastup').value)*100)};const team=$('f_forecastteam').value;if(team!=='all')f.team_id=Number(team);const owner=$('f_forecastowner').value;if(team!=='all'&&owner!=='all')f.owner_id=Number(owner);crmForecast(base,f,$('f_forecastperiod').value)};
  $('forecastback').onclick=()=>crmList(base);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmForecastSave(base,d){
+ const key=crmCostKey();
+ modal('Guardar previsión actual','<p class="notice">Se volverán a calcular los datos con los parámetros de la última consulta al confirmar. Se conservará una fotografía inmutable del escenario y su cohorte de oportunidades.</p>'+
+ field('label','Nombre de la previsión','text',true,'maxlength="150"')+field('reason','Motivo','text',true,'maxlength="500"'),
+ f=>api(base+'/crm/forecast/snapshots','POST',{start:d.start,months:d.months,down_bp:d.down_bp,up_bp:d.up_bp,team_id:d.team_id,owner_id:d.owner_id,label:f.label,reason:f.reason,request_key:key}));
+}
+async function crmForecastHistory(base,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/forecast/snapshots?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Histórico de previsiones','<p class="notice">Fotografías inmutables de escenarios guardados. La comparación posterior utiliza la cohorte original, no las nuevas oportunidades.</p>'+
+ table(['Nombre','Guardada','Inicio','Meses','Equipo','Comercial','Acción'],d.items.map(v=>[esc(v.label),esc(v.created),esc(v.start),v.months,esc(v.team_name||'Todos'),esc(v.owner_name||'Todos'),'<button type="button" class="mini" data-forecast-snapshot="'+v.id+'">Comparar</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="forecastprev">Anterior</button><span>'+d.count+' previsiones</span><button type="button" class="mini" id="forecastnext">Siguiente</button><button type="button" class="mini" id="forecastlive">Previsión actual</button></div>',null);
+ $('save').classList.add('hidden');$('forecastprev').disabled=offset===0;$('forecastnext').disabled=offset+d.page_size>=d.count;
+ $('forecastprev').onclick=()=>crmForecastHistory(base,Math.max(0,offset-d.page_size));$('forecastnext').onclick=()=>crmForecastHistory(base,offset+d.page_size);$('forecastlive').onclick=()=>crmForecast(base);
+ $('fields').querySelectorAll('[data-forecast-snapshot]').forEach(b=>b.onclick=()=>crmForecastSnapshot(base,Number(b.dataset.forecastSnapshot)));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmForecastSnapshot(base,i){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/forecast/snapshots/'+i);if(base!==p()||g!==modalGeneration)return;
+ const f=d.forecast,c=d.comparison,t=f.totals,money=v=>v==null?'Pendiente de cierre':eur(v);
+ modal('Previsión histórica · '+d.label,'<p class="notice">'+esc(c.note)+'</p><p>'+esc(d.created)+' · '+esc(f.team_name||'Todos los equipos')+' · '+esc(f.owner_name||'Todos los comerciales')+'</p>'+
+ '<p>'+esc(d.reason)+'</p><div class="cards">'+[['Previsión base congelada',eur(t.base_projection_cents)],['Ganadas de cohorte en horizonte',eur(c.actual_cents)],['Oportunidades de cohorte',c.cohort_count],['Aún abiertas',c.counts.open],['Ganadas',c.counts.won],['Perdidas',c.counts.lost],['Ganadas fuera del horizonte',c.counts.won_outside]].map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ table(['Mes','Pesimista original','Base original','Optimista original','Ganadas de cohorte','Desviación','Periodo'],c.monthly.map((v,n)=>[esc(v.month),eur(f.monthly[n].pessimistic_projection_cents),eur(v.forecast_cents),eur(f.monthly[n].optimistic_projection_cents),eur(v.actual_cents),money(v.deviation_cents),v.closed_period?'Cerrado':'Provisional']))+
+ '<p class="muted">Huella SHA-256: '+esc(d.hash)+'</p><button type="button" class="mini" id="snapshotback">Volver al histórico</button>',null);
+ $('save').classList.add('hidden');$('snapshotback').onclick=()=>crmForecastHistory(base);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
