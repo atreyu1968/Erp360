@@ -175,9 +175,9 @@ def export(co:int,r:Request,year_id:int,cutoff:str,horizon:int=90,scenario:str='
         c.execute('BEGIN');access(c,r,co);d=calculate(c,co,year_id,cutoff,horizon,scenario,minimum)
         t=read(c,'SELECT name,tax_id FROM companies WHERE id=?',(co,))
     meta={'informe':'Previsión interna de liquidez','empresa':t['name'],'NIF':t['tax_id'],'ejercicio':str(year_id),'fecha':cutoff,'escenario':scenario,'asiento':d['as_of']}
-    sheets=[sheet('Calendario',['Fecha','Cobros','Pagos','Saldo','Déficit'],[[v[k] for k in ('date','receipts','payments','balance','gap')] for v in d['daily']]),
-      sheet('Operaciones',['Origen','Dirección','Referencia','Concepto','Fecha prevista','Importe original','Importe escenario'],[[v[k] for k in ('source','direction','reference','label','projected_date','original_amount','amount')] for v in d['events']]),
-      sheet('Exclusiones',['Concepto','Valor'],list(d['excluded'].items())),sheet('Advertencias',['Advertencia'],[[w] for w in d['warnings']])]
+    sheets=[sheet('Calendario',['Fecha','Cobros (EUR)','Pagos (EUR)','Saldo','Déficit (EUR)'],[[v[k] for k in ('date','receipts','payments','balance','gap')] for v in d['daily']]),
+      sheet('Operaciones',['Origen','Dirección','Referencia','Concepto','Fecha prevista','Importe original (EUR)','Importe escenario (EUR)'],[[v[k] for k in ('source','direction','reference','label','projected_date','original_amount','amount')] for v in d['events']]),
+      sheet('Exclusiones',['Concepto','Valor'],[[k,str(v) if k=='past_manual' else str(v/100)+' EUR'] for k,v in d['excluded'].items()]),sheet('Advertencias',['Advertencia'],[[w] for w in d['warnings']])]
     return Response(xlsx(meta,sheets),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="ERP360-prevision.xlsx"','Cache-Control':'private, no-store'})
 
 def saved_snapshot(c,co,i):
