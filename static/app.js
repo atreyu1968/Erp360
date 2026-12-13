@@ -3255,12 +3255,12 @@ async function crmCampaignList(base,filters={},offset=0){
  const d=await api(base+'/crm/campaigns?'+new URLSearchParams({...filters,offset}));if(base!==p()||g!==modalGeneration)return;
  modal('Marketing · Campañas comerciales','<p class="notice">'+esc(d.note)+'</p><div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+esc(crmCampaignStates[k])+'</span><strong>'+v+'</strong></div>').join('')+'<div class="card kpi"><span>Presupuesto de la selección</span><strong>'+esc(eur(d.budget_cents))+'</strong></div></div>'+
  '<div class="crm-filter card">'+field('campaignq','Buscar por nombre o código','text',false,'maxlength="150"')+select('campaignstate','Estado',[['all','Todos'],...Object.entries(crmCampaignStates)])+'<button type="button" class="mini" id="campaignfilter">Buscar</button></div>'+
- (crmTeamAdmin()?'<button type="button" class="mini" id="campaignnew">Nueva campaña</button>':'')+
+ '<button type="button" class="mini" id="segmentsopen">Segmentos comerciales</button>'+ (crmTeamAdmin()?'<button type="button" class="mini" id="campaignnew">Nueva campaña</button>':'')+
  table(['Código','Campaña','Canal','Periodo','Presupuesto','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),esc(crmCampaignChannels[v.channel]),esc(v.start_date)+' – '+esc(v.end_date),eur(v.budget_cents),esc(crmCampaignStates[v.state]),'<button type="button" class="mini" data-campaign="'+v.id+'">Ver campaña</button>']))+
  '<div class="actionbar"><button type="button" class="mini" id="campaignprev">Anterior</button><span>'+d.count+' campañas</span><button type="button" class="mini" id="campaignnext">Siguiente</button></div>',null);
  $('save').classList.add('hidden');prefill({campaignq:filters.q||'',campaignstate:filters.state||'all'});
  $('campaignfilter').onclick=()=>{const state=$('f_campaignstate').value;crmCampaignList(base,{q:$('f_campaignq').value,...(state==='all'?{}:{state})})};
- if($('campaignnew'))$('campaignnew').onclick=()=>crmCampaignForm(base);
+ $('segmentsopen').onclick=()=>crmSegmentsList(base);if($('campaignnew'))$('campaignnew').onclick=()=>crmCampaignForm(base);
  $('campaignprev').disabled=offset===0;$('campaignnext').disabled=offset+d.page_size>=d.count;
  $('campaignprev').onclick=()=>crmCampaignList(base,filters,Math.max(0,offset-d.page_size));$('campaignnext').onclick=()=>crmCampaignList(base,filters,offset+d.page_size);
  $('fields').querySelectorAll('[data-campaign]').forEach(b=>b.onclick=()=>crmCampaignDetail(base,Number(b.dataset.campaign),filters,offset));
@@ -3297,5 +3297,68 @@ async function crmCampaignForm(base,v=null){
  return api(base+'/crm/campaigns'+(v?'/'+v.id:''),v?'PUT':'POST',v?{...x,revision:v.revision}:{...x,code:f.code});
  });
  prefill({name:v?.name||'',objective:v?.objective||'',channel:v?.channel||'mixta',start_date:v?.start_date||crmLocalDay(),end_date:v?.end_date||crmLocalDay(),budget:v?v.budget_cents/100:0,center_id:v?.center_id||0,owner_id:v?.owner_id||0,state:v?.state||'borrador'});
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+const crmSegmentAudience={clientes:'Clientes activos',prospectos:'Prospectos abiertos',ambos:'Clientes y prospectos'};
+const crmSegmentMethods={any:'Cualquiera',email:'Con correo',phone:'Con teléfono',both:'Con ambos'};
+const crmSegmentDefaults={audience:'ambos',q:'',city:'',province:'',country:'',source:'',prospect_state:'all',contact_method:'any',exclude_blocked:true};
+async function crmSegmentsList(base,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/segments?offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Segmentación comercial','<p class="notice">Los segmentos se recalculan al consultar. No son listas autorizadas de envío.</p><div class="actionbar"><button type="button" class="mini" id="segmentpreview">Previsualizar criterios</button>'+(crmTeamAdmin()?'<button type="button" class="mini" id="segmentnew">Nuevo segmento</button>':'')+'<button type="button" class="mini" id="segmentsback">Campañas</button></div>'+
+ table(['Código','Segmento','Destinatarios','Contacto','Estado','Ficha'],d.items.map(v=>[esc(v.code),esc(v.name),esc(crmSegmentAudience[v.criteria.audience]),esc(crmSegmentMethods[v.criteria.contact_method]),v.active?'Activo':'Inactivo','<button type="button" class="mini" data-segment="'+v.id+'">Ver segmento</button>']))+
+ '<div class="actionbar"><button type="button" class="mini" id="segmentprev">Anterior</button><span>'+d.count+' segmentos</span><button type="button" class="mini" id="segmentnext">Siguiente</button></div>',null);
+ $('save').classList.add('hidden');$('segmentsback').onclick=()=>crmCampaignList(base);
+ $('segmentpreview').onclick=()=>crmSegmentForm(base,null,true);if($('segmentnew'))$('segmentnew').onclick=()=>crmSegmentForm(base);
+ $('segmentprev').disabled=offset===0;$('segmentnext').disabled=offset+d.page_size>=d.count;
+ $('segmentprev').onclick=()=>crmSegmentsList(base,Math.max(0,offset-d.page_size));$('segmentnext').onclick=()=>crmSegmentsList(base,offset+d.page_size);
+ $('fields').querySelectorAll('[data-segment]').forEach(b=>b.onclick=()=>crmSegmentDetail(base,Number(b.dataset.segment),offset));
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+function crmSegmentFields(){
+ return select('audience','Tipo de destinatario',Object.entries(crmSegmentAudience))+field('q','Nombre o correo contiene','text',false,'maxlength="150"')+
+ field('city','Municipio (solo clientes)','text',false,'maxlength="150"')+field('province','Provincia (solo clientes)','text',false,'maxlength="150"')+field('country','País (solo clientes)','text',false,'maxlength="150"')+
+ field('source','Origen (solo prospectos)','text',false,'maxlength="150"')+select('prospect_state','Estado del prospecto',[['all','Cualquiera'],['nuevo','Nuevo'],['cualificado','Cualificado']])+
+ select('contact_method','Datos de contacto',Object.entries(crmSegmentMethods))+select('exclude_blocked','Prospectos marcados no contactar',[['true','Excluir'],['false','Mostrar bloqueados (solo revisión)']]);
+}
+function crmSegmentCriteria(f){return {audience:f.audience,q:f.q||'',city:f.city||'',province:f.province||'',country:f.country||'',source:f.source||'',prospect_state:f.prospect_state||'all',contact_method:f.contact_method,exclude_blocked:f.exclude_blocked==='true'}}
+function crmSegmentForm(base,v=null,previewOnly=false,initial=null){
+ if(base!==p()||(!previewOnly&&!crmTeamAdmin()))return;
+ modal(previewOnly?'Previsualizar criterios':v?'Editar segmento':'Nuevo segmento',
+ '<p class="notice">Todos los criterios se combinan con Y. Los filtros geográficos solo están disponibles para clientes; origen y estado, para prospectos. No se acredita consentimiento.</p>'+
+ (previewOnly?'':(v?'<p>Código: '+esc(v.code)+'</p>':field('code','Código','text',true,'maxlength="30"'))+field('name','Nombre','text',true,'maxlength="150"'))+
+ crmSegmentFields()+(previewOnly?'':select('active','Estado',[['true','Activo'],['false','Inactivo']])+field('reason','Motivo','text',true,'maxlength="500"')),
+ async f=>{
+ const x=crmSegmentCriteria(f);
+ if(previewOnly){return}
+ const d={name:f.name,criteria:x,active:f.active==='true',reason:f.reason};
+ return api(base+'/crm/segments'+(v?'/'+v.id:''),v?'PUT':'POST',v?{...d,revision:v.revision}:{...d,code:f.code});
+ });
+ prefill({...crmSegmentDefaults,...(initial||v?.criteria||{}),exclude_blocked:String((initial||v?.criteria||crmSegmentDefaults).exclude_blocked),name:v?.name||'',active:String(v?v.active:true)});
+ const sync=()=>{const a=$('f_audience').value;for(const k of ['city','province','country']){const el=$('f_'+k);el.disabled=a!=='clientes';if(el.disabled)el.value=''}for(const k of ['source','prospect_state']){const el=$('f_'+k);el.disabled=a!=='prospectos';if(el.disabled)el.value=k==='source'?'':'all'}};
+ $('f_audience').onchange=sync;
+ if(previewOnly){$('save').classList.add('hidden');const b=document.createElement('button');b.type='button';b.className='mini';b.textContent='Consultar candidatos';b.onclick=()=>{const f={};for(const k of Object.keys(crmSegmentDefaults))f[k]=$('f_'+k).value;crmSegmentPreview(base,crmSegmentCriteria(f))};$('fields').append(b)}
+ // Disabled form controls may be omitted by generic modal serialization; preserve defaults.
+ sync();
+}
+async function crmSegmentDetail(base,i,offset=0){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/segments/'+i);if(base!==p()||g!==modalGeneration)return;const v=d.segment,c=v.criteria;
+ modal(v.code+' · '+v.name,'<p class="notice">'+(v.active?'Activo':'Inactivo')+' · R'+v.revision+'</p>'+
+ table(['Criterio','Valor'],[['Destinatarios',esc(crmSegmentAudience[c.audience])],['Nombre/correo',esc(c.q||'—')],['Municipio',esc(c.city||'—')],['Provincia',esc(c.province||'—')],['País',esc(c.country||'—')],['Origen',esc(c.source||'—')],['Estado prospecto',esc(c.prospect_state)],['Datos contacto',esc(crmSegmentMethods[c.contact_method])],['Excluir no contactar',c.exclude_blocked?'Sí':'No']])+
+ '<div class="actionbar"><button type="button" class="mini" id="segmentview">Previsualizar candidatos</button>'+(crmTeamAdmin()?'<button type="button" class="mini" id="segmentedit">Editar</button>':'')+'<button type="button" class="mini" id="segmentback">Volver</button></div>'+
+ '<h3>Historial</h3>'+table(['Rev.','Nombre','Estado','Motivo','Registro'],d.history.map(e=>[e.revision,esc(e.name),e.active?'Activo':'Inactivo',esc(e.reason),esc(e.created)])),null);
+ $('save').classList.add('hidden');$('segmentview').onclick=()=>crmSegmentPreview(base,c,0,i);if($('segmentedit'))$('segmentedit').onclick=()=>crmSegmentForm(base,v);$('segmentback').onclick=()=>crmSegmentsList(base,offset);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+async function crmSegmentPreview(base,c,offset=0,id=null){
+ const g=++modalGeneration;try{
+ const d=id?await api(base+'/crm/segments/'+id+'/preview?offset='+offset):await api(base+'/crm/segments/preview?offset='+offset,'POST',c);if(base!==p()||g!==modalGeneration)return;
+ modal('Candidatos del segmento','<p class="notice">'+esc(d.note)+'</p><div class="cards"><div class="card kpi"><span>Clientes</span><strong>'+d.counts.cliente+'</strong></div><div class="card kpi"><span>Prospectos</span><strong>'+d.counts.prospecto+'</strong></div><div class="card kpi"><span>Total</span><strong>'+d.count+'</strong></div></div>'+
+ table(['Tipo','Nombre','Correo','Teléfono','Localización / origen','Comunicación'],d.items.map(v=>[v.kind==='cliente'?'Cliente':'Prospecto',esc(v.name),esc(v.email||'—'),esc(v.phone||'—'),esc(v.kind==='cliente'?[v.city,v.province,v.country].filter(Boolean).join(', '):v.source||'—'),v.communication_status==='blocked'?'Bloqueada':'No verificada']))+
+ '<div class="actionbar"><button type="button" class="mini" id="previewprev">Anterior</button><span>'+d.count+' candidatos</span><button type="button" class="mini" id="previewnext">Siguiente</button><button type="button" class="mini" id="previewback">Volver</button></div>',null);
+ $('save').classList.add('hidden');$('previewprev').disabled=offset===0;$('previewnext').disabled=offset+d.page_size>=d.count;
+ $('previewprev').onclick=()=>crmSegmentPreview(base,c,Math.max(0,offset-d.page_size),id);$('previewnext').onclick=()=>crmSegmentPreview(base,c,offset+d.page_size,id);$('previewback').onclick=()=>id?crmSegmentDetail(base,id):crmSegmentForm(base,null,true,c);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
