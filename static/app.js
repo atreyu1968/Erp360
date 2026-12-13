@@ -2581,7 +2581,7 @@ async function managementDashboardHome(base,year=null){
  const g=++modalGeneration,path=base+'/management/dashboard';
  try{const o=await api(path+'/options');if(base!==p()||g!==modalGeneration)return;
  const y=o.years.find(v=>v.id===year)||o.years[0],today=new Date().toISOString().slice(0,10);
- const end=y?y.end_date:today,start=y?y.start_date:today.slice(0,4)+'-01-01';
+ const end=y?(y.start_date<=today&&today<y.end_date?today:y.end_date):today,start=y?y.start_date:today.slice(0,4)+'-01-01';
  await managementDashboard(base,o,{start,end,...(y?{year_id:y.id}:{})});
  }catch(e){if(base===p())toast(e.message)}
 }
@@ -2615,7 +2615,7 @@ async function managementDashboard(base,o,filters){
  if($('f_year'))$('f_year').onchange=()=>{
  const y=o.years.find(v=>v.id===Number($('f_year').value));
  $('f_budget').replaceChildren(new Option('Sin presupuesto','none'),...o.budgets.filter(v=>v.year_id===y?.id).map(v=>new Option(v.code+' · '+v.name,v.id)));
- if(y){$('f_start').value=y.start_date;$('f_end').value=y.end_date}$('f_cut').value='';
+ if(y){$('f_start').value=y.start_date;$('f_end').value=y.start_date<=today&&today<y.end_date?today:y.end_date}$('f_cut').value='';
  };
  $('mdrun').onclick=()=>{if(!$('form').reportValidity())return;const next={start:$('f_start').value,end:$('f_end').value};
  if($('f_year')&&$('f_year').value!=='none')next.year_id=$('f_year').value;
@@ -2623,7 +2623,7 @@ async function managementDashboard(base,o,filters){
  if($('f_cut')&&$('f_cut').value!=='')next.as_of=$('f_cut').value;
  managementDashboard(base,o,next)};
  if($('mdaccount'))$('mdaccount').onclick=()=>go('Contabilidad');
- if($('mdbudget'))$('mdbudget').onclick=()=>managementExecution(base,Number(filters.budget_id),sections.budget.data.revision);
+ if($('mdbudget'))$('mdbudget').onclick=()=>managementExecution(base,Number(filters.budget_id),sections.budget.data.revision,{first:sections.budget.data.first,last:sections.budget.data.last,as_of:sections.budget.data.as_of});
  if($('mdprofit'))$('mdprofit').onclick=()=>managementProfitability(base,{start:d.start,end:d.end,batch_cut:sections.profitability.data.batch_cut});
  if($('mdtreasury'))$('mdtreasury').onclick=()=>go('Tesorería');
  if($('mdstock'))$('mdstock').onclick=()=>go('Almacenes');
