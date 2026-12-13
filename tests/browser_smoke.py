@@ -236,6 +236,11 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator('#mt')).to_have_text('Previsiones comerciales')
             page.locator('#close').click()
             expect(page.locator('#modal')).to_be_hidden()
+            expect(page.locator('#nav [aria-current="page"]')).to_have_text('CRM')
+            expect(page.locator('#activeview')).to_have_text('CRM')
+            expect(page.locator('#suiteversion')).to_contain_text('v0.11.0-beta.1')
+            expect(page.locator('.crm-shortcuts #crmdashboardopen')).to_be_visible()
+            assert page.locator('#nav [data-go="Nóminas"]').count()==1
             # Commercial executive dashboard: live charts and independent goal scope.
             page.locator('#crmdashboardopen').click()
             expect(page.locator('#mt')).to_have_text('Cuadro de mando comercial')

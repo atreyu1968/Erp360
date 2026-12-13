@@ -125,7 +125,7 @@ def logout(r:Request,response:Response):
 @app.get('/api/me')
 def me(r:Request):
     with db() as c:
-        u=auth(c,r);return {**dict(u),'companies':[{**x,'permissions':permissions(x)} for x in rows(c,'SELECT c.*,m.role,m.permissions FROM companies c JOIN memberships m ON c.id=m.company_id WHERE m.user_id=? ORDER BY c.name',(u['id'],))]}
+        u=auth(c,r);return {**dict(u),'version':app.version,'companies':[{**x,'permissions':permissions(x)} for x in rows(c,'SELECT c.*,m.role,m.permissions FROM companies c JOIN memberships m ON c.id=m.company_id WHERE m.user_id=? ORDER BY c.name',(u['id'],))]}
 @app.get('/api/companies')
 def companies(r:Request):
     with db() as c:u=auth(c,r);platform(u);return rows(c,'SELECT * FROM companies ORDER BY name')

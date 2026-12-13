@@ -25,3 +25,17 @@
 @media(max-width:600px){.crm-agenda-grid:not(.crm-agenda-single){grid-template-columns:minmax(0,1fr)}.crm-agenda-day{min-height:70px}.crm-day-outside{display:none}.crm-activity-card strong{font-size:14px}}
 
 .crm-team-roster{border:1px solid var(--line);border-radius:10px;padding:12px;max-height:240px;overflow:auto;min-width:0}.crm-team-roster .crm-check{white-space:normal;overflow-wrap:anywhere;padding:6px 0}.crm-team-roster legend{font-weight:600}
+
+/* Local Beta 3: grouped navigation and commercial command center */
+:root{--accent:#4f46d4;--muted:#59677d;--line:#dce3ee;--shadow:0 3px 14px #17243d0a}
+.dark{--accent:#a59bff;--muted:#b3bed1;--line:#344054;--shadow:none}
+.side{padding:18px 13px}.brand{padding-bottom:14px}.navlabel{margin:14px 12px 5px;color:#a6b3cd;letter-spacing:1.15px}.navitem{padding:9px 11px}.navitem.active{background:#5149cc}.local-indicator{display:inline-block;width:8px;height:8px;border-radius:50%;background:#75c9a7;margin-right:4px}
+.top-context{display:grid;min-width:100px;max-width:180px;flex-shrink:0;line-height:1.25}.top-context span{font-size:11px;color:var(--muted)}.top-context strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top .search{min-width:0}
+.crm-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-bottom:18px}
+.crm-shortcut{display:flex;align-items:center;gap:12px;text-align:left;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:13px;min-height:77px;min-width:0;box-shadow:var(--shadow)}
+.crm-shortcut>span:last-child{min-width:0}.crm-shortcut strong,.crm-shortcut small{display:block;overflow-wrap:anywhere}.crm-shortcut strong{font-size:13px}.crm-shortcut small{font-size:11px;color:var(--muted);margin-top:3px}.crm-shortcut:hover{border-color:var(--accent);box-shadow:0 2px 9px #5149cc18}
+.kpi strong{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8277ef;outline-offset:2px}
+@media(max-width:1050px){.top-context{display:none}}
+@media(max-width:760px){.crm-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.crm-shortcut{padding:10px;align-items:start;gap:8px;flex-direction:column}.crm-shortcut .tileicon{width:32px;height:32px}.crm-shortcut strong{font-size:12px}.crm-shortcut small{font-size:11px}.navitem{min-height:40px}}
+@media(prefers-reduced-motion:reduce){.side,.module,.crm-column{transition:none}.module:hover,.quick button:hover{transform:none}}
