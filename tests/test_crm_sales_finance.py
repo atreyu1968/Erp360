@@ -110,6 +110,36 @@ class FinancialTrace(base.V03):
   v=q(a,'POST',ep+'/preview',payload)
   rid=q(a,'POST',ep,{**payload,'preview_hash':v['preview_hash'],'confirm':True,'request_key':'crm-financial-receipt-001'})['id']
   t=fin()['treasury'];self.assertEqual((t['paid_cents'],t['pending_cents'],t['settlement_status']),(3000,7700,'parcial'))
+  # Verify server-side projections for a reader with gradually extended module access.
+  uid=q(a,'POST',pa+'/users',dict(email='financial-scope@example.org',password=base.PW,role='consulta'))['id']
+  reader=self.v
+  q(reader,'POST','/api/login',dict(email='financial-scope@example.org',password=base.PW))
+  rights={k:'none' for k in base.erp.MODULES}
+  rights.update(crm='read',clientes='read',ventas='read')
+  def refresh():q(a,'PUT',pa+'/users/'+str(uid),dict(role='consulta',permissions=rights))
+  def item():return q(reader,'GET',root)['items'][0]
+  refresh()
+  self.assertIsNone(item()['finance']);self.assertIsNone(item()['logistics'])
+  rights['facturacion']='read';refresh()
+  self.assertEqual(item()['finance']['preparation']['id'],prep)
+  self.assertIsNone(item()['finance']['external']);self.assertIsNone(item()['finance']['treasury'])
+  rights['contabilidad']='read';refresh()
+  self.assertEqual(item()['finance']['external']['id'],eid)
+  self.assertIsNone(item()['finance']['treasury'])
+  rights['tesoreria']='read';refresh()
+  self.assertEqual(item()['finance']['treasury']['paid_cents'],3000)
+  rights['almacen']='read';refresh()
+  self.assertIsNotNone(item()['logistics']['dispatch'])
+  q(reader,'GET',mp,status=403)
+  rights.update(gestion='read',compras='read');refresh()
+  self.assertEqual(q(reader,'GET',mp)['methods']['fifo']['margin_cents'],6000)
+  rights['tesoreria']='none';refresh()
+  self.assertIsNone(item()['finance']['treasury'])
+  rights['contabilidad']='none';refresh()
+  self.assertIsNone(item()['finance']['external'])
+  q(reader,'GET',mp,status=403)
+  rights['ventas']='none';refresh()
+  q(reader,'GET',root,status=403)
   rpath=ep+'/'+str(rid)+'/reverse';payload=dict(date=day,reference='CRM-RECT',reason='Rectificación')
   v=q(a,'POST',rpath+'/preview',payload)
   q(a,'POST',rpath,{**payload,'preview_hash':v['preview_hash'],'confirm':True,'request_key':'crm-financial-reversal-001'})
