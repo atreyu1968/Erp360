@@ -7,7 +7,7 @@ async function api(path,method='GET',data){let res=await fetch('/api'+path,{meth
 const company=()=>me?.companies.find(x=>x.id===co),p=()=>'/c/'+co,can=(...rs)=>rs.includes(company()?.role);function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hidden'),4200)}
 const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Nóminas':'nominas','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
 const access=(k,w=false)=>w?company()?.permissions?.[k]==='write':['read','write'].includes(company()?.permissions?.[k]);
-const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion','Intercambio laboral':'nominas_intercambio','Control de gestión':'gestion','Aprobación presupuestaria':'gestion_aprobacion','Contabilidad analítica':'analitica'};
+const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion','Intercambio laboral':'nominas_intercambio','Control de gestión':'gestion','Aprobación presupuestaria':'gestion_aprobacion','Contabilidad analítica':'analitica','Aprobación de repartos':'analitica_aprobacion'};
 const moduleVisible=m=>m==='Empresas'?me.platform:m==='Inicio'||(co&&(moduleKeys[m]?access(moduleKeys[m]):can('admin')));
 function tile(k,c){return `<span class="tileicon" style="--c:${c}">${icon(k)}</span>`}function nav(){let ms=modules.filter(m=>moduleVisible(m[0]));$('nav').innerHTML='<div class="navlabel">ESPACIO DE TRABAJO</div>'+ms.map(m=>`<button class="navitem ${active===m[0]?'active':''}" data-go="${m[0]}">${icon(m[2])}${m[0]}</button>`).join('')+'<div class="navlabel">EN DESARROLLO</div>'+pending.slice(0,7).map(m=>`<div class="navitem muted" title="No disponible en esta versión">${icon('clock')}${m}</div>`).join('');document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 async function boot(){try{me=await api('/me');$('auth').classList.add('hidden');$('shell').classList.remove('hidden');co=me.companies.some(c=>c.id===co)?co:me.companies[0]?.id??null;$('company').innerHTML=me.companies.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!co;if(co)$('company').value=co;go(!co&&me.platform?'Empresas':'Inicio')}catch(e){let setup;try{setup=(await api('/setup')).needed}catch(err){$('auth').classList.remove('hidden');$('auth').textContent=err.message;return} $('shell').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').innerHTML=`<div class="hero"><div><div class="eyebrow">BUSINESS SUITE</div><h1>ERP360</h1><p>${setup?'Configuración inicial':'Acceso seguro'}</p></div></div><h2>${setup?'Crear superadministrador':'Iniciar sesión'}</h2><form id="loginform">${field('email','Correo electrónico','email')}${field('password','Contraseña (mín. 12 caracteres)','password')}<p class="error" id="loginerror"></p><button class="primary">${setup?'Configurar instalación':'Acceder'}</button></form><p class="sub">${setup?'Realiza esta configuración en un equipo de confianza antes de exponer el servidor.':'ERP360 · Edición de desarrollo'}</p>`;$('loginform').onsubmit=async ev=>{ev.preventDefault();try{await api(setup?'/setup':'/login','POST',Object.fromEntries(new FormData(ev.target)));await boot()}catch(err){$('loginerror').textContent=err.message}}}}
@@ -2250,13 +2250,13 @@ async function analyticsLines(base,year,dim,offset=0){
  modal('Analítica · '+d.dimension.name,'<p class="notice">Partidas contabilizadas de los grupos 6 y 7. Las imputaciones se registran de manera independiente.</p>'+
  '<h3>Valores de la dimensión</h3>'+table(['Código','Denominación'],d.values.map(v=>[esc(v.code),esc(v.name)]))+
  (access('analitica',true)?'<button type="button" class="mini" id="anvalue">Nuevo valor</button>':'')+
- '<button type="button" class="mini" id="anreport">Informe conciliado</button>'+
+ '<button type="button" class="mini" id="anreport">Informe conciliado</button><button type="button" class="mini" id="anrules">Reglas de reparto</button><button type="button" class="mini" id="antree">Jerarquía de valores</button>'+
  '<h3>Partidas contables</h3>'+table(['Asiento','Fecha','Cuenta','Importe','Revisión','Acción'],d.items.map(v=>[v.number,esc(v.entry_date),esc(v.account_code),eur(v.account_code.startsWith('6')?v.debit-v.credit:v.credit-v.debit),v.revision,'<button type="button" class="mini" data-an-line="'+v.id+'">Imputación</button>']))+
  '<button type="button" class="mini" id="anprev">Anterior</button><button type="button" class="mini" id="annext">Siguiente</button><button type="button" class="mini" id="anback">Volver</button>',null);
  $('save').classList.add('hidden');$('anprev').disabled=offset===0;$('annext').disabled=!d.more;
  $('anprev').onclick=()=>analyticsLines(base,year,dim,Math.max(0,offset-100));$('annext').onclick=()=>analyticsLines(base,year,dim,offset+100);$('anback').onclick=()=>analyticsHome(base,year);
  if($('anvalue'))$('anvalue').onclick=()=>modal('Nuevo valor analítico',field('code','Código')+field('name','Denominación'),f=>api(path+'/dimensions/'+dim+'/values','POST',{code:f.code.trim().toUpperCase(),name:f.name}));
- $('anreport').onclick=()=>analyticsReport(base,year,dim);
+ $('anreport').onclick=()=>analyticsReport(base,year,dim);$('anrules').onclick=()=>analyticRules(base,year,dim);$('antree').onclick=()=>analyticTree(base,year,dim);
  $('fields').querySelectorAll('[data-an-line]').forEach(b=>b.onclick=()=>analyticsAllocation(base,year,dim,Number(b.dataset.anLine)));
  }catch(e){if(base===p())toast(e.message)}
 }
@@ -2301,5 +2301,80 @@ async function analyticsReport(base,year,dim,filters={}){
  $('save').classList.add('hidden');prefill({start:d.scope.start,end:d.scope.end,as_of:d.scope.as_of,allocation_cut:d.allocation_cut});
  $('anrun').onclick=()=>{if($('form').reportValidity())analyticsReport(base,year,dim,{start:$('f_start').value,end:$('f_end').value,as_of:$('f_as_of').value,allocation_cut:$('f_allocation_cut').value})};
  $('anreportback').onclick=()=>analyticsLines(base,year,dim);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+const analyticBases={percent:'Porcentaje (centésimas)',surface:'Superficie',workers:'Trabajadores',hours:'Horas',consumption:'Consumo',custom:'Otros pesos'};
+async function analyticTree(base,year,dim){
+ const g=++modalGeneration,path=base+'/management/rules/tree';
+ try{const d=await api(path+'?dimension_id='+dim);if(base!==p()||g!==modalGeneration)return;
+ const depth=new Map(),names=new Map(d.items.map(v=>[v.id,v.code+' · '+v.name]));
+ const result=d.items.map(v=>{const n=v.parent_id===null?0:(depth.get(v.parent_id)||0)+1;depth.set(v.id,n);return [esc('— '.repeat(n)+v.code+' · '+v.name),esc(names.get(v.parent_id)||'Raíz')]});
+ modal('Jerarquía analítica','<p class="notice">Los valores existentes son raíces. Los nuevos hijos conservan su relación histórica; todavía no se consolidan importes por niveles.</p>'+table(['Valor','Superior'],result)+
+ (access('analitica',true)&&d.items.length?'<button type="button" class="mini" id="anchild">Nuevo valor subordinado</button>':'')+'<button type="button" class="mini" id="antback">Volver</button>',null);
+ $('save').classList.add('hidden');$('antback').onclick=()=>analyticsLines(base,year,dim);
+ if($('anchild'))$('anchild').onclick=()=>modal('Nuevo valor subordinado',select('parent','Valor superior',d.items.map(v=>[v.id,v.code+' · '+v.name]))+field('code','Código')+field('name','Nombre'),f=>api(path,'POST',{dimension_id:dim,parent_id:Number(f.parent),code:f.code.trim().toUpperCase(),name:f.name}));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function analyticRules(base,year,dim,offset=0){
+ const g=++modalGeneration,path=base+'/management/rules';
+ try{const d=await api(path+'?dimension_id='+dim+'&offset='+offset);if(base!==p()||g!==modalGeneration)return;
+ modal('Reglas de reparto','<p class="notice">Aplicación explícita de reglas aprobadas a partidas sin historial de imputación. No se modifican los asientos.</p>'+
+ table(['Código','Revisión','Estado','Acción'],d.items.map(v=>[esc(v.code),v.revision,v.approved_by?'Aprobada':'Borrador','<button type="button" class="mini" data-rule="'+v.id+'">Ver regla</button>']))+
+ (access('analitica',true)?'<button type="button" class="primary" id="arnew">Nueva regla</button>':'')+
+ '<button type="button" class="mini" id="arprev">Anterior</button><button type="button" class="mini" id="arnext">Siguiente</button><button type="button" class="mini" id="arback">Volver</button>',null);
+ $('save').classList.add('hidden');$('arback').onclick=()=>analyticsLines(base,year,dim);
+ $('arprev').disabled=offset===0;$('arnext').disabled=d.items.length<100;
+ $('arprev').onclick=()=>analyticRules(base,year,dim,Math.max(0,offset-100));$('arnext').onclick=()=>analyticRules(base,year,dim,offset+100);
+ if($('arnew'))$('arnew').onclick=()=>analyticRuleEdit(base,year,dim);
+ $('fields').querySelectorAll('[data-rule]').forEach(b=>b.onclick=()=>analyticRuleDetail(base,year,dim,Number(b.dataset.rule)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function analyticRuleEdit(base,year,dim,old=null){
+ const g=++modalGeneration,path=base+'/management/rules';
+ try{const o=await api(path+'/options?dimension_id='+dim);if(base!==p()||g!==modalGeneration)return;
+ if(!o.values.length||!o.accounts.length){toast('Crea valores analíticos y cuentas de grupos 6/7');return}
+ let next=0;const v=old?.rule||{};
+ modal(old?'Nueva revisión de regla':'Nueva regla de reparto',(old?'':field('code','Código'))+field('name','Nombre')+
+ select('account_id','Cuenta exacta',o.accounts.map(a=>[a.id,a.code+' · '+a.name]))+
+ select('basis','Criterio',Object.entries(analyticBases))+field('valid_from','Válida desde','date')+field('valid_to','Válida hasta','date')+
+ '<p class="notice">Pesos enteros positivos. Para porcentajes, 60 % = 6000; suma obligatoria 10000. Para otras magnitudes usa pesos proporcionales con la misma unidad y escala.</p><div id="arrows"></div><button type="button" class="mini" id="aradd">Añadir destino</button>',f=>{
+ const weights=[...$('arrows').querySelectorAll('[data-ar-row]')].map(row=>{const n=row.dataset.arRow;return {value_id:Number($('f_arv'+n).value),weight:Number($('f_arw'+n).value)}});
+ return api(path,'POST',{dimension_id:dim,code:old?old.code:f.code.trim().toUpperCase(),revision:old?old.revision:0,rule:{name:f.name,account_id:Number(f.account_id),basis:f.basis,valid_from:f.valid_from,valid_to:f.valid_to,weights}});
+ });
+ prefill(v);
+ function add(w={}){
+ if($('arrows').children.length>=100){toast('Máximo de 100 destinos');return}
+ const n=next++,row=document.createElement('div');row.dataset.arRow=n;row.className='recordgrid';
+ row.innerHTML=select('arv'+n,'Destino',o.values.map(a=>[a.id,a.code+' · '+a.name]))+field('arw'+n,'Peso entero','number',true,'min="1" max="1000000000" step="1"')+'<button type="button" class="mini" data-arremove>Quitar</button>';
+ $('arrows').append(row);if(w.value_id)$('f_arv'+n).value=w.value_id;if(w.weight)$('f_arw'+n).value=w.weight;row.querySelector('[data-arremove]').onclick=()=>row.remove();
+ }
+ (v.weights||[{}]).forEach(add);$('aradd').onclick=()=>add();
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function analyticRuleDetail(base,year,dim,i){
+ const g=++modalGeneration,path=base+'/management/rules';
+ try{const d=await api(path+'/'+i),o=await api(path+'/options?dimension_id='+dim);if(base!==p()||g!==modalGeneration)return;
+ const v=d.rule,names=new Map(o.values.map(a=>[a.id,a.code+' · '+a.name]));
+ modal('Regla '+d.code+' · R'+d.revision,'<p>'+esc(v.name)+' · '+esc(analyticBases[v.basis])+' · '+esc(v.valid_from)+' / '+esc(v.valid_to)+'</p><p>Cuenta ID: '+v.account_id+' · '+(d.approval?'Aprobada':'Borrador')+'</p>'+
+ table(['Destino','Peso'],v.weights.map(w=>[esc(names.get(w.value_id)||String(w.value_id)),w.weight]))+
+ (access('analitica',true)?'<button type="button" class="mini" id="arrev">Nueva revisión</button>':'')+
+ (!d.approval&&!d.own&&access('analitica_aprobacion',true)?'<button type="button" class="mini" id="arapprove">Aprobar regla</button>':'')+
+ (d.approval?field('start','Desde','date')+field('end','Hasta','date')+'<button type="button" class="mini" id="arpreview">Previsualizar reparto</button>':'')+
+ '<button type="button" class="mini" id="ardback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({start:v.valid_from,end:v.valid_to});$('ardback').onclick=()=>analyticRules(base,year,dim);
+ if($('arrev'))$('arrev').onclick=()=>analyticRuleEdit(base,year,dim,d);
+ if($('arapprove'))$('arapprove').onclick=()=>modal('Aprobar regla',field('reason','Motivo'),f=>api(path+'/'+i+'/approve','POST',{digest:d.digest,reason:f.reason}));
+ if($('arpreview'))$('arpreview').onclick=()=>{if($('form').reportValidity())analyticRulePreview(base,year,dim,i,{year_id:year,start:$('f_start').value,end:$('f_end').value})};
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function analyticRulePreview(base,year,dim,i,scope){
+ const g=++modalGeneration,path=base+'/management/rules/'+i;
+ try{const d=await api(path+'/preview','POST',scope);if(base!==p()||g!==modalGeneration)return;const x=d.snapshot,allow=access('analitica',true)&&x.items.length>0;
+ modal('Previsualización de reparto','<p>Partidas nuevas: '+x.items.length+' · Omitidas con historial: '+x.skipped_existing+'</p>'+
+ table(['Partida ID','Importe','Destinos'],x.items.map(v=>[v.line_id,eur(v.signed_cents),v.items.map(w=>w.value_id+': '+eur(w.cents)).join(' · ')]))+
+ (allow?field('reason','Motivo')+'<label><input id="arconfirm" type="checkbox" required> Confirmo aplicar las imputaciones revisadas.</label>':'')+'<button type="button" class="mini" id="arpback">Volver</button>',
+ allow?f=>{if(!$('arconfirm').checked)throw Error('Confirma el reparto');return api(path+'/apply','POST',{...scope,digest:d.digest,reason:f.reason,confirm:true})}:null);
+ if(!allow)$('save').classList.add('hidden');$('arpback').onclick=()=>analyticRuleDetail(base,year,dim,i);
  }catch(e){if(base===p())toast(e.message)}
 }

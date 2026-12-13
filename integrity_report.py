@@ -551,6 +551,21 @@ def inspect(path):
                 results['analytic_integrity'].append({'event_id':v['id']})
         results['analytic_sequence']=[dict(x) for x in c.execute("""SELECT company_id,dimension_id,line_id FROM analytic_allocations
             GROUP BY company_id,dimension_id,line_id HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        from management_allocations import verified as rule_verified,verify_batch as rule_batch_verified
+        results['analytic_rule_integrity']=[]
+        for r in c.execute('SELECT * FROM analytic_rules'):
+            try:
+                rule_verified(c,r)
+                a=c.execute('SELECT actor FROM analytic_rule_approvals WHERE company_id=? AND rule_id=?',(r['company_id'],r['id'])).fetchone()
+                if a and a['actor']==r['actor']:raise ValueError()
+            except Exception:
+                results['analytic_rule_integrity'].append({'rule_id':r['id']})
+        results['analytic_rule_sequence']=[dict(x) for x in c.execute("""SELECT company_id,dimension_id,code FROM analytic_rules
+            GROUP BY company_id,dimension_id,code HAVING MIN(revision)<>1 OR MAX(revision)<>COUNT(*)""")]
+        results['analytic_rule_batch_integrity']=[]
+        for b in c.execute('SELECT * FROM analytic_rule_batches'):
+            try:rule_batch_verified(c,b)
+            except Exception:results['analytic_rule_batch_integrity'].append({'batch_id':b['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':

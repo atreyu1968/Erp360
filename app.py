@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.10.0-alpha.2',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.10.0-alpha.3',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -37,7 +37,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>91:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>92:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -75,12 +75,12 @@ def role(c,u,co,allowed=None):
     m=c.execute('SELECT role FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co)).fetchone()
     if not m or (allowed and m['role'] not in allowed):raise HTTPException(403,'Acceso no autorizado a esta empresa u operación')
     return m['role']
-MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas','nominas_aprobacion','nominas_intercambio','gestion','gestion_aprobacion','analitica')
+MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas','nominas_aprobacion','nominas_intercambio','gestion','gestion_aprobacion','analitica','analitica_aprobacion')
 def permissions(m):
     rr=m['role']
     if rr=='admin':return {k:'write' for k in MODULES}
     if m['permissions'] is not None:return {k:json.loads(m['permissions']).get(k,'none') for k in MODULES}
-    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none';d['tesoreria']='none';d['rrhh']='none';d['rrhh_privado']='none';d['nominas']='none';d['nominas_aprobacion']='none';d['nominas_intercambio']='none';d['gestion']='none';d['gestion_aprobacion']='none';d['analitica']='none'
+    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none';d['tesoreria']='none';d['rrhh']='none';d['rrhh_privado']='none';d['nominas']='none';d['nominas_aprobacion']='none';d['nominas_intercambio']='none';d['gestion']='none';d['gestion_aprobacion']='none';d['analitica']='none';d['analitica_aprobacion']='none'
     for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos','compras','almacen'),'consulta':()}[rr]:d[k]='write'
     return d
 def permit(c,u,co,k,write=False):
@@ -400,4 +400,6 @@ from management_budgets import register_budgets
 register_budgets(globals())
 from management_analytics import register_analytics
 register_analytics(globals())
+from management_allocations import register_rules
+register_rules(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
