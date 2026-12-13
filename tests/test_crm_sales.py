@@ -26,8 +26,29 @@ class SalesTrace(base.V03):
   self.assertTrue(first['consistent'])
   self.assertEqual(first['documents'][0]['total_cents'],21400)
   ids=[j]
+  convert=root+'/'+str(j)+'/convert'
+  q(a,'POST',convert,dict(revision=1,source_id=other_quote,reason='Ajeno'),status=404)
+  q(a,'POST',convert,dict(revision=2,source_id=j,reason='Obsoleto'),status=409)
   for k in ('pedido','albaran','factura_borrador'):
-   ids.append(q(a,'POST',pa+'/documents/'+str(ids[-1])+'/convert',{})['id'])
+   payload=dict(revision=1,source_id=ids[-1],reason='Avanzar cadena')
+   result=q(a,'POST',convert,payload)
+   self.assertFalse(result['repeated'])
+   self.assertEqual(q(a,'POST',convert,payload),dict(id=result['id'],repeated=True))
+   ids.append(result['id'])
+  q(a,'POST',convert,dict(revision=1,source_id=ids[-1],reason='No emitir'),status=422)
+  self.assertIsNone(q(a,'GET',root)['items'][0]['logistics']['dispatch'])
+  w=q(a,'POST',pa+'/warehouses',dict(code='CRM',name='Almacén CRM'))['id']
+  q(a,'POST',pa+'/stock-move',dict(kind='entrada',warehouse_id=w,product_id=product,quantity='5',unit_cost='50',reason='Existencias de prueba'))
+  q(a,'POST',pa+'/documents/'+str(ids[1])+'/reserve',dict(warehouse_id=w,trace_mode='ordinary'))
+  l=q(a,'GET',root)['items'][0]['logistics']
+  self.assertTrue(l['active_reservation'])
+  self.assertIsNone(l['dispatch'])
+  q(a,'POST',pa+'/documents/'+str(ids[2])+'/dispatch',dict(warehouse_id=w,trace_mode='ordinary'))
+  l=q(a,'GET',root)['items'][0]['logistics']
+  self.assertFalse(l['active_reservation'])
+  self.assertEqual(l['dispatch']['movements'][0]['dispatched_qty'],2000)
+  self.assertEqual(l['dispatch']['movements'][0]['returned_qty'],0)
+  self.assertEqual(q(a,'GET',op+'/'+str(i))['opportunity']['stage'],'deteccion')
   trace=q(a,'GET',root)['items'][0]['documents']
   self.assertEqual([x['kind'] for x in trace],['presupuesto','pedido','albaran','factura_borrador'])
   self.assertEqual([x['id'] for x in trace],ids)
@@ -39,7 +60,10 @@ class SalesTrace(base.V03):
   q(v,'POST','/api/login',{'email':'crm-sales@example.org','password':base.PW})
   q(v,'GET',root,status=403)
   per['ventas']='read';q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
-  self.assertEqual(q(v,'GET',root)['count'],1)
+  read=q(v,'GET',root)
+  self.assertEqual(read['count'],1)
+  self.assertFalse(read['logistics_access'])
+  self.assertIsNone(read['items'][0]['logistics'])
   q(v,'POST',root2,d,status=403)
   q(a,'PUT',pa+'/crm/scope-policy',dict(mode='assigned',revision=0,reason='Restringir'))
   q(v,'GET',root,status=404)
