@@ -79,14 +79,17 @@ def configure(co:int,i:int,r:Request,d:dict):
         else:
             c.execute('UPDATE hr_portal_accounts SET username=?,password_hash=?,enabled=?,revision=revision+1,failures=0,locked_until=0 WHERE company_id=? AND worker_id=?',(n,ph,int(enabled),co,i))
         c.execute('DELETE FROM hr_portal_sessions WHERE company_id=? AND worker_id=?',(co,i))
+        c.execute('DELETE FROM hr_portal_mfa WHERE company_id=? AND worker_id=? AND enabled=0',(co,i))
         audit(c,u,co,'hr.portal.configure',i)
         return {'ok':True}
 def login(d:dict,response:Response):
+    from hr_security import login_limit,mfa,verify_factor
     n=username(d.get('username'));p=d.get('password')
     if not isinstance(p,str) or len(p)>128:raise HTTPException(401,'Credenciales incorrectas')
     failure=JSONResponse({'detail':'Credenciales incorrectas o acceso no disponible'},status_code=401)
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
+        if not login_limit(c):return JSONResponse({'detail':'Acceso temporalmente limitado'},status_code=429)
         x=c.execute("""SELECT a.*,w.active FROM hr_portal_accounts a JOIN hr_workers w ON w.company_id=a.company_id AND w.id=a.worker_id WHERE a.username=?""",(n,)).fetchone()
         t=int(time.time())
         if x and x['locked_until']>t:return failure
@@ -94,7 +97,7 @@ def login(d:dict,response:Response):
         valid=hmac.compare_digest(password(p,expected.split(':')[0]),expected)
         if not x:return failure
         args=(x['company_id'],x['worker_id'])
-        if not valid or not x['enabled'] or not x['active']:
+        if not valid or not x['enabled'] or not x['active'] or not verify_factor(c,mfa(c,*args),d.get('code')):
             failures=x['failures']+1
             c.execute('UPDATE hr_portal_accounts SET failures=?,locked_until=? WHERE company_id=? AND worker_id=?',(0 if failures>=5 else failures,t+300 if failures>=5 else 0,*args))
             return failure

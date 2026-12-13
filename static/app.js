@@ -1510,11 +1510,11 @@ async function hrPortalAccount(base,w,allow){
  try{
  const d=await api(path);if(base!==p()||token!==modalGeneration)return;
  modal('Cuenta del portal · '+w.code,'<p class="notice">Acceso separado al <a href="/worker" target="_blank" rel="noopener">portal del trabajador</a>. Cada cambio revoca las sesiones anteriores. Solo datos ficticios.</p>'+
- field('username','Usuario','text',true,'minlength="4" maxlength="80" autocomplete="off"')+
+ (allow&&d.revision>=0?'<button type="button" class="mini" id="hrportalrevoke">Revocar sesiones</button>':'')+field('username','Usuario','text',true,'minlength="4" maxlength="80" autocomplete="off"')+
  select('enabled','Estado',[['1','Habilitada'],['0','Deshabilitada']])+
  (allow?field('password',d.revision<0?'Contraseña inicial':'Nueva contraseña (vacío = conservar)','password',d.revision<0,'minlength="12" maxlength="128" autocomplete="new-password"'):''),
  allow?f=>api(path,'PUT',{username:f.username,enabled:f.enabled==='1',password:f.password||'',revision:d.revision}):null);
- prefill({username:d.username,enabled:d.enabled?'1':'0'});
+ prefill({username:d.username,enabled:d.enabled?'1':'0'});if($('hrportalrevoke'))$('hrportalrevoke').onclick=()=>modal('Revocar sesiones del portal','<p>El trabajador deberá identificarse nuevamente.</p>',()=>api(path+'/revoke','POST',{}));
  if(!allow){$('save').classList.add('hidden');$('fields').querySelectorAll('input,select').forEach(e=>e.disabled=true)}
  }catch(e){if(base===p())toast(e.message)}
 }
