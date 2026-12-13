@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 import deploy
 
-ACTIONS={'start','backup','check','backup-policy','recover','restore'}
+ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unattended'}
 
 def command(root,action,*args):
     root=Path(root).resolve()
@@ -84,7 +84,8 @@ def main():
         try:
             s=status(root)
             own=server is not None and server.poll() is None
-            service=('Parada solicitada' if stopping else ('Proceso propio · responde HTTP' if probe(network(root)['port']) else 'Proceso propio · esperando HTTP')) if own else ('Bloqueo ocupado (proceso externo o mantenimiento)' if s['occupied'] else 'Bloqueo libre')
+            auto=deploy.unattended_state(root) if s['occupied'] else None
+            service=('Parada solicitada' if stopping else ('Proceso propio · responde HTTP' if probe(network(root)['port']) else 'Proceso propio · esperando HTTP')) if own else (('Autónomo · responde HTTP' if probe(auto['port']) else 'Autónomo · sin respuesta HTTP') if auto else ('Bloqueo ocupado (proceso externo o mantenimiento)' if s['occupied'] else 'Bloqueo libre'))
             state.set(f"Versión {s['version']} · Esquema {s['schema']} · "+service+' · '+('Base existente' if s['database_exists'] else 'Sin base inicializada'))
             return s
         except Exception as e:
@@ -145,6 +146,8 @@ def main():
         except (OSError,ValueError,RuntimeError) as e:messagebox.showerror('ERP360',str(e))
     def open_erp():
         webbrowser.open('http://127.0.0.1:'+str(network(root)['port']))
+    def stop_auto():
+        if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def choose_backup():
         return filedialog.askopenfilename(parent=window,initialdir=root/'backups',title='Seleccionar copia de seguridad',filetypes=[('SQLite','*.sqlite3 *.db'),('Todos','*.*')])
     def recover():
@@ -165,7 +168,7 @@ def main():
         execute('backup-policy','--interval-hours',h,'--keep',k)
     def add(text,fn,n):
         b=ttk.Button(actions,text=text,command=fn);b.grid(row=n//3,column=n%3,sticky='ew',padx=4,pady=4);buttons.append(b)
-    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]):add(label,fn,n)
+    for n,(label,fn) in enumerate([('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]):add(label,fn,n)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local (HTTP)',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)

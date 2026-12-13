@@ -150,4 +150,28 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
         assert server.returncode==0
     assert not admin.status(target)['occupied']
     assert not admin.probe(port)
-    print('Installation, restore, reversal, administration and managed HTTP lifecycle verified')
+    # Autonomous process has no stdin controller and leaves a persistent log.
+    assert (target/'server_task.py').is_file() and (target/'SERVIDOR_WINDOWS.bat').is_file()
+    assert run(target/'deploy.py','stop-unattended',target,False).returncode!=0
+    with subprocess.Popen([sys.executable,str(target/'server_task.py'),'--target',str(target)],cwd=target,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT) as server:
+        try:
+            deadline=time.monotonic()+45
+            while not admin.probe(port) and server.poll() is None and time.monotonic()<deadline:time.sleep(.25)
+            assert server.poll() is None and admin.probe(port)
+            state=target/'server-state.json'
+            assert state.is_file()
+            # A request bearing another launch token must be ignored.
+            (target/'server-stop.json').write_text(json.dumps({'token':'0'*64}),encoding='utf-8')
+            time.sleep(.6)
+            assert server.poll() is None and admin.probe(port)
+        finally:
+            if server.poll() is None:
+                run(target/'deploy.py','stop-unattended',target)
+                server.wait(timeout=45)
+        assert server.returncode==0
+    assert not admin.status(target)['occupied'] and not admin.probe(port)
+    assert not (target/'server-state.json').exists()
+    assert not (target/'server-stop.json').exists()
+    logs=list((target/'logs').glob('server-*.log'))
+    assert len(logs)==1 and 'ERP360 salida: 0' in logs[0].read_text(encoding='utf-8')
+    print('Installation, restore, managed and unattended server lifecycles verified')

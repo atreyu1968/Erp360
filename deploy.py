@@ -1,5 +1,5 @@
 """Versioned local/server installation. Run only on a trusted host."""
-import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, venv
+import argparse, contextlib, datetime, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, venv
 from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
@@ -227,7 +227,7 @@ def install(root):
             if copy:snapshot(copy,check)
             verify(release,check)
         # Activate only after the isolated migration and integrity checks succeed.
-        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat'):
+        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat','server_task.py','SERVIDOR_WINDOWS.bat'):
             shutil.copy2(source/filename,root/filename)
         shutil.copy2(source/'deploy.py',root/'deploy.next.py')
         os.replace(root/'deploy.next.py',root/'deploy.py')
@@ -237,12 +237,36 @@ def install(root):
     print('Instalación preparada:',root,'·',version,flush=True)
     print('Inicia con: python "'+str(root/'deploy.py')+'" start --target "'+str(root)+'"',flush=True)
 
-def start(root,host,port,secure,managed=False):
+def unattended_state(root):
+    path=root/'server-state.json'
+    if not path.is_file():return None
+    d=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(d,dict) or set(d)!={'token','host','port'} or not isinstance(d['token'],str) or not re.fullmatch(r'[0-9a-f]{64}',d['token']) or d['host'] not in ('127.0.0.1','0.0.0.0') or type(d['port']) is not int or not 1<=d['port']<=65535:
+        raise RuntimeError('Estado autónomo inválido')
+    return d
+
+def stop_unattended(root):
+    # No PID signalling, no network control port. A request for an old token
+    # cannot stop a later launch. This directory must be restricted to admins.
+    try:
+        with locked(root):pass
+    except RuntimeError:
+        d=unattended_state(root)
+        if d is None:raise RuntimeError('No consta un servidor autónomo activo')
+        write_json(root/'server-stop.json',{'token':d['token']})
+        print('Parada autónoma solicitada; espera la liberación del bloqueo.',flush=True)
+        return
+    raise RuntimeError('No hay servidor autónomo en ejecución')
+
+def start(root,host,port,secure,managed=False,unattended=False):
     release,m=active(root);db=database(root)
     old=schema(db)
     if old is not None and old>m['schema']:raise RuntimeError('La base pertenece a una versión posterior; arranque rechazado')
     if old is not None and old<m['schema']:backup(root)
     verify(release,db)
+    if unattended and host=='0.0.0.0':
+        with contextlib.closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True)) as c:
+            if not c.execute('SELECT 1 FROM users LIMIT 1').fetchone():raise RuntimeError('Configura primero ERP360 en modo local')
     if host not in ('127.0.0.1','localhost','::1'):
         print('AVISO: limita el acceso a la LAN de confianza; para redes externas utiliza proxy HTTPS y cookie segura.',flush=True)
     print(f'ERP360 {m["version"]} · {host}:{port}',flush=True)
@@ -252,20 +276,30 @@ def start(root,host,port,secure,managed=False):
         worker=threading.Thread(target=automatic_loop,args=(root,release,m,d,stop),name='erp360-backups')
         worker.start()
     try:
-        cmd=[str(py(release)),str(release/'server_runner.py')] if managed else [str(py(release)),'-m','uvicorn','app:app']
+        cmd=[str(py(release)),str(release/'server_runner.py')] if managed or unattended else [str(py(release)),'-m','uvicorn','app:app']
+        if unattended:
+            token=secrets.token_hex(32)
+            (root/'server-stop.json').unlink(missing_ok=True)
+            write_json(root/'server-state.json',{'token':token,'host':host,'port':port})
+            cmd.extend(['--stop-file',str(root/'server-stop.json'),'--token',token])
         subprocess.run([*cmd,'--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
     finally:
         stop.set()
         if worker:worker.join()
+        if unattended:
+            (root/'server-state.json').unlink(missing_ok=True)
+            (root/'server-stop.json').unlink(missing_ok=True)
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover','restore','backup-policy','backup-due','stop-unattended'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
-    parser.add_argument('--managed',action='store_true',help='Canal de parada por stdin; solo para el centro local')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--managed',action='store_true',help='Canal de parada por stdin; solo para el centro local')
+    mode.add_argument('--unattended',action='store_true',help='Servidor autónomo; parada mediante fichero local')
     parser.add_argument('--source',type=Path,help='Copia de origen para recover o restore')
     parser.add_argument('--confirm-restore',action='store_true',help='Autoriza reemplazar la base activa por la copia seleccionada')
     parser.add_argument('--output',type=Path,help='Nuevo fichero de recuperación para recover')
@@ -284,14 +318,17 @@ def main():
         parser.error('--output requiere recover')
     if args.action!='restore' and args.confirm_restore:
         parser.error('--confirm-restore requiere restore')
-    if args.managed and args.action!='start':parser.error('--managed requiere start')
+    if (args.managed or args.unattended) and args.action!='start':parser.error('El modo de servidor requiere start')
+    if args.unattended and args.host not in ('127.0.0.1','0.0.0.0'):parser.error('Modo autónomo: dirección no admitida')
     if not 1<=args.port<=65535:parser.error('Puerto inválido')
     try:
+        if args.action=='stop-unattended':
+            active(root);stop_unattended(root);return 0
         with locked(root):
             if args.action=='install':
                 if root==SOURCE or not (SOURCE/'app.py').is_file():raise RuntimeError('Ejecuta install desde una distribución y elige otro directorio de destino')
                 install(root)
-            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie,args.managed)
+            elif args.action=='start':start(root,args.host,args.port,args.secure_cookie,args.managed,args.unattended)
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)
