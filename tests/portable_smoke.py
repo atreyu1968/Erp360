@@ -19,6 +19,9 @@ def exercise(root,initialize):
     if initialize:
         run('-c',"import app; app.init(); c=app.sqlite3.connect(app.DB); c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',('Portable','CI','IGIC')); c.commit(); c.close()",cwd=release)
     run('-c',"import sqlite3,os; c=sqlite3.connect(os.environ['ERP_DB']); assert c.execute('SELECT name FROM companies').fetchone()[0]=='Portable'; c.close()")
+    audit=json.loads((release/'INSTALLED-COMPONENTS.json').read_text(encoding='utf-8'))
+    assert audit['environment_ok'] and not audit['commercial_clearance']
+    run(root/'deploy.py','runtime-audit','--target',root)
     run(root/'deploy.py','check','--target',root)
     run(root/'deploy.py','backup','--target',root)
     with socket.socket() as sock:
