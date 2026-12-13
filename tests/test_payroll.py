@@ -126,6 +126,31 @@ class Payroll(base.V03):
   self.assertEqual(saved_calc['totals']['net_cents'],131273)
   self.assertEqual(saved_calc['totals']['employer_cost_cents'],165026)
   self.assertFalse(q(a,'GET',calc)['outdated'])
+  adj=path+'/'+str(i)+'/adjustment-estimates'
+  extra={'kind':'extra','mode':'separate','start':'2025-01-01','end':'2025-03-31','eligible_days':45,'full_cents':150000,'reference':'Paga ficticia'}
+  arrears={'kind':'arrears','origin_month':'2025-02','eligible_days':14,'old_cents':150000,'new_cents':160001,'reference':'Diferencia ficticia'}
+  ad={'revision':0,'items':[extra,arrears]}
+  q(a,'POST',adj,{**ad,'items':[extra,{**extra,'mode':'prorated'}]},422)
+  q(a,'POST',adj,{**ad,'items':[{**extra,'eligible_days':91}]},422)
+  q(a,'POST',adj,{**ad,'items':[{**arrears,'origin_month':'2025-03'}]},422)
+  q(a,'POST',adj,{**ad,'items':[{**arrears,'old_cents':True}]},422)
+  q(b,'POST',adj,ad,403)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   ar=list(pool.map(lambda _:a.post(adj,json=ad),range(2)))
+  self.assertEqual(sorted(r.status_code for r in ar),[200,409])
+  saved_adj=q(a,'GET',adj)['estimate']
+  self.assertEqual(saved_adj['extra_cents'],75000)
+  self.assertEqual(saved_adj['arrears_cents'],5001)
+  self.assertFalse(saved_adj['included_in_payroll'])
+  self.assertEqual(q(a,'GET',calc)['calculation'],saved_calc)
+  self.assertFalse(q(a,'GET',calc)['outdated'])
+  q(a,'POST',adj,{'revision':1,'items':[{**arrears,'old_cents':160001,'new_cents':150000}]})
+  self.assertEqual(q(a,'GET',adj)['estimate']['arrears_cents'],-5001)
+  self.assertEqual(q(a,'GET',adj+'?revision=1')['estimate'],saved_adj)
+  q(b,'GET',pb+'/payroll/'+str(i)+'/adjustment-estimates',status=404)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_adjustment_estimates')
+
   q(a,'POST',wh,{**wd,'revision':1,'payment_date':'2026-01-01','rate_bp':0})
   self.assertTrue(q(a,'GET',calc)['outdated'])
   q(a,'POST',calc,{**cd,'revision':1,'withholding_revision':2})
@@ -150,6 +175,8 @@ class Payroll(base.V03):
 
   q(b,'GET',inputs,status=403)
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
+  q(a,'POST',adj,{'revision':2,'items':[]},409)
+  self.assertTrue(q(a,'GET',adj)['outdated'])
   q(a,'PUT',inputs,{'revision':3,'items':[]},409)
   q(a,'POST',sim,{**sd,'revision':1,'input_revision':3},409)
   q(a,'POST',wh,{**wd,'revision':2,'input_revision':3},409)
