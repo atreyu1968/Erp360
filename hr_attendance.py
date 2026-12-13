@@ -66,7 +66,7 @@ def record_event(c,u,co,i,w,d,source):
     # Preserve the entry center throughout a session even if reassigned meanwhile.
     z=w['center_id'] if k=='in' else last['center_id']
     t=now().isoformat(timespec='microseconds')
-    if last and t<last['occurred']:raise HTTPException(409,'Reloj del servidor retrocedido')
+    if last and (t<last['occurred'] or t<c.execute('SELECT effective_at FROM hr_effective_attendance WHERE id=?',(last['id'],)).fetchone()[0]):raise HTTPException(409,'Reloj del servidor retrocedido')
     j=c.execute('INSERT INTO hr_attendance_events(company_id,worker_id,center_id,ordinal,kind,occurred,actor,request_key,source) VALUES(?,?,?,?,?,?,?,?,?)',
       (co,i,z,ordinal+1,k,t,u['id'],key,source)).lastrowid
     audit(c,u,co,'hr.attendance.'+k,j)
@@ -92,9 +92,9 @@ def summary(co:int,i:int,r:Request,start:str,end:str,zone:str='Atlantic/Canary')
     except (ValueError,OverflowError,KeyError):raise HTTPException(422,'Fecha o zona no disponible')
     with db() as c:
         c.execute('BEGIN');access(c,r,co);worker(c,co,i)
-        events=rows(c,'SELECT kind,occurred FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND occurred<? ORDER BY ordinal',(co,i,hi.isoformat(timespec='microseconds')))
+        events=rows(c,'SELECT kind,effective_at occurred FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND effective_at<? ORDER BY ordinal',(co,i,hi.isoformat(timespec='microseconds')))
         # Include first following event to close a work interval crossing the cutoff.
-        after=c.execute('SELECT kind,occurred FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND occurred>=? ORDER BY ordinal LIMIT 1',(co,i,hi.isoformat(timespec='microseconds'))).fetchone()
+        after=c.execute('SELECT kind,effective_at occurred FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND effective_at>=? ORDER BY ordinal LIMIT 1',(co,i,hi.isoformat(timespec='microseconds'))).fetchone()
         try:seconds,status=calculate(events,lo,hi)
         except ValueError:raise HTTPException(409,'Historial incoherente')
         if after and status in ('in','resume'):

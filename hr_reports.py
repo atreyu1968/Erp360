@@ -42,10 +42,10 @@ def compute(c,co,start,end,zone,center_id=None):
     out=[];event_count=0;ends=[]
     for w in workers:
         i=w['id'];args=(co,i)
-        ev=rows(c,'SELECT kind,occurred FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND occurred<? ORDER BY ordinal LIMIT ?',args+(bounds[1],MAX_EVENTS+1-event_count))
+        ev=rows(c,'SELECT kind,effective_at occurred FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND effective_at<? ORDER BY ordinal LIMIT ?',args+(bounds[1],MAX_EVENTS+1-event_count))
         event_count+=len(ev)
         if event_count>MAX_EVENTS:raise HTTPException(422,'Historial demasiado extenso; acota por centro')
-        after=c.execute('SELECT kind,occurred FROM hr_attendance_events WHERE company_id=? AND worker_id=? AND occurred>=? ORDER BY ordinal LIMIT 1',args+(bounds[1],)).fetchone()
+        after=c.execute('SELECT kind,effective_at occurred FROM hr_effective_attendance WHERE company_id=? AND worker_id=? AND effective_at>=? ORDER BY ordinal LIMIT 1',args+(bounds[1],)).fetchone()
         try:
             secs,status=calculate(ev,lo,hi)
             if after and status in ('in','resume'):secs,_=calculate(ev+[dict(after)],lo,hi)
@@ -77,10 +77,10 @@ def detail(co:int,r:Request,start:str,end:str,zone:str='Atlantic/Canary',center_
 def export(co:int,r:Request,start:str,end:str,zone:str='Atlantic/Canary',center_id:int|None=None):
     with db() as c:
         c.execute('BEGIN');access(c,r,co);d=compute(c,co,start,end,zone,center_id)
-    labels={'workers':'Trabajadores actuales e históricos','active_workers':'Activos administrativos actuales','planned_minutes':'Minutos previstos','worked_seconds_closed':'Segundos de intervalos cerrados','difference_seconds':'Diferencia en segundos','incomplete_workers':'Sesiones abiertas al corte','vacation_days':'Días naturales de vacaciones aprobadas','permission_days':'Días naturales de permisos aprobados','absence_days':'Días naturales de ausencias genéricas aprobadas','pending_requests':'Solicitudes pendientes intersectantes','recorded_contracts':'Contratos registrados acumulados','ends_in_period':'Fines previstos en período'}
+    labels={'workers':'Trabajadores actuales e históricos','active_workers':'Activos administrativos actuales','planned_minutes':'Minutos previstos','worked_seconds_closed':'Segundos efectivos de intervalos cerrados','difference_seconds':'Diferencia en segundos','incomplete_workers':'Sesiones abiertas al corte','vacation_days':'Días naturales de vacaciones aprobadas','permission_days':'Días naturales de permisos aprobados','absence_days':'Días naturales de ausencias genéricas aprobadas','pending_requests':'Solicitudes pendientes intersectantes','recorded_contracts':'Contratos registrados acumulados','ends_in_period':'Fines previstos en período'}
     meta={'informe':'Indicadores internos de RRHH','empresa':d['company'],'ejercicio':d['start']+' / '+d['end'],'zona':zone,'centro':'Asignación actual; '+str(center_id or 'todos'),'advertencia':'Solo datos ficticios. Diferencias no equivalen a horas extraordinarias. No es informe oficial.'}
     sheets=[sheet('Resumen',['Indicador','Valor'],[[labels[k],v] for k,v in d['totals'].items()]),
-      sheet('Plantilla',['Código','Nombre','Apellidos','Centro actual','Departamento actual','Puesto actual','Activo actual','Minutos previstos','Segundos registrados','Diferencia segundos','Sesión abierta al corte','Vacaciones días','Permisos días','Ausencias días','Pendientes','Contratos acumulados','Fines en período'],
+      sheet('Plantilla',['Código','Nombre','Apellidos','Centro actual','Departamento actual','Puesto actual','Activo actual','Minutos previstos','Segundos efectivos registrados','Diferencia segundos','Sesión abierta al corte','Vacaciones días','Permisos días','Ausencias días','Pendientes','Contratos acumulados','Fines en período'],
       [[w['code'],w['given_name'],w['surnames'],w['center'],w['department'],w['position'],w['active'],w['planned_minutes'],w['worked_seconds_closed'],w['difference_seconds'],int(w['incomplete_at_cutoff']),w['vacation_days'],w['permission_days'],w['absence_days'],w['pending_requests'],w['recorded_contracts'],w['ends_in_period']] for w in d['workers']]),
       sheet('Vencimientos',['Trabajador','Contrato','Fin previsto','Finalización registrada'],[[e['worker_code'],e['code'],e['end_date'],e['terminated']] for e in d['expirations']])]
     return Response(xlsx(meta,sheets),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="erp360-rrhh-interno.xlsx"'})

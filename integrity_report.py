@@ -287,6 +287,13 @@ def inspect(path):
           WHERE e.id IS NULL OR a.actor_id IS NULL
           OR (r.state='pending' AND (r.revision<>0 OR r.reviewed_by IS NOT NULL OR r.reviewed_at IS NOT NULL))
           OR (r.state<>'pending' AND (r.revision<>1 OR r.reviewed_by IS NULL OR r.reviewed_at IS NULL))""")]
+        results['hr_applied_correction_scope']=[dict(x) for x in c.execute("""SELECT a.id FROM hr_applied_corrections a
+          LEFT JOIN hr_correction_requests r ON r.id=a.request_id AND r.company_id=a.company_id AND r.worker_id=a.worker_id AND r.event_id=a.event_id
+          LEFT JOIN hr_attendance_events e ON e.id=a.event_id AND e.company_id=a.company_id AND e.worker_id=a.worker_id
+          WHERE r.id IS NULL OR e.id IS NULL OR r.state<>'accepted_for_review' OR r.proposed_at<>a.effective_at""")]
+        results['hr_effective_chronology']=[dict(x) for x in c.execute("""SELECT id FROM (
+          SELECT id,effective_at,LAG(effective_at) OVER(PARTITION BY company_id,worker_id ORDER BY ordinal) previous
+          FROM hr_effective_attendance) WHERE effective_at<previous""")]
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
