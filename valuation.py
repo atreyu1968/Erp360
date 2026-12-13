@@ -50,7 +50,7 @@ class Pool:
     def values(self):
         return total(self.layers),self.average_value
 
-def calculate(movements):
+def calculate(movements,include_outgoing=False):
     pools=defaultdict(Pool);transfers={};outgoing={}
     for m in movements:
         key=(m['warehouse_id'],m['product_id']);pool=pools[key];q=m['quantity']
@@ -75,7 +75,7 @@ def calculate(movements):
                 parts=[(q,fifo)]
             pool.add(parts,avg)
     if transfers:raise ValueError('Incomplete transfer')
-    return pools
+    return (pools,outgoing) if include_outgoing else pools
 
 def valuation(co:int,r:Request):
     with db() as c:
