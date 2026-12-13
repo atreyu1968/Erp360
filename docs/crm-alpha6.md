@@ -1,6 +1,6 @@
 # CRM Alfa 6 — Marketing y campañas
 
-Versión 0.11.0-alpha.6, esquema 104. Rama experimental dependiente de Alfa 5.
+Versión 0.11.0-alpha.6, esquema 105. Rama experimental sobre Alfa 5 integrada en main.
 
 ## Registro inicial
 - Campañas por empresa, código único, nombre, objetivo, canal, fechas, presupuesto previsto en céntimos, centro y responsable.
@@ -17,3 +17,7 @@ El registro es de planificación manual. Activar una campaña no envía mensajes
 ## Segmentación comercial (esquema 104)
 
 Motor de segmentos reutilizables por empresa con código único, revisión optimista, estado activo/inactivo, historial protegido y filtros combinados mediante Y. Los clientes activos se filtran por nombre/correo, municipio, provincia, país y disponibilidad de correo/teléfono; los prospectos abiertos por nombre/correo, origen, estado y disponibilidad de datos. Los filtros geográficos solo se aplican al tipo cliente y los de origen/estado al tipo prospecto; se rechazan combinaciones ambiguas. Excluye clientes inactivos y prospectos convertidos o descartados; por defecto excluye prospectos marcados no contactar. La previsualización paginada puede mostrar bloqueados para revisión, nunca para envío. No presume autorización por datos de contacto ni por relación comercial; clientes y prospectos son candidatos no verificados. No se deduplican identidades entre ambos registros. Los segmentos son dinámicos; no constituyen una instantánea de destinatarios de campaña. Lectura bajo política global CRM; modificación por administrador. API /crm/segments y /preview; interfaz desde Campañas → Segmentos comerciales. Pruebas API añadidas, pendiente CI. Próximos bloques: registro de autorizaciones, listas de destinatarios con exclusiones y registro manual de acciones.
+
+## Evidencias de comunicaciones (esquema 105)
+
+Registro independiente por identidad y canal (correo y teléfono), con estados no verificado, documentado y bloqueado, referencia de evidencia y motivo. Revisión optimista, historial protegido y auditoría. Los datos se vinculan al destino registrado: si cambia, la evidencia anterior no se considera vigente. Los bloqueos de prospectos y los de prospectos convertidos asociados al cliente prevalecen; un bloqueo vigente del mismo destino exacto en la empresa también prevalece sobre otras identidades. El desbloqueo requiere referencia documental. La comparación telefónica es literal tras recortar espacios; no normaliza números internacionales. La supresión por destino se basa en los últimos registros, no en una lista histórica independiente. No se verifica jurídicamente la evidencia ni se otorga permiso de envío. La previsualización muestra estados por canal y permite revisar el historial, con modificación reservada a administradores. Pruebas API incorporadas, pendientes de CI. No hay envío, ni listas definitivas, ni gestión automática de plazos de conservación, derechos de protección de datos o deduplicación completa. No utilizar como sistema autónomo de cumplimiento normativo.
