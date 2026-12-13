@@ -269,6 +269,9 @@ class Payroll(base.V03):
    return
   q(self.v,'POST',approval,{**req13,'revision':2,'action':'return'})
   self.assertEqual(q(a,'GET',approval)['state'],'returned')
+  incomplete=q(a,'GET',pa+'/payroll-reports?start=2025-03&end=2025-03')
+  self.assertEqual(incomplete['totals']['payroll_count'],0)
+  self.assertEqual(incomplete['excluded_open_drafts'],1)
 
   adj=path+'/'+str(i)+'/adjustment-estimates'
   extra={'kind':'extra','mode':'separate','start':'2025-01-01','end':'2025-03-31','eligible_days':45,'full_cents':150000,'reference':'Paga ficticia'}
