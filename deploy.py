@@ -1,5 +1,5 @@
 """Versioned local/server installation. Run only on a trusted host."""
-import argparse, contextlib, datetime, json, os, re, secrets, shutil, sqlite3, ssl, subprocess, sys, tempfile, threading, time, venv
+import argparse, contextlib, datetime, json, os, re, secrets, shutil, sqlite3, ssl, stat, subprocess, sys, tempfile, threading, time, venv
 from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
@@ -64,12 +64,28 @@ def publish_backup(staged,dest):
         os.link(staged,dest)
         staged.unlink()
 
+def checked_backup_folder(root,automatic=False):
+    """Reject redirected managed backup directories, including Windows junctions."""
+    folder=root/'backups'
+    parts=[folder,folder/'automatic'] if automatic else [folder]
+    for path in parts:
+        # lstat also detects dangling links and Windows reparse points.
+        try:
+            info=path.lstat()
+        except FileNotFoundError:
+            path.mkdir(parents=False,exist_ok=True)
+            info=path.lstat()
+        if (stat.S_ISLNK(info.st_mode) or
+                getattr(info,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0x400) or
+                not stat.S_ISDIR(info.st_mode)):
+            raise RuntimeError('La carpeta de copias debe ser un directorio local sin enlaces ni redirecciones')
+    return parts[-1]
+
 def backup(root):
     src=database(root)
     if not src.exists():return None
-    folder=root/'backups'
-    folder.mkdir(parents=True,exist_ok=True)
-    if folder.is_symlink():raise RuntimeError('La carpeta de copias no puede ser un enlace simbólico')
+    root.mkdir(parents=True,exist_ok=True)
+    folder=checked_backup_folder(root)
     dest=folder/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
     # A process killed during snapshot leaves only a pending file, never a named backup.
     # A unique private staging directory also prevents collisions between writers.
@@ -106,9 +122,8 @@ def automatic_files(folder):
 def backup_due(root,release,m,d,now=None):
     if not d['interval_hours']:return None
     now=now or datetime.datetime.now(datetime.timezone.utc)
-    folder=root/'backups'/'automatic'
-    folder.mkdir(parents=True,exist_ok=True)
-    if folder.is_symlink():raise RuntimeError('La carpeta automática no puede ser un enlace simbólico')
+    root.mkdir(parents=True,exist_ok=True)
+    folder=checked_backup_folder(root,automatic=True)
     copies=automatic_files(folder)
     if copies:
         stamp=datetime.datetime.strptime(copies[-1].name[5:21],'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
