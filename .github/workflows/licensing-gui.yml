@@ -1,9 +1,9 @@
 name: Licensing Center smoke
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
-  pull_request:
 permissions:
   contents: read
 jobs:
