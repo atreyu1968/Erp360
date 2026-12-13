@@ -2,12 +2,9 @@ name: ERP360 Local candidate bundle
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - '.github/workflows/local-candidate.yml'
-      - 'installer/release_bundle.py'
-      - 'tests/test_release_bundle.py'
-      - 'installer/**'
-      - 'docs/local-candidate.md'
+concurrency:
+  group: erp360-local-candidate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
