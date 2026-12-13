@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.9.0-alpha.12',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.9.0-alpha.13',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -27,13 +27,17 @@ def db():
     c=sqlite3.connect(DB,timeout=10);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=10000')
     try:
         yield c;c.commit()
+    except sqlite3.IntegrityError as e:
+        c.rollback()
+        if str(e)=='PAYROLL_APPROVAL_LOCK':raise HTTPException(409,'Nómina en revisión, aprobada o cerrada; modificación bloqueada') from e
+        raise
     except: c.rollback();raise
     finally:c.close()
 def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>84:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>85:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -71,12 +75,12 @@ def role(c,u,co,allowed=None):
     m=c.execute('SELECT role FROM memberships WHERE user_id=? AND company_id=?',(u['id'],co)).fetchone()
     if not m or (allowed and m['role'] not in allowed):raise HTTPException(403,'Acceso no autorizado a esta empresa u operación')
     return m['role']
-MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas')
+MODULES=('clientes','proveedores','articulos','ventas','centros','empresa','compras','almacen','facturacion','contabilidad','tesoreria','rrhh','rrhh_privado','nominas','nominas_aprobacion')
 def permissions(m):
     rr=m['role']
     if rr=='admin':return {k:'write' for k in MODULES}
     if m['permissions'] is not None:return {k:json.loads(m['permissions']).get(k,'none') for k in MODULES}
-    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none';d['tesoreria']='none';d['rrhh']='none';d['rrhh_privado']='none';d['nominas']='none'
+    d={k:'read' for k in MODULES};d['facturacion']='none';d['contabilidad']='none';d['tesoreria']='none';d['rrhh']='none';d['rrhh_privado']='none';d['nominas']='none';d['nominas_aprobacion']='none'
     for k in {'ventas':('clientes','ventas'),'compras':('proveedores','articulos','compras','almacen'),'consulta':()}[rr]:d[k]='write'
     return d
 def permit(c,u,co,k,write=False):
@@ -382,4 +386,6 @@ from payroll_pdf import register_payroll_pdf
 register_payroll_pdf(globals())
 from payroll_accounting import register_payroll_accounting
 register_payroll_accounting(globals())
+from payroll_approval import register_payroll_approval
+register_payroll_approval(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
