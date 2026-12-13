@@ -101,3 +101,7 @@ El candidato 8fb336b superó instalación Windows/Linux, navegador y auditoría 
 ## Registro comercial del emisor
 
 El candidato 8fb336b superó Portable (49162953783, artefacto 16696293669) y ambos instaladores. El commit e0238f2 añadió emisión con claves cifradas; su regresión está en curso. Se añade una base SQLite comercial separada, identificada con application_id y versión, inicialización exclusiva, clientes, licencias firmadas, hash de documento y clave pública, renovación enlazada, eventos y exportación recuperable sin sobreescritura. El emisor y registro permanecen fuera del paquete cliente. No se modifica la base ERP, no se imponen restricciones, no se genera clave de producción. Pruebas de aislamiento, renovación, exportación y rechazo de base incorrecta pendientes de CI. Registro experimental sin interfaz gráfica, cifrado en reposo, revocación ni autenticación multiusuario.
+
+## Interfaz gráfica del emisor
+
+El candidato 8fb336b completó toda la regresión; e0238f2 completó ambos instaladores y Portable. d544f7c sigue en regresión. Se incorpora licensing_issuer/gui.py (Tkinter) separado del cliente: pestañas Clientes, Licencias e Historial, alta, emisión/renovación confirmada, generación de claves cifradas y exportación no destructiva, utilizando las funciones de registro existentes. Se añade prueba temporal de renderizado Xvfb y estados de fecha. Pendiente CI y comprobación visual en Windows; no se activan restricciones ni se generan claves de producción. No hay autenticación multiusuario ni cifrado propio de la base comercial.
