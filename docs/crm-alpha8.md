@@ -1,0 +1,5 @@
+# CRM Alfa 8 — Previsión comercial
+
+Versión 0.11.0-alpha.8, esquema 111, sin migración nueva. Alfa 7 integrada en main tras superar la regresión 313.
+
+Primera entrega: proyección mensual y trimestral de cartera abierta a partir de probabilidades manuales por oportunidad. Escenarios pesimista, base y optimista con variación configurable en puntos porcentuales y límites de 0 a 100 por ciento. Se añaden los cierres ganados de CRM del periodo; los perdidos se muestran por separado. Las oportunidades vencidas y fuera del horizonte no se añaden a la previsión. Objetivos declarados de equipo, sin sumar objetivos individuales solapados. Filtro por equipo efectivo actual; no reconstruye asignaciones históricas. Horizonte de 1 a 24 meses; los trimestres pueden ser parciales. Informe global sujeto a permisos CRM y clientes y política global. No equivale a facturación, cobros ni presupuesto financiero. Interfaz de configuración y recálculo. Pendiente completar y validar pruebas específicas del nuevo informe y auditar la interfaz.
