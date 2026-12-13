@@ -23,6 +23,11 @@ ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unat
 
 def command(root,action,*args):
     root=Path(root).resolve()
+    if action=='service-diagnose':
+        if os.name!='nt' or (root/'portable.json').is_file():raise ValueError('Servicio disponible solo en instalación Windows convencional')
+        script=root/'windows_service.py'
+        if not script.is_file():raise ValueError('No se encuentra windows_service.py')
+        return [sys.executable,str(script),'diagnose','--target',str(root)]
     if action=='support-report':
         script=root/'admin.py'
         if not script.is_file():raise ValueError('No se encuentra admin.py')
@@ -466,7 +471,10 @@ def main():
         ttk.Button(controls,text='Comprobar integridad SQLite',command=lambda:run('check')).grid(row=1,column=1,sticky='ew',padx=3,pady=3)
         ttk.Button(controls,text='Consultar licencia',command=lambda:run('license-status')).grid(row=2,column=0,sticky='ew',padx=3,pady=3)
         ttk.Button(controls,text='Informe técnico ampliado…',command=lambda:(dialog.destroy(),support_center())).grid(row=2,column=1,sticky='ew',padx=3,pady=3)
-        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=3,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
+        service_button=ttk.Button(controls,text='Diagnóstico del servicio Windows',command=lambda:run('service-diagnose'))
+        service_button.grid(row=3,column=0,sticky='ew',padx=3,pady=3)
+        if os.name!='nt' or (root/'portable.json').is_file():service_button.configure(state='disabled')
+        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=3,column=1,sticky='ew',padx=3,pady=3)
         reload()
     def support_center():
         dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
