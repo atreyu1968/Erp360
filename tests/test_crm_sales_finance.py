@@ -42,6 +42,47 @@ class FinancialTrace(base.V03):
   self.assertEqual(m['posted_base_cents'],10000)
   self.assertEqual((m['methods']['fifo']['margin_cents'],m['methods']['pmp']['margin_cents']),(6000,5000))
   self.assertEqual(m['methods']['fifo']['margin_bp'],6000)
+  # Actual campaign attribution, costs and grouped coverage share the same margin engine.
+  report=pa+'/crm/profitability'
+  for dim in ('cliente','comercial','centro','campana'):
+   r=q(a,'GET',report+'?group_by='+dim)
+   self.assertEqual(r['totals']['chains'],1)
+   self.assertEqual(r['totals']['methods']['fifo']['margin_cents'],6000)
+   self.assertTrue(r['totals']['methods']['fifo']['complete'])
+   self.assertEqual(len(r['groups']),1)
+  self.assertEqual(q(a,'GET',report)['groups'][0]['id'],c)
+  admin=q(a,'GET',pa+'/users')[0]['id']
+  with base.erp.db() as db:
+   db.execute("UPDATE contacts SET email='crm-profit@example.org' WHERE id=?",(c,))
+  q(a,'PUT',pa+'/crm/communications/cliente/'+str(c)+'/email',dict(revision=0,state='documented',evidence='Referencia',reason='Alta'))
+  criteria=dict(audience='clientes',q='crm-profit@example.org',city='',province='',country='',source='',prospect_state='all',contact_method='email',exclude_blocked=True)
+  seg=q(a,'POST',pa+'/crm/segments',dict(code='SEG-PROFIT',name='Segmento',criteria=criteria,active=True,reason='Alta'))['id']
+  d=dict(code='MKT-PROFIT',name='Campaña margen',objective='Prueba',channel='email',start_date='2020-01-01',end_date='2099-12-31',budget_cents=5000,center_id=None,owner_id=admin,state='borrador',reason='Alta')
+  camp=q(a,'POST',pa+'/crm/campaigns',d)['id'];cr=pa+'/crm/campaigns/'+str(camp)
+  q(a,'POST',cr+'/recipients/import',dict(segment_id=seg,segment_revision=1,campaign_revision=1,channel='email',reason='Preparar'))
+  rec=q(a,'GET',cr+'/recipients')['items'][0]['id']
+  d={k:v for k,v in d.items() if k!='code'}
+  q(a,'PUT',cr,{**d,'revision':1,'state':'planificada'})
+  q(a,'PUT',cr,{**d,'revision':2,'state':'activa'})
+  q(a,'POST',cr+'/actions',dict(recipient_row_id=rec,campaign_revision=3,request_key='crm-profit-action-001',date=day,direction='saliente',outcome='contactado',note='Registro',reviewed=True))
+  q(a,'POST',cr+'/attribution',dict(revision=0,campaign_revision=3,opportunity_id=i,recipient_row_id=rec,reason='Atribución'))
+  q(a,'POST',cr+'/costs',dict(campaign_revision=3,request_key='crm-profit-cost-001',date=day,category='publicidad',description='Publicidad',reference='',amount_cents=1500))
+  report_campaign=report+'?campaign_id='+str(camp)
+  r=q(a,'GET',report_campaign)
+  self.assertEqual(r['campaign']['net_cost_cents'],1500)
+  self.assertEqual(r['campaign']['methods']['fifo']['contribution_cents'],4500)
+  self.assertEqual(r['campaign']['methods']['pmp']['contribution_cents'],3500)
+  self.assertEqual(r['campaign']['methods']['fifo']['contribution_to_campaign_cost_bp'],30000)
+  # Missing sales chain must prevent a complete campaign contribution.
+  extra=q(a,'POST',pa+'/crm/opportunities',dict(title='Sin cadena',amount_cents=10000,probability_bp=5000,expected_close='2099-12-31',stage='deteccion',reason='Alta',prospect_id=None,contact_id=c))['id']
+  q(a,'POST',cr+'/attribution',dict(revision=0,campaign_revision=3,opportunity_id=extra,recipient_row_id=rec,reason='Otra atribución'))
+  r=q(a,'GET',report_campaign)
+  self.assertEqual(r['campaign']['opportunities_without_chain'],1)
+  self.assertIsNone(r['campaign']['methods']['fifo']['contribution_cents'])
+  q(a,'POST',cr+'/attribution/'+str(extra)+'/revoke',dict(revision=1,campaign_revision=3,reason='Revocar'))
+  self.assertEqual(q(a,'GET',report_campaign)['campaign']['methods']['fifo']['contribution_cents'],4500)
+  q(self.b,'GET',report,status=403)
+
   self.assertEqual(f['treasury']['state'],'sin_confirmar')
   self.assertIsNone(f['treasury']['pending_cents'])
   path=pa+'/treasury/portfolio/documents/'+str(eid)
@@ -74,5 +115,9 @@ class FinancialTrace(base.V03):
   self.assertEqual(m['methods']['fifo']['return_cost_cents'],2000)
   self.assertEqual(m['methods']['pmp']['net_cost_cents'],2500)
   self.assertIsNone(m['methods']['fifo']['margin_cents'])
+  r=q(a,'GET',report_campaign)
+  self.assertEqual(r['totals']['methods']['fifo']['covered'],0)
+  self.assertIsNone(r['totals']['methods']['fifo']['margin_cents'])
+  self.assertIsNone(r['campaign']['methods']['fifo']['contribution_cents'])
   q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)
