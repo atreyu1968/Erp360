@@ -51,3 +51,32 @@ class Teams(base.V03):
   q(a,'PUT',ass,dict(team_id=None,owner_id=None,revision=1,reason='Reasignación pendiente'))
   self.assertEqual(len(q(a,'GET',ass)['history']),2)
   self.assertEqual(len(q(a,'GET',url)['history']),2)
+
+ def test_monthly_goals(self):
+  from datetime import date
+  q=self.req;a,b=self.a,self.b;pa,pb=self.pa,self.pb
+  admin=q(a,'GET',pa+'/users')[0]['id'];foreign=q(b,'GET',pb+'/users')[0]['id']
+  t=q(a,'POST',pa+'/crm/teams',dict(code='G',name='Equipo objetivos',center_id=None,leader_id=admin,members=[admin],active=True,reason='Alta'))['id']
+  root=pa+'/crm/teams/goals';month=date.today().isoformat()[:7]
+  x=dict(month=month,team_id=t,owner_key=0,revision=0,target_count=2,target_cents=20000,reason='Plan mensual')
+  q(a,'PUT',root,{**x,'month':'2026-13'},status=422)
+  q(a,'PUT',root,{**x,'owner_key':foreign},status=409)
+  q(b,'PUT',root,x,status=403)
+  q(a,'PUT',root,x)
+  q(a,'PUT',root,{**x,'owner_key':admin})
+  q(a,'PUT',root,x,status=409)
+  q(a,'PUT',root,{**x,'revision':1,'target_count':4,'reason':'Revisión'})
+  c=q(a,'POST',pa+'/contacts',{'kind':'cliente','name':'Cliente objetivo'})['id']
+  ep=pa+'/crm/opportunities'
+  data=dict(title='Venta objetivo',amount_cents=10000,probability_bp=5000,expected_close=date.today().isoformat(),stage='deteccion',reason='Alta',prospect_id=None,contact_id=c)
+  o=q(a,'POST',ep,data)['id']
+  q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=t,owner_id=admin,revision=0,reason='Asignar'))
+  self.assertEqual(q(a,'GET',root+'?month='+month)['items'][0]['actual_count'],0)
+  edit={k:v for k,v in data.items() if k not in ('prospect_id','contact_id')}
+  q(a,'PUT',ep+'/'+str(o),{**edit,'revision':1,'stage':'ganada','probability_bp':10000,'reason':'Cierre'})
+  rows=q(a,'GET',root+'?month='+month)['items']
+  self.assertEqual(len(rows),2)
+  self.assertEqual([(r['actual_count'],r['actual_cents']) for r in rows],[(1,10000),(1,10000)])
+  self.assertEqual(rows[0]['target_count'],4)
+  self.assertEqual(q(b,'GET',pb+'/crm/teams/goals?month='+month)['count'],0)
+  q(a,'PUT',ep+'/'+str(o)+'/assignment',dict(team_id=None,owner_id=None,revision=1,reason='No permitido'),status=409)
