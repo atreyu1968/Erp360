@@ -281,6 +281,11 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
         assert args[args.index('obj=')+1]=='NT AUTHORITY\\LocalService'
         assert args[args.index('start=')+1]=='delayed-auto'
         assert str(executable) in args[args.index('binPath=')+1]
+        parsed=windows_service.windows_arguments(args[args.index('binPath=')+1])
+        assert len(parsed)==4 and parsed[1]==windows_service.service_name(target)
+        assert windows_service.scm_state(windows_service.service_name(target))=='not_registered'
+        service_report=subprocess.run(admin.command(target,'service-diagnose'),cwd=target,check=True,capture_output=True,text=True)
+        assert json.loads(service_report.stdout)['registered'] is False
     # The license controller is installed and uses the release interpreter,
     # even when the host interpreter has no cryptography package.
     assert (target/'license_store.py').is_file() and (target/'license_verify.py').is_file()
