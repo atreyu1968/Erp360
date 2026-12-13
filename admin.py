@@ -11,6 +11,8 @@ import urllib.request
 import os
 import queue
 import subprocess
+import shutil
+import datetime
 import sys
 import threading
 import webbrowser
@@ -21,6 +23,10 @@ ACTIONS={'start','backup','check','backup-policy','recover','restore','stop-unat
 
 def command(root,action,*args):
     root=Path(root).resolve()
+    if action=='support-report':
+        script=root/'admin.py'
+        if not script.is_file():raise ValueError('No se encuentra admin.py')
+        return [sys.executable,str(script),'--target',str(root),'--support-report',*map(str,args)]
     if action in ('license-status','license-trust','license-import','license-diagnostic'):
         release,_=deploy.active(root)
         script=root/'license_store.py'
@@ -153,13 +159,130 @@ def export_diagnostic(path, report):
         json.dump(report,f,ensure_ascii=False,indent=2)
         f.write('\n')
 
+def support_report(root):
+    """Fixed-field local diagnostic. Never include paths, raw logs or customer data."""
+    root=Path(root).resolve()
+    report={'format_version':1,'product':'ERP360 Local',
+            'generated_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'commercial_clearance':False,'checks':[]}
+    def add(name,state,detail):
+        report['checks'].append({'check':name,'state':state,'detail':detail})
+    def section(name,fn):
+        try:fn()
+        except Exception:add(name,'error','No se pudo completar la comprobación; revisar localmente.')
+    release=None
+    meta=None
+    occupied=None
+    def installation():
+        nonlocal release,meta,occupied
+        release,meta=deploy.active(root)
+        version=meta['version'];schema=meta['schema']
+        if not isinstance(version,str) or not re.fullmatch(r'[0-9][A-Za-z0-9._-]{0,79}',version) or type(schema) is not int:
+            raise ValueError('Metadatos inválidos')
+        report['version']=version;report['schema']=schema
+        add('Instalación','ok','Versión activa e intérprete encontrados.')
+        occupied=status(root)['occupied']
+        add('Bloqueo','info','Ocupado: proceso o mantenimiento.' if occupied else 'Libre en el instante de comprobación.')
+    section('Instalación',installation)
+    def storage():
+        free=shutil.disk_usage(root).free
+        report['free_disk_mib']=free//(1024*1024)
+        add('Espacio libre','info','No sustituye una estimación del espacio para actualizar o restaurar.')
+    section('Espacio libre',storage)
+    def database():
+        db=deploy.database(root)
+        if not db.is_file():
+            add('Base de datos','info','No inicializada.');return
+        if meta is None:
+            add('Base de datos','not_checked','No se conoce el esquema de instalación.');return
+        actual=deploy.schema(db)
+        report['database_schema']=actual
+        add('Base de datos','ok' if actual==meta['schema'] else 'warning',
+            'Esquema coincidente; integridad no comprobada.' if actual==meta['schema'] else 'Esquema distinto de la versión activa; revisar antes de actualizar.')
+    section('Base de datos',database)
+    def backups():
+        p=deploy.policy(root)
+        manual=root/'backups'
+        auto=deploy.automatic_files(manual/'automatic')
+        files=[x for x in manual.glob('erp-*.sqlite3') if x.is_file() and not x.is_symlink()]
+        report['backups']={'manual_or_preupgrade':len(files),'automatic':len(auto),'interval_hours':p['interval_hours'],'keep':p['keep']}
+        if auto:
+            stamp=datetime.datetime.strptime(auto[-1].name[5:21],'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+            age=(datetime.datetime.now(datetime.timezone.utc)-stamp).total_seconds()/3600
+            report['backups']['last_automatic_age_hours']=round(age,1)
+        else:age=None
+        if p['interval_hours']==0:
+            add('Copias','warning','Copias automáticas desactivadas.')
+        elif age is None or age<0 or age>p['interval_hours']+1:
+            add('Copias','warning','Sin copia automática reciente o reloj incorrecto; verificar localmente.')
+        else:
+            add('Copias','info','Existe copia automática reciente; integridad y restauración no comprobadas.')
+    section('Copias',backups)
+    def networking():
+        cfg=network(root);tls=tls_config(root)
+        report['network']={'mode':'lan' if cfg['host']=='0.0.0.0' else 'local','https_configured':bool(tls)}
+        if tls:
+            deploy.tls_pair(tls['certificate'],tls['key'])
+            ssl.create_default_context(cafile=tls['ca'] or None)
+            add('HTTPS','info','Par PEM y CA cargables; comprobar vigencia y confianza de cada terminal.')
+        else:
+            add('HTTPS','warning' if cfg['host']=='0.0.0.0' else 'info','Sin TLS directo configurado.')
+        responding=probe(cfg['port'],tls)
+        report['network']['loopback_responds']=responding
+        add('Respuesta local','info' if responding else 'warning',
+            'Responde al sondeo; no acredita identidad de instancia.' if responding else 'Sin respuesta verificada; puede estar detenido.')
+    section('Red y HTTPS',networking)
+    def runtime():
+        if release is None:
+            add('Dependencias','not_checked','No hay versión activa disponible.');return
+        if occupied is not False:
+            add('Dependencias','not_checked','Detener servidor y mantenimiento para repetir auditoría.');return
+        with deploy.locked(root):
+            current,_=deploy.active(root)
+            if current!=release:raise RuntimeError('Cambio de revisión')
+            audit=deploy.runtime_audit(current)
+        if not audit.stdout:
+            add('Dependencias','error','No se pudo obtener inventario instalado.');return
+        m=json.loads(audit.stdout)
+        valid=audit.returncode==0 and m.get('environment_ok') is True
+        report['runtime']={'packages':len(m.get('packages',[])),'direct_mismatches':len(m.get('direct_mismatches',[])),'pip_check_ok':m.get('pip_check_ok') is True}
+        add('Dependencias','ok' if valid else 'error','Versiones directas y pip check correctos.' if valid else 'Hay incompatibilidades o requisitos ausentes.')
+    section('Dependencias',runtime)
+    def license_state():
+        if release is None:
+            add('Licencia','not_checked','No hay versión activa disponible.');return
+        result=subprocess.run(command(root,'license-status'),cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+        if result.returncode!=0:raise ValueError('Licencia no disponible')
+        state=json.loads(result.stdout).get('state')
+        if state not in ('valid','expired','future','invalid','untrusted','no_trust','no_license'):raise ValueError('Estado desconocido')
+        report['license']={'state':state,'enforced':False}
+        add('Licencia','info' if state=='valid' else 'warning','Estado experimental: '+state+'. Sin restricciones comerciales.')
+    section('Licencia',license_state)
+    report['limitations']=['Diagnóstico puntual, no auditoría de seguridad ni certificación comercial.',
+        'No se incluyen rutas, nombres de equipo, direcciones, credenciales, logs ni registros de negocio.',
+        'No verifica ACL, integridad completa de SQLite, restauración, firma de código ni cumplimiento legal.']
+    return report
+
 def main():
-    import tkinter as tk
-    from tkinter import ttk,filedialog,messagebox,simpledialog
     parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
+    parser.add_argument('--support-report',action='store_true')
+    parser.add_argument('--report-output',type=Path)
     args=parser.parse_args()
     root=Path(args.target).expanduser().resolve()
+    if args.report_output and not args.support_report:parser.error('--report-output requiere --support-report')
+    if args.support_report:
+        report=support_report(root)
+        text=json.dumps(report,ensure_ascii=True,indent=2)
+        if args.report_output:
+            output=args.report_output.expanduser()
+            if output.suffix.lower()!='.json':parser.error('El informe requiere extensión .json')
+            # Exclusive create, never replace an existing file.
+            with output.open('x',encoding='utf-8') as stream:stream.write(text+'\n')
+        print(text,flush=True)
+        return 0
+    import tkinter as tk
+    from tkinter import ttk,filedialog,messagebox,simpledialog
     window=tk.Tk()
     window.title('ERP360 Local · Centro de Administración')
     window.geometry('900x760')
@@ -340,6 +463,19 @@ def main():
         ttk.Button(controls,text='Consultar licencia',command=lambda:run('license-status')).grid(row=2,column=0,sticky='ew',padx=3,pady=3)
         ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=2,column=1,sticky='ew',padx=3,pady=3)
         reload()
+    def support_center():
+        dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
+        dialog.transient(window);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=18);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Diagnóstico técnico',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(body,text='Consulta instalación, red, esquema, copias, dependencias y estado experimental de licencia. Detén el servidor para comprobar dependencias. El informe no incorpora registros de negocio ni rutas, pero contiene metadatos técnicos; revísalo antes de compartir.',wraplength=550).pack(anchor='w',pady=8)
+        def run(action,*extra):
+            dialog.destroy();execute(action,*extra)
+        def export():
+            output=filedialog.asksaveasfilename(parent=dialog,title='Guardar nuevo informe JSON',defaultextension='.json',filetypes=[('JSON','*.json')])
+            if output:run('support-report','--report-output',output)
+        for label,fn in [('Consultar diagnóstico',lambda:run('support-report')),('Guardar informe técnico…',export),('Auditoría de dependencias completa',lambda:run('runtime-audit')),('Cerrar',dialog.destroy)]:
+            ttk.Button(body,text=label,command=fn).pack(fill='x',pady=4)
     def stop_auto():
         if messagebox.askyesno('Detener servidor autónomo','Se solicitará el cierre ordenado del servidor autónomo. ¿Continuar?',default='no'):execute('stop-unattended')
     def task_change(action):
@@ -373,7 +509,7 @@ def main():
     menu=[('Iniciar servidor',start_server),('Detener servidor propio',stop_server),('Detener autónomo',stop_auto),('Abrir ERP360',open_erp),('Actualizar estado',refresh),('Comprobar integridad',lambda:execute('check')),('Crear copia manual',lambda:execute('backup')),('Recuperar copia independiente',recover),('Restaurar base activa…',restore)]
     if not (root/'portable.json').is_file():
         menu.extend([('Inicio sesión: registrar',lambda:task_change('task-register')),('Inicio sesión: eliminar',lambda:task_change('task-remove')),('Inicio sesión: consultar',lambda:execute('task-status'))])
-    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing)])
+    menu.extend([('Configurar HTTPS',configure_tls),('Desactivar HTTPS',disable_tls),('Licencia comercial…',licensing),('Diagnóstico y asistencia…',support_center)])
     for n,(label,fn) in enumerate(menu):add(label,fn,n)
     b=ttk.Button(content,text='Centro de Diagnóstico y Asistencia…',command=diagnostics)
     b.pack(fill='x',pady=(8,0));buttons.append(b)
