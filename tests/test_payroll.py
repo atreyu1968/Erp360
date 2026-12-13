@@ -72,9 +72,41 @@ class Payroll(base.V03):
   q(a,'PUT',inputs,{'revision':1,'items':[lines[0],lines[0]]},422)
   q(a,'PUT',inputs,{'revision':1,'items':[lines[0]]})
   self.assertEqual(len(q(a,'GET',inputs)['history']),2)
+  cc=path+'/contributions/catalog';sim=path+'/'+str(i)+'/contributions'
+  rule={'profile':'SIM','code':'R1','label':'Regla ficticia','effective':'2025-01-01','base_code':'B1','min_cents':100000,'max_cents':200000,'worker_ppm':50000,'employer_ppm':100000,'active':True,'source':'Ficticia, no oficial'}
+  rid=q(a,'POST',cc,rule)['id']
+  rid2=q(a,'POST',cc,{**rule,'code':'R2','worker_ppm':25000,'employer_ppm':0})['id']
+  q(a,'POST',cc,rule,409)
+  q(a,'POST',cc,{**rule,'code':'R3','worker_ppm':True},422)
+  q(a,'POST',cc,{**rule,'code':'R3','min_cents':300000},422)
+  future_rule=q(a,'POST',cc,{**rule,'effective':'2025-04-01','worker_ppm':100000})['id']
+  foreign_rule=q(b,'POST',pb+'/payroll/contributions/catalog',rule)['id']
+  self.assertEqual([x['id'] for x in q(a,'GET',cc+'?month=2025-03')['items']],[rid,rid2])
+  sd={'revision':0,'input_revision':2,'profile':'SIM','rule_ids':[rid,rid2],'bases':{'B1':150010}}
+  q(a,'POST',sim,{**sd,'rule_ids':[foreign_rule,rid2]},409)
+  q(a,'POST',sim,{**sd,'rule_ids':[future_rule,rid2]},409)
+  q(a,'POST',sim,{**sd,'bases':{'B1':99999}},422)
+  q(a,'POST',sim,{**sd,'bases':{'B1':150010.5}},422)
+  q(a,'POST',sim,{**sd,'bases':{'B1':150010,'B2':1}},422)
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   sr=list(pool.map(lambda _:a.post(sim,json=sd),range(2)))
+  self.assertEqual(sorted(r.status_code for r in sr),[200,409])
+  saved=q(a,'GET',sim)['simulation']
+  self.assertEqual(saved['worker_cents'],11252)
+  self.assertEqual(saved['employer_cents'],15001)
+  self.assertFalse(saved['legal_validated'])
+  self.assertFalse(q(a,'GET',sim)['outdated'])
+  q(b,'GET',sim,status=403)
+  q(a,'PUT',inputs,{'revision':2,'items':[{'concept_id':cid,'amount_cents':160000}]})
+  self.assertTrue(q(a,'GET',sim)['outdated'])
+  self.assertEqual(q(a,'GET',sim+'?revision=1')['simulation'],saved)
+  with base.erp.db() as c:
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM payroll_contribution_simulations')
+
   q(b,'GET',inputs,status=403)
   q(a,'POST',period+'/reopen',{'revision':1,'reason':'Prueba'})
-  q(a,'PUT',inputs,{'revision':2,'items':[]},409)
+  q(a,'PUT',inputs,{'revision':3,'items':[]},409)
+  q(a,'POST',sim,{**sd,'revision':1,'input_revision':3},409)
   self.assertFalse(q(a,'GET',inputs)['editable'])
   self.assertTrue(q(a,'GET',path+'/'+str(i))['stale'])
   self.assertEqual(q(a,'GET',path+'/'+str(i))['digest'],detail['digest'])
