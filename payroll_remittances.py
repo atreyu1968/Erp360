@@ -100,7 +100,7 @@ def options(co:int,r:Request,month:str,offset:int=0):
             except HTTPException as e:
                 if e.status_code not in (409,422):raise
         return {'items':items,'more':len(candidates)>100,'banks':rows(c,"""SELECT t.id,t.code,t.name,t.revision FROM treasury_accounts t JOIN accounting_accounts a
-          ON a.id=t.account_id AND a.company_id=t.company_id WHERE t.company_id=? AND t.kind='banco' AND t.active=1 AND a.active=1 ORDER BY t.code""",(co,)),
+          ON a.id=t.account_id AND a.company_id=t.company_id WHERE t.company_id=? AND t.kind='banco' AND t.active=1 AND a.active=1 AND t.center_id IS NULL ORDER BY t.code""",(co,)),
           'bank_execution_enabled':False}
 
 def listing(co:int,r:Request,month:str,offset:int=0):
@@ -144,6 +144,13 @@ def verify_batch(c,b):
     if hashlib.sha256(b['snapshot'].encode()).hexdigest()!=b['digest']:raise HTTPException(503,'Remesa no verificable')
     d=json.loads(b['snapshot']);items=rows(c,'SELECT draft_id,approval_revision,amount_cents FROM payroll_remittance_items WHERE company_id=? AND batch_id=? ORDER BY draft_id',(b['company_id'],b['id']))
     if items!=[{k:v[k] for k in ('draft_id','approval_revision','amount_cents')} for v in d['items']] or not items or sum(v['amount_cents'] for v in items)!=d['total_cents'] or d['bank_execution_enabled'] is not False or d['mode']!='laboratory' or d['code']!=b['code'] or d['month']!=b['month'] or d['bank']['id']!=b['treasury_id']:raise HTTPException(503,'Remesa no conciliada')
+    for v in d['items']:
+        e=c.execute('SELECT * FROM payroll_approval_events WHERE company_id=? AND draft_id=? AND revision=?',(b['company_id'],v['draft_id'],v['approval_revision'])).fetchone()
+        h=c.execute('SELECT * FROM payroll_drafts WHERE company_id=? AND id=?',(b['company_id'],v['draft_id'])).fetchone()
+        if not e or not h or e['state']!='closed' or h['month']!=b['month'] or e['digest']!=v['approval_digest'] or approval_verified(e)['totals']['net_cents']!=v['amount_cents']:
+            raise HTTPException(503,'Origen histórico de remesa no conciliado')
+        if hashlib.sha256(h['input_snapshot'].encode()).hexdigest()!=h['input_digest'] or json.loads(h['input_snapshot'])['worker']['code']!=v['worker_code']:
+            raise HTTPException(503,'Trabajador histórico no verificable')
     return d
 
 def read_batch(c,co,i):
@@ -179,6 +186,8 @@ def export(co:int,i:int,r:Request):
         c.execute('BEGIN IMMEDIATE');u=auth(c,r,co);b,d,e=read_batch(c,co,i)
         state=e[-1]['state'] if e else 'prepared'
         if state!='authorized':raise HTTPException(409,'Se requiere remesa autorizada de ensayo')
+        if bank(c,co,b['treasury_id'])!=d['bank'] or d['execution_date']<date.today().isoformat():raise HTTPException(409,'Banco o fecha desactualizados; cancela y prepara otra remesa')
+        if any(salary(c,co,v['draft_id'],v['approval_revision'],b['month'])!=v for v in d['items']):raise HTTPException(409,'Orígenes salariales modificados')
         raw=canonical({'warning':'ENSAYO - NO ES SEPA NI ORDEN BANCARIA','state':state,'digest':b['digest'],'snapshot':d})
         audit(c,u,co,'payroll.remittance.export',i)
         return Response(raw,media_type='application/json',headers={'Content-Disposition':f'attachment; filename="ERP360-ENSAYO-{i}.json"','Cache-Control':'no-store'})
