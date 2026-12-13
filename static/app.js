@@ -2704,7 +2704,7 @@ async function managementReview(base,year=null,dim=null){
 const crmStates={nuevo:'Nuevo',cualificado:'Cualificado',descartado:'Descartado',convertido:'Convertido'};
 async function crmList(base,filters={},offset=0){
  try{const d=await api(base+'/crm/prospects?'+new URLSearchParams({offset,...filters}));if(base!==p()||active!=='CRM'||!$('crmregister'))return;
- $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button> <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
+ $('crmregister').innerHTML=(access('clientes')?'<p><button class="mini" id="crmoppopen">Oportunidades comerciales</button> <button class="mini" id="crmboardopen">Embudo de ventas</button> <button class="mini" id="crmagendaopen">Agenda comercial</button> <button class="mini" id="crmteamsopen">Equipos comerciales</button> <button class="mini" id="crmcampaignopen">Campañas</button>'+(crmProfitAccess()?' <button class="mini" id="crmprofitopen">Rentabilidad comercial</button>':'')+' <button class="mini" id="crmdeskopen">Mi escritorio comercial</button></p>':'')+'<div class="cards">'+Object.entries(d.counts).map(([k,v])=>'<div class="card kpi"><span>'+crmStates[k]+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+
  '<div class="recordgrid">'+field('crmquery','Buscar nombre o correo','text',false)+select('crmstate','Estado',[['all','Todos'],...Object.entries(crmStates)])+'</div>'+
  '<button class="mini" id="crmfilter">Buscar</button>'+
  table(['Prospecto','Correo','Teléfono','Origen','Estado','Contacto','Ficha'],d.items.map(v=>[esc(v.name),esc(v.email),esc(v.phone),esc(v.source),crmStates[v.state],v.do_not_contact?'No contactar':'Sin autorización acreditada','<button class="mini" data-prospect="'+v.id+'">Ver ficha</button>']))+
@@ -2712,7 +2712,7 @@ async function crmList(base,filters={},offset=0){
  prefill({crmquery:filters.q||'',crmstate:filters.state||'all'});
  if($('crmoppopen'))$('crmoppopen').onclick=()=>opportunityList(base);
  if($('crmboardopen'))$('crmboardopen').onclick=()=>{crmAgendaState=null;crmBoardState={base,filters:{}};render()};
- if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
+ if($('crmagendaopen'))$('crmagendaopen').onclick=()=>crmAgendaOpen(base);if($('crmteamsopen'))$('crmteamsopen').onclick=()=>crmTeamsList(base);if($('crmcampaignopen'))$('crmcampaignopen').onclick=()=>crmCampaignList(base);if($('crmprofitopen'))$('crmprofitopen').onclick=()=>crmProfitReport(base);if($('crmdeskopen'))$('crmdeskopen').onclick=()=>crmDeskOpen(base);
  $('crmfilter').onclick=()=>{const q=$('f_crmquery').value,state=$('f_crmstate').value;crmList(base,{q,...(state==='all'?{}:{state})})};
  $('crmprev').disabled=offset===0;$('crmnext').disabled=offset+100>=d.count;
  $('crmprev').onclick=()=>crmList(base,filters,Math.max(0,offset-100));$('crmnext').onclick=()=>crmList(base,filters,offset+100);
@@ -3500,10 +3500,10 @@ async function crmCampaignAttribution(base,camp,offset=0){
  const kpis=[['Oportunidades vinculadas',m.opportunities],['Filas preparadas',m.prepared_rows],['Filas convertidas',m.converted_rows],['Conversión por fila',crmMetricPercent(m.conversion_bp)],['Tasa de cierre ganado',crmMetricPercent(m.win_bp)],['Coste por fila con acción saliente',money(m.cost_per_contact_cents)],['Coste por oportunidad',money(m.cost_per_opportunity_cents)],['Importe estimado ganado',eur(m.won_estimate_cents)],['Cartera abierta ponderada',eur(m.open_weighted_cents)],['Coste neto declarado',eur(m.net_cost_cents)],['Estimación ganada / coste',m.won_estimate_to_cost_bp===null?'No disponible':(m.won_estimate_to_cost_bp/10000).toLocaleString('es-ES',{maximumFractionDigits:2})+'×'],['ROI real','No disponible']];
  modal('Conversiones · '+camp.name,'<p class="notice">'+esc(d.note)+'</p><div class="cards">'+kpis.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
  '<h3>Oportunidades por estado</h3>'+table(['Estado','Cantidad','Importe estimado'],Object.entries(m.stages).map(([k,v])=>[esc(opportunityStages[k]),v.count,eur(v.amount_cents)]))+
- '<div class="actionbar"><button type="button" class="mini" id="attrrecipients">Destinatarios</button><button type="button" class="mini" id="attrhistory">Historial de atribución</button></div>'+
+ '<div class="actionbar"><button type="button" class="mini" id="attrrecipients">Destinatarios</button><button type="button" class="mini" id="attrhistory">Historial de atribución</button>'+(crmProfitAccess()?' <button type="button" class="mini" id="attrprofit">Rentabilidad de campaña</button>':'')+'</div>'+
  table(['Oportunidad','Estado','Importe','Motivo','Acción'],d.items.map(v=>[esc(v.title),esc(opportunityStages[v.stage]),eur(v.amount_cents),esc(v.reason),'<button type="button" class="mini" data-attr-view="'+v.opportunity_id+'">Ver</button> '+(crmTeamAdmin()?'<button type="button" class="mini" data-attr-revoke="'+v.opportunity_id+'">Revocar vínculo</button>':'')]))+
  '<div class="actionbar"><button type="button" class="mini" id="attrprev">Anterior</button><span>'+d.count+' oportunidades</span><button type="button" class="mini" id="attrnext">Siguiente</button><button type="button" class="mini" id="attrback">Campaña</button></div>',null);
- $('save').classList.add('hidden');$('attrrecipients').onclick=()=>crmRecipientList(base,camp);$('attrhistory').onclick=()=>crmAttributionHistory(base,camp);$('attrback').onclick=()=>crmCampaignDetail(base,camp.id);
+ $('save').classList.add('hidden');$('attrrecipients').onclick=()=>crmRecipientList(base,camp);$('attrhistory').onclick=()=>crmAttributionHistory(base,camp);if($('attrprofit'))$('attrprofit').onclick=()=>crmProfitReport(base,'cliente',camp);$('attrback').onclick=()=>crmCampaignDetail(base,camp.id);
  $('attrprev').disabled=offset===0;$('attrnext').disabled=offset+d.page_size>=d.count;$('attrprev').onclick=()=>crmCampaignAttribution(base,camp,Math.max(0,offset-d.page_size));$('attrnext').onclick=()=>crmCampaignAttribution(base,camp,offset+d.page_size);
  $('fields').querySelectorAll('[data-attr-view]').forEach(b=>b.onclick=()=>opportunityDetail(base,Number(b.dataset.attrView)));
  $('fields').querySelectorAll('[data-attr-revoke]').forEach(b=>b.onclick=()=>{const v=d.items.find(x=>x.opportunity_id===Number(b.dataset.attrRevoke));if(v)modal('Revocar atribución','<p class="notice">Se retira el vínculo del cálculo, sin borrar la oportunidad ni su historial.</p>'+field('reason','Motivo','text',true,'maxlength="500"'),f=>api(base+'/crm/campaigns/'+camp.id+'/attribution/'+v.opportunity_id+'/revoke','POST',{revision:v.revision,campaign_revision:camp.revision,reason:f.reason}))});
@@ -3673,5 +3673,29 @@ async function crmSalesMargin(base,opp,j){
  (d.methods?table(['Método','Coste expedido','Coste devuelto','Coste neto','Margen','Margen %'],Object.entries(d.methods).map(([k,v])=>[k.toUpperCase(),money(v.dispatch_cost_cents),money(v.return_cost_cents),money(v.net_cost_cents),money(v.margin_cents),v.margin_bp==null?'No disponible':(v.margin_bp/100).toLocaleString('es-ES',{maximumFractionDigits:2})+' %'])):'')+
  '<button type="button" class="mini" id="marginback">Volver a documentos</button>',null);
  $('save').classList.add('hidden');$('marginback').onclick=()=>crmSalesList(base,opp);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
+}
+
+function crmProfitAccess(){return !crmScoped&&['ventas','gestion','compras','almacen','facturacion','contabilidad'].every(k=>access(k))}
+async function crmProfitReport(base,dimension='cliente',camp=null,method='fifo'){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/profitability?'+new URLSearchParams({group_by:dimension,...(camp?{campaign_id:camp.id}:{})}));if(base!==p()||g!==modalGeneration)return;
+ const dimensions={cliente:'Cliente',comercial:'Comercial actual',centro:'Centro de venta',campana:'Campaña'};
+ const money=v=>v==null?'No disponible':eur(v);
+ const t=d.totals.methods[method];
+ const cards=[['Cadenas vinculadas',d.totals.chains],['Cadenas con margen',t.covered],['Cobertura',crmMetricPercent(t.coverage_bp)],['Base conciliada',money(t.base_cents)],['Coste valorado',money(t.cost_cents)],['Margen bruto cubierto',money(t.margin_cents)]];
+ let html='<p class="notice">'+esc(d.note)+'</p><div class="cards">'+cards.map(([k,v])=>'<div class="card kpi"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<div class="actionbar">'+select('profitdimension','Agrupar por',Object.entries(dimensions))+select('profitmethod','Valoración',[['fifo','FIFO'],['pmp','PMP']])+'<button type="button" class="mini" id="profitapply">Aplicar</button></div>'+
+ table([dimensions[dimension],'Cadenas','Con margen','Cobertura','Base conciliada','Coste','Margen cubierto','Margen %'],d.groups.map(v=>{const m=v.methods[method];return [esc(v.label),v.chains,m.covered,crmMetricPercent(m.coverage_bp),money(m.base_cents),money(m.cost_cents),money(m.margin_cents),crmMetricPercent(m.margin_bp)]}));
+ if(d.campaign){
+   const c=d.campaign,m=c.methods[method];
+   html+='<h3>Contribución de campaña</h3><p class="notice">'+esc(c.note)+'</p>'+table(['Concepto','Resultado'],[['Coste neto declarado',money(c.net_cost_cents)],['Oportunidades atribuidas',c.attributed_opportunities],['Sin cadena de venta',c.opportunities_without_chain],['Contribución orientativa',money(m.contribution_cents)],['Contribución / coste de campaña',crmMetricPercent(m.contribution_to_campaign_cost_bp)]]);
+ }
+ html+='<h3>Detalle de cobertura</h3>'+table(['Oportunidad','Presupuesto','Estado','Margen cubierto'],d.items.map(v=>['#'+v.opportunity_id,'#'+v.quotation_id,esc(v.state.replaceAll('_',' ')),money(v.methods[method])]))+
+ '<button type="button" class="mini" id="profitback">Volver</button>';
+ modal(camp?'Rentabilidad · '+camp.name:'Rentabilidad comercial',html,null);
+ $('save').classList.add('hidden');prefill({profitdimension:dimension,profitmethod:method});
+ $('profitapply').onclick=()=>crmProfitReport(base,$('f_profitdimension').value,camp,$('f_profitmethod').value);
+ $('profitback').onclick=()=>camp?crmCampaignAttribution(base,camp):crmList(base);
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
