@@ -7,7 +7,7 @@ async function api(path,method='GET',data){let res=await fetch('/api'+path,{meth
 const company=()=>me?.companies.find(x=>x.id===co),p=()=>'/c/'+co,can=(...rs)=>rs.includes(company()?.role);function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hidden'),4200)}
 const moduleKeys={'Clientes':'clientes','Proveedores':'proveedores','Artículos':'articulos','Ventas':'ventas','Facturación':'facturacion','Contabilidad':'contabilidad','Tesorería':'tesoreria','Recursos humanos':'rrhh','Nóminas':'nominas','Centros':'centros','Mi empresa':'empresa','Compras':'compras','Almacenes':'almacen'};
 const access=(k,w=false)=>w?company()?.permissions?.[k]==='write':['read','write'].includes(company()?.permissions?.[k]);
-const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion','Intercambio laboral':'nominas_intercambio'};
+const permissionKeys={...moduleKeys,'Expedientes confidenciales':'rrhh_privado','Aprobación de nóminas':'nominas_aprobacion','Intercambio laboral':'nominas_intercambio','Control de gestión':'gestion','Aprobación presupuestaria':'gestion_aprobacion'};
 const moduleVisible=m=>m==='Empresas'?me.platform:m==='Inicio'||(co&&(moduleKeys[m]?access(moduleKeys[m]):can('admin')));
 function tile(k,c){return `<span class="tileicon" style="--c:${c}">${icon(k)}</span>`}function nav(){let ms=modules.filter(m=>moduleVisible(m[0]));$('nav').innerHTML='<div class="navlabel">ESPACIO DE TRABAJO</div>'+ms.map(m=>`<button class="navitem ${active===m[0]?'active':''}" data-go="${m[0]}">${icon(m[2])}${m[0]}</button>`).join('')+'<div class="navlabel">EN DESARROLLO</div>'+pending.slice(0,7).map(m=>`<div class="navitem muted" title="No disponible en esta versión">${icon('clock')}${m}</div>`).join('');document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 async function boot(){try{me=await api('/me');$('auth').classList.add('hidden');$('shell').classList.remove('hidden');co=me.companies.some(c=>c.id===co)?co:me.companies[0]?.id??null;$('company').innerHTML=me.companies.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'<option>Sin empresas asignadas</option>';$('company').disabled=!co;if(co)$('company').value=co;go(!co&&me.platform?'Empresas':'Inicio')}catch(e){let setup;try{setup=(await api('/setup')).needed}catch(err){$('auth').classList.remove('hidden');$('auth').textContent=err.message;return} $('shell').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').innerHTML=`<div class="hero"><div><div class="eyebrow">BUSINESS SUITE</div><h1>ERP360</h1><p>${setup?'Configuración inicial':'Acceso seguro'}</p></div></div><h2>${setup?'Crear superadministrador':'Iniciar sesión'}</h2><form id="loginform">${field('email','Correo electrónico','email')}${field('password','Contraseña (mín. 12 caracteres)','password')}<p class="error" id="loginerror"></p><button class="primary">${setup?'Configurar instalación':'Acceder'}</button></form><p class="sub">${setup?'Realiza esta configuración en un equipo de confianza antes de exponer el servidor.':'ERP360 · Edición de desarrollo'}</p>`;$('loginform').onsubmit=async ev=>{ev.preventDefault();try{await api(setup?'/setup':'/login','POST',Object.fromEntries(new FormData(ev.target)));await boot()}catch(err){$('loginerror').textContent=err.message}}}}
@@ -133,10 +133,10 @@ else if(active==='Contabilidad'){
  const base=p(),[d,y]=await Promise.all([api(base+'/accounting/accounts'),api(base+'/accounting/years')]),allow=access('contabilidad',true),a=d.accounts;
  html=hero('Plan contable',c.name+' · Catálogo contable independiente',allow?'Nueva cuenta':'')+
  '<div class="cards">'+[['Cuentas principales',a.filter(x=>!x.parent_id).length],['Subcuentas',a.filter(x=>x.parent_id).length],['Activas',a.filter(x=>x.active).length]].map(x=>'<div class="card kpi"><span>'+esc(x[0])+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div>'+
- '<div class="sectionhead"><h2>Ejercicio de trabajo</h2><button class="mini" id="accountingyears">Ejercicios contables</button><button class="mini" id="journalopen">Libro diario</button><button class="mini" id="ledgeropen">Libro mayor</button><button class="mini" id="extdocs">Facturas externas</button><button class="mini" id="taxbooks">Libros fiscales</button><button class="mini" id="assetsopen">Inmovilizado</button><button class="mini" id="adjustmentsopen">Ajustes contables</button><button class="mini" id="trialopen">Sumas y saldos</button><button class="mini" id="statementsopen">Estados financieros</button><button class="mini" id="yearendopen">Cierre y apertura</button><button class="mini" id="reportcenter">Informes y exportaciones</button><button class="mini" id="accountingaudit">Auditoría contable</button></div><p class="notice">'+esc(y.years.find(x=>x.id===y.selected_id)?.label||'Sin ejercicio seleccionado')+'</p><div class="sectionhead"><h2>Cuadro de cuentas</h2>'+(allow?'<button class="mini" id="chartseed">Cargar plantilla PGC</button>':'')+'</div><p class="notice">Plantilla inicial de referencia, no exhaustiva. Los códigos fiscales de ERP360 son orientativos.</p>'+
+ '<div class="sectionhead"><h2>Ejercicio de trabajo</h2><button class="mini" id="accountingyears">Ejercicios contables</button><button class="mini" id="journalopen">Libro diario</button><button class="mini" id="ledgeropen">Libro mayor</button><button class="mini" id="extdocs">Facturas externas</button><button class="mini" id="taxbooks">Libros fiscales</button><button class="mini" id="assetsopen">Inmovilizado</button><button class="mini" id="adjustmentsopen">Ajustes contables</button><button class="mini" id="trialopen">Sumas y saldos</button><button class="mini" id="statementsopen">Estados financieros</button><button class="mini" id="yearendopen">Cierre y apertura</button><button class="mini" id="reportcenter">Informes y exportaciones</button><button class="mini" id="accountingaudit">Auditoría contable</button>'+(access('gestion')?'<button class="mini" id="budgetopen">Presupuestos económicos</button>':'')+'</div><p class="notice">'+esc(y.years.find(x=>x.id===y.selected_id)?.label||'Sin ejercicio seleccionado')+'</p><div class="sectionhead"><h2>Cuadro de cuentas</h2>'+(allow?'<button class="mini" id="chartseed">Cargar plantilla PGC</button>':'')+'</div><p class="notice">Plantilla inicial de referencia, no exhaustiva. Los códigos fiscales de ERP360 son orientativos.</p>'+
  table(['Código','Denominación','Grupo','Origen','Estado','Ficha'],a.map(x=>['<strong>'+esc(x.code)+'</strong>',esc(x.name),esc(x.code[0]+' · '+d.groups[x.code[0]]),esc(({pgc:'PGC',erp360:'ERP360',custom:'Personalizada'})[x.origin]),status(x.active),editBtn(x.id,allow)]));
  action=()=>editAccountingAccount(base,null,allow);
- post=()=>{$('accountingyears').onclick=()=>accountingYears(base);$('journalopen').onclick=()=>journalList(base,y.selected_id);$('ledgeropen').onclick=()=>ledgerHome(base,y.selected_id);$('extdocs').onclick=()=>externalDocs(base);$('taxbooks').onclick=()=>taxBooks(base);$('assetsopen').onclick=()=>assetsHome(base);$('adjustmentsopen').onclick=()=>adjustmentsHome(base);$('trialopen').onclick=()=>trialBalance(base,y.selected_id);$('statementsopen').onclick=()=>financialStatements(base,y.selected_id);$('yearendopen').onclick=()=>yearEndHome(base,y.selected_id);$('reportcenter').onclick=()=>accountingReports(base,y.selected_id);$('accountingaudit').onclick=()=>accountingAudit(base);bindEdit(a,x=>editAccountingAccount(base,x,allow));if($('chartseed'))$('chartseed').onclick=()=>modal('Cargar plantilla inicial PGC','<p>Se añadirán las cuentas de referencia que falten. No se modificarán las cuentas existentes ni sus estados.</p><p class="notice">No constituye un catálogo oficial exhaustivo.</p>',()=>api(base+'/accounting/accounts/seed','POST',{}))};
+ post=()=>{$('accountingyears').onclick=()=>accountingYears(base);$('journalopen').onclick=()=>journalList(base,y.selected_id);$('ledgeropen').onclick=()=>ledgerHome(base,y.selected_id);$('extdocs').onclick=()=>externalDocs(base);$('taxbooks').onclick=()=>taxBooks(base);$('assetsopen').onclick=()=>assetsHome(base);$('adjustmentsopen').onclick=()=>adjustmentsHome(base);$('trialopen').onclick=()=>trialBalance(base,y.selected_id);$('statementsopen').onclick=()=>financialStatements(base,y.selected_id);$('yearendopen').onclick=()=>yearEndHome(base,y.selected_id);$('reportcenter').onclick=()=>accountingReports(base,y.selected_id);$('accountingaudit').onclick=()=>accountingAudit(base);if($('budgetopen'))$('budgetopen').onclick=()=>managementBudgets(base,y.selected_id);bindEdit(a,x=>editAccountingAccount(base,x,allow));if($('chartseed'))$('chartseed').onclick=()=>modal('Cargar plantilla inicial PGC','<p>Se añadirán las cuentas de referencia que falten. No se modificarán las cuentas existentes ni sus estados.</p><p class="notice">No constituye un catálogo oficial exhaustivo.</p>',()=>api(base+'/accounting/accounts/seed','POST',{}))};
 }
 else if(active==='Auditoría'){let a=await api(p()+'/audit');html=hero('Auditoría',c.name+' · Últimas 200 operaciones')+table(['Fecha (UTC)','Usuario','Acción','Detalle'],a.map(x=>[esc(x.created),esc(x.email),esc(x.action),esc(x.detail)]))}if(n!==seq)return;root.innerHTML=html;bindNew(action);post?.();enhanceWorkspace(root);}catch(e){if(n===seq)root.innerHTML=`<p class="error">${esc(e.message)}</p>`}}
 function newSeries(){const base=p();modal('Nueva serie de facturación',field('code','Código')+field('label','Descripción')+select('kind','Tipo',[['ordinaria','Ordinaria'],['rectificativa','Rectificativa (prevista)'],['simplificada','Simplificada (prevista)']])+field('year','Ejercicio','number',true,'min="2000" max="2199" value="'+new Date().getFullYear()+'"')+field('first_number','Número inicial previsto','number',true,'min="1" max="999999999" value="1"'),d=>api(base+'/billing/series','POST',{...d,year:Number(d.year),first_number:Number(d.first_number)}))}
@@ -2142,5 +2142,92 @@ async function payrollReadiness(base,allow,month){
  '<h3>Bloqueos para producción</h3>'+d.blockers.map(v=>'<p>'+esc(v)+'</p>').join('')+
  '<button type="button" class="mini" id="preadback">Volver a nóminas</button>',null);
  $('save').classList.add('hidden');$('preadback').onclick=()=>payrollList(base,allow,month);
+ }catch(e){if(base===p())toast(e.message)}
+}
+
+async function managementBudgets(base,yearId=null,offset=0){
+ const g=++modalGeneration,path=base+'/management/budgets';
+ try{const o=await api(path+'/options'+(yearId?'?year_id='+yearId:''));if(base!==p()||g!==modalGeneration)return;yearId=o.year_id;
+ const d=yearId?await api(path+'?year_id='+yearId+'&offset='+offset):{items:[]};if(base!==p()||g!==modalGeneration)return;
+ modal('Presupuestos económicos','<p class="notice">Control interno de ingresos y gastos por cuenta, período y centro. Sin centro significa no imputado.</p>'+
+ select('year','Ejercicio',o.years.map(v=>[v.id,v.label]))+'<button type="button" class="mini" id="mbconsult">Consultar</button>'+
+ (yearId&&access('gestion',true)?'<button type="button" class="primary" id="mbnew">Nuevo escenario</button>':'')+
+ table(['Código','Escenario','Última revisión','Aprobada','Acción'],d.items.map(v=>[esc(v.code),esc(v.name),v.revision,v.approved_revision||'—','<button type="button" class="mini" data-budget="'+v.id+'">Ver</button>']))+
+ '<button type="button" class="mini" id="mbprev">Anterior</button><button type="button" class="mini" id="mbnext">Siguiente</button>',null);
+ $('save').classList.add('hidden');prefill({year:yearId});$('mbconsult').disabled=!o.years.length;
+ $('mbconsult').onclick=()=>managementBudgets(base,Number($('f_year').value));
+ $('mbprev').disabled=offset===0;$('mbnext').disabled=d.items.length<100;
+ $('mbprev').onclick=()=>managementBudgets(base,yearId,Math.max(0,offset-100));$('mbnext').onclick=()=>managementBudgets(base,yearId,offset+100);
+ if($('mbnew'))$('mbnew').onclick=()=>managementBudgetEdit(base,o,null);
+ $('fields').querySelectorAll('[data-budget]').forEach(b=>b.onclick=()=>managementBudgetDetail(base,Number(b.dataset.budget)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+function managementBudgetEdit(base,o,d){
+ const path=base+'/management/budgets',items=d?d.snapshot.items:[{}];let next=0;
+ if(items.length>200){toast('Editor limitado a 200 partidas; utiliza la API para presupuestos mayores');return}
+ if(!o.accounts.length||!o.periods.length){toast('Necesitas cuentas de grupos 6/7 y períodos');return}
+ modal(d?'Nueva revisión de presupuesto':'Nuevo escenario presupuestario',
+ (d?'':field('code','Código')+field('name','Nombre del escenario'))+field('reason','Motivo')+
+ '<p class="notice">Hasta 200 partidas en este editor. Los importes se expresan en euros, sin separador de miles.</p>'+
+ '<div id="mbrows"></div><button type="button" class="mini" id="mbadd">Añadir partida</button>',f=>{
+ const list=[...$('mbrows').querySelectorAll('[data-mbrow]')].map(row=>{
+ const n=row.dataset.mbrow,raw=$('f_mba'+n).value.trim(),m=/^(0|[1-9][0-9]{0,10})(?:[,.]([0-9]{1,2}))?$/.exec(raw);
+ if(!m)throw Error('Importe inválido');const amount=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0'));if(amount>1e12)throw Error('Importe fuera de rango');
+ const period=Number($('f_mbp'+n).value),account=Number($('f_mbc'+n).value),z=$('f_mbz'+n).value;
+ if(!period||!account)throw Error('Selecciona período y cuenta');
+ return {period_id:period,account_id:account,center_id:z==='none'?null:Number(z),planned_cents:amount};
+ });
+ if(!list.length)throw Error('Añade al menos una partida');
+ return d?api(path+'/'+d.budget.id,'PUT',{revision:d.latest_revision,items:list,reason:f.reason}):api(path,'POST',{year_id:o.year_id,code:f.code.trim().toUpperCase(),name:f.name,items:list,reason:f.reason});
+ });
+ function add(v={}){
+ if($('mbrows').children.length>=200){toast('Máximo de 200 partidas');return}
+ const n=next++,row=document.createElement('div');row.className='recordgrid';row.dataset.mbrow=n;
+ row.innerHTML=select('mbp'+n,'Período',o.periods.map(p=>[p.id,p.start_date+' / '+p.end_date]))+
+ select('mbc'+n,'Cuenta',[['','Seleccionar'],...o.accounts.map(a=>[a.id,a.code+' · '+a.name])])+
+ select('mbz'+n,'Centro',[['none','Sin centro'],...o.centers.map(z=>[z.id,z.code+' · '+z.name])])+
+ field('mba'+n,'Presupuesto (€)')+'<button type="button" class="mini" data-mbremove>Quitar partida</button>';
+ $('mbrows').append(row);
+ if(v.period_id!==undefined)$('f_mbp'+n).value=String(v.period_id);
+ if(v.account_id!==undefined)$('f_mbc'+n).value=String(v.account_id);
+ if(v.center_id!==undefined)$('f_mbz'+n).value=v.center_id===null?'none':String(v.center_id);
+ if(v.planned_cents!==undefined)$('f_mba'+n).value=(v.planned_cents/100).toFixed(2);
+ row.querySelector('[data-mbremove]').onclick=()=>row.remove();
+ }
+ items.forEach(add);$('mbadd').onclick=()=>add();
+}
+async function managementBudgetDetail(base,i,revision=null){
+ const g=++modalGeneration,path=base+'/management/budgets/'+i;
+ try{const d=await api(path+(revision===null?'':'?revision='+revision));if(base!==p()||g!==modalGeneration)return;
+ const o=await api(base+'/management/budgets/options?year_id='+d.budget.year_id);if(base!==p()||g!==modalGeneration)return;
+ const current=d.revision===d.latest_revision;
+ const name=(arr,id)=>arr.find(v=>v.id===id)?.code||String(id);
+ modal('Presupuesto '+d.budget.code,'<p class="notice">'+esc(d.budget.name)+' · R'+d.revision+' · '+(d.state==='approved'?'Aprobada':'Borrador')+'</p>'+
+ table(['Período ID','Cuenta','Centro','Importe'],d.snapshot.items.slice(0,200).map(v=>[v.period_id,esc(name(o.accounts,v.account_id)),v.center_id===null?'Sin centro':esc(name(o.centers,v.center_id)),eur(v.planned_cents)]))+
+ '<p>Partidas: '+d.snapshot.items.length+(d.snapshot.items.length>200?' · Mostrando primeras 200':'')+'</p>'+
+ (current&&access('gestion',true)?'<button type="button" class="mini" id="mbedit">Nueva revisión</button>':'')+
+ (current&&d.state==='draft'&&!d.own_revision&&access('gestion_aprobacion',true)?'<button type="button" class="mini" id="mbapprove">Aprobar revisión</button>':'')+
+ '<button type="button" class="mini" id="mbcompare">Comparar revisión</button>'+
+ (d.approved_revision?'<button type="button" class="mini" id="mbapproved">Comparar última aprobada</button>':'')+
+ '<h3>Historial</h3>'+table(['Revisión','Estado','Responsable','Motivo','Acción'],d.history.map(v=>[v.revision,esc(v.state),v.actor,esc(v.reason),'<button type="button" class="mini" data-mbrev="'+v.revision+'">Ver</button>']))+
+ '<button type="button" class="mini" id="mbback">Volver</button>',null);
+ $('save').classList.add('hidden');$('mbback').onclick=()=>managementBudgets(base,d.budget.year_id);
+ if($('mbedit'))$('mbedit').onclick=()=>managementBudgetEdit(base,o,d);
+ if($('mbapprove'))$('mbapprove').onclick=()=>modal('Aprobar presupuesto R'+d.revision,'<p class="notice">Se conservará la revisión aprobada como referencia histórica.</p>'+field('reason','Motivo'),f=>api(path+'/approve','POST',{revision:d.revision,digest:d.digest,reason:f.reason}));
+ $('mbcompare').onclick=()=>managementBudgetComparison(base,i,d.revision);
+ if($('mbapproved'))$('mbapproved').onclick=()=>managementBudgetComparison(base,i,d.approved_revision);
+ $('fields').querySelectorAll('[data-mbrev]').forEach(b=>b.onclick=()=>managementBudgetDetail(base,i,Number(b.dataset.mbrev)));
+ }catch(e){if(base===p())toast(e.message)}
+}
+async function managementBudgetComparison(base,i,rev,asOf=null){
+ const g=++modalGeneration;try{const d=await api(base+'/management/budgets/'+i+'/comparison?revision='+rev+(asOf===null?'':'&as_of='+asOf));if(base!==p()||g!==modalGeneration)return;
+ const t=d.totals;
+ modal('Desviaciones presupuestarias','<p class="notice">R'+rev+' · '+(d.state==='approved'?'Referencia aprobada':'Simulación de borrador')+' · Corte contable '+d.as_of+'. Solo diario contabilizado; excluye asientos especiales de cierre y apertura.</p>'+
+ field('cut','Corte de numeración','number',true,'min="0" step="1" max="'+d.latest_number+'"')+'<button type="button" class="mini" id="mbcut">Recalcular</button>'+
+ table(['Concepto','Previsto','Real'],[['Ingresos',eur(t.planned_income_cents),eur(t.actual_income_cents)],['Gastos',eur(t.planned_expense_cents),eur(t.actual_expense_cents)],['Resultado grupos 6/7',eur(t.planned_margin_cents),eur(t.actual_margin_cents)]])+
+ '<h3>Partidas · primeras 200 de '+d.rows.length+'</h3>'+table(['Período ID','Cuenta','Centro ID','Previsto','Real','Favorable','Presupuestada'],d.rows.slice(0,200).map(v=>[v.period_id,esc(v.account_code),v.center_id===null?'Sin centro':v.center_id,eur(v.planned_cents),eur(v.actual_cents),eur(v.favorable_cents),v.budgeted?'Sí':'No']))+
+ '<button type="button" class="mini" id="mbcmpback">Volver</button>',null);
+ $('save').classList.add('hidden');prefill({cut:d.as_of});$('mbcut').onclick=()=>{if($('form').reportValidity())managementBudgetComparison(base,i,rev,Number($('f_cut').value))};
+ $('mbcmpback').onclick=()=>managementBudgetDetail(base,i,rev);
  }catch(e){if(base===p())toast(e.message)}
 }
