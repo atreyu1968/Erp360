@@ -53,11 +53,32 @@ def snapshot(src,dest,timeout_seconds=None):
     except BaseException:
         dest.unlink(missing_ok=True);raise
 
+def publish_backup(staged,dest):
+    """Publish a verified, closed SQLite file without replacing an existing backup."""
+    with staged.open('r+b') as f:os.fsync(f.fileno())
+    if os.name=='nt':
+        # Windows rename fails if the destination already exists.
+        os.rename(staged,dest)
+    else:
+        # Atomic exclusive publication on a local filesystem supporting hard links.
+        os.link(staged,dest)
+        staged.unlink()
+
 def backup(root):
     src=database(root)
     if not src.exists():return None
-    dest=root/'backups'/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
-    snapshot(src,dest);print('Copia verificada:',dest,flush=True);return dest
+    folder=root/'backups'
+    folder.mkdir(parents=True,exist_ok=True)
+    if folder.is_symlink():raise RuntimeError('La carpeta de copias no puede ser un enlace simbólico')
+    dest=folder/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
+    # A process killed during snapshot leaves only a pending file, never a named backup.
+    # A unique private staging directory also prevents collisions between writers.
+    with tempfile.TemporaryDirectory(prefix='erp360-backup-',dir=folder) as tmp:
+        staged=Path(tmp)/'copy.pending'
+        snapshot(src,staged,timeout_seconds=120)
+        if schema(staged)!=schema(src):raise RuntimeError('Esquema de copia incompatible')
+        publish_backup(staged,dest)
+    print('Copia verificada:',dest,flush=True);return dest
 
 AUTO_NAME=re.compile(r'auto-\d{8}T\d{6}Z-\d{6}\.sqlite3')
 DEFAULT_POLICY={'interval_hours':0,'keep':14}
@@ -102,8 +123,7 @@ def backup_due(root,release,m,d,now=None):
     try:
         if schema(staged)!=m['schema']:raise RuntimeError('Esquema de copia automática incompatible')
         subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(staged)],cwd=release,check=True,timeout=180,stdout=subprocess.DEVNULL)
-        if dest.exists() or dest.is_symlink():raise RuntimeError('El destino automático ya existe')
-        os.replace(staged,dest)
+        publish_backup(staged,dest)
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
