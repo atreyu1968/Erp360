@@ -62,3 +62,24 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .crm-report-chart{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--paper)}
 .crm-report-chart svg{display:block;width:100%;max-height:270px}
 @media(max-width:760px){.report-workspace{padding:6px}.report-workspace .modal{width:100%;max-height:calc(100dvh - 12px);padding:14px}.report-workspace .modalactions{bottom:-14px}.crm-report-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.crm-report-kpi{padding:10px}.crm-report-kpi strong{font-size:20px}.crm-report-kpi .khead{align-items:flex-start}.crm-report-kpi .tileicon{width:28px;height:28px}.crm-report-toolbar .mini{font-size:12px}.crm-report-chart{padding:6px}}
+
+/* Local Beta 3: compact structured record editor */
+.record-workspace .modal{width:min(920px,100%);padding:22px 26px}
+.record-workspace .modal h2{font-size:clamp(20px,2.1vw,26px)}
+.record-intro{font-size:12px;color:var(--muted);margin:8px 0 12px}
+.record-section{min-width:0;margin:12px 0;padding:8px 14px 12px;border:1px solid var(--line);border-radius:12px}
+.record-section legend{padding:0 7px;font-size:13px;font-weight:750;color:var(--ink)}
+.record-section .recordgrid{gap:4px 14px}
+.record-section .field{margin:3px 0}
+.record-section .field label{margin:0 0 3px}
+.record-section .field input,.record-section .field select{min-width:0;padding:8px 10px}
+.record-section .field:has(#f_name),.record-section .field:has(#f_address),.record-section .field:has(#f_notes),.record-section .field:has(#f_title),.record-section .field:has(#f_reason){grid-column:1/-1}
+.record-section .field input:required:not(:disabled)+span{font-weight:600}
+.record-section .field input:disabled,.record-section .field select:disabled{opacity:1;color:var(--muted);background:var(--bg)}
+.record-value{display:grid;align-content:center;gap:3px;padding:8px 0;color:var(--muted);font-size:12px}
+.record-value strong,.record-value output{font-weight:750;color:var(--ink);font-size:16px}
+.record-weighted{grid-column:1/-1;background:var(--bg);border-left:3px solid #078b76;padding:10px 12px;border-radius:8px}
+.record-weighted output{font-size:22px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.record-workspace .modalactions{bottom:-22px}
+@media(min-width:1000px){.record-section .recordgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.record-section .field:has(#f_name),.record-section .field:has(#f_title){grid-column:span 2}.record-section .field:has(#f_address){grid-column:span 2}}
+@media(max-width:600px){.record-workspace .modal{padding:14px}.record-section{padding:8px 10px}.record-workspace .modalactions{bottom:-14px}}
