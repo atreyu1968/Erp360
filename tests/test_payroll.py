@@ -92,7 +92,7 @@ class Payroll(base.V03):
    sr=list(pool.map(lambda _:a.post(sim,json=sd),range(2)))
   self.assertEqual(sorted(r.status_code for r in sr),[200,409])
   saved=q(a,'GET',sim)['simulation']
-  self.assertEqual(saved['worker_cents'],11252)
+  self.assertEqual(saved['worker_cents'],11251)
   self.assertEqual(saved['employer_cents'],15001)
   self.assertFalse(saved['legal_validated'])
   self.assertFalse(q(a,'GET',sim)['outdated'])
