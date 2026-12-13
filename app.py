@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('ERP_DB', ROOT/'data'/'erp.sqlite3'))
-app=FastAPI(title='ERP360 Business Suite',version='0.8.0-alpha.7',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='ERP360 Business Suite',version='0.8.0-alpha.8',docs_url=None,redoc_url=None,openapi_url=None)
 ROLES={'admin','ventas','compras','consulta'}
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, platform INTEGER NOT NULL DEFAULT 0);
@@ -33,7 +33,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL');c.executescript(SCHEMA)
         c.execute('BEGIN IMMEDIATE')
-        if c.execute('PRAGMA user_version').fetchone()[0]>65:raise RuntimeError('Base de datos de una versión posterior')
+        if c.execute('PRAGMA user_version').fetchone()[0]>66:raise RuntimeError('Base de datos de una versión posterior')
         migrate(c)
 def password(p,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -112,7 +112,7 @@ def login(d:dict,response:Response):
         u=c.execute('SELECT * FROM users WHERE email=?',(email(d),)).fetchone();p=d.get('password','')
         if not isinstance(p,str) or len(p)>128:raise HTTPException(401,'Credenciales incorrectas')
         expected=u['password'] if u else password('invalid-password')
-        if not hmac.compare_digest(password(p,expected.split(':')[0]),expected) or not u:raise HTTPException(401,'Credenciales incorrectas')
+        if not hmac.compare_digest(password(p,expected.split(':')[0]),expected) or not u or c.execute('SELECT 1 FROM hr_portal_accounts WHERE actor_id=?',(u['id'],)).fetchone():raise HTTPException(401,'Credenciales incorrectas')
         session(c,response,u['id']);return {'ok':True}
 @app.post('/api/logout')
 def logout(r:Request,response:Response):
@@ -131,6 +131,7 @@ def create_company(r:Request,d:dict):
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);platform(u);reg=value(d,'region')
         if reg not in ('IVA','IGIC'):raise HTTPException(422,'Régimen no válido')
         e=email({'email':d.get('admin_email')});p=d.get('admin_password');existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
+        if existing and c.execute('SELECT 1 FROM hr_portal_accounts WHERE actor_id=?',(existing['id'],)).fetchone():raise HTTPException(409,'Identidad exclusiva del portal')
         uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(p)))).lastrowid
         co=c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',(value(d,'name'),value(d,'tax_id',30),reg)).lastrowid
         c.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)',(uid,co,'admin'));audit(c,u,co,'company.create',co);return {'id':co}
@@ -143,6 +144,7 @@ def add_user(co:int,r:Request,d:dict):
         c.execute('BEGIN IMMEDIATE');u=auth(c,r);role(c,u,co,{'admin'});e=email(d);rr=value(d,'role')
         if rr not in ROLES:raise HTTPException(422,'Rol inválido')
         existing=c.execute('SELECT id FROM users WHERE email=?',(e,)).fetchone()
+        if existing and c.execute('SELECT 1 FROM hr_portal_accounts WHERE actor_id=?',(existing['id'],)).fetchone():raise HTTPException(409,'Identidad exclusiva del portal')
         uid=existing['id'] if existing else c.execute('INSERT INTO users(email,password) VALUES(?,?)',(e,password(validate_password(d.get('password'))))).lastrowid
         if c.execute('SELECT 1 FROM memberships WHERE user_id=? AND company_id=?',(uid,co)).fetchone():raise HTTPException(409,'Usuario ya asignado')
         c.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)',(uid,co,rr));audit(c,u,co,'user.add',uid);return {'id':uid}
@@ -342,4 +344,6 @@ from hr_schedules import register_schedules
 register_schedules(globals())
 from hr_attendance import register_attendance
 register_attendance(globals())
+from hr_portal import register_portal
+register_portal(globals())
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')

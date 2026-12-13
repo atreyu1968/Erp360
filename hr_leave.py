@@ -80,18 +80,21 @@ def event(c,u,co,i,rev,state):
 def create(co:int,r:Request,d:dict):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');u=access(c,r,co,True)
-        if set(d)!={'worker_id','kind','start_date','end_date'}:raise HTTPException(422,'Solo campos de planificación; no incluir datos médicos')
-        i=d.get('worker_id');kind=d.get('kind')
-        if type(i) is not int or kind not in KINDS:raise HTTPException(422,'Solicitud inválida')
-        if not worker(c,co,i)['active']:raise HTTPException(409,'Trabajador inactivo')
-        start=iso(d.get('start_date'));end=iso(d.get('end_date'))
-        a,b=date.fromisoformat(start),date.fromisoformat(end)
-        yearcheck(a.year)
-        if b<a or a.year!=b.year:raise HTTPException(422,'Intervalo inválido; separa solicitudes por ejercicio')
-        n=(b-a).days+1
-        j=c.execute('INSERT INTO hr_leave_requests(company_id,worker_id,kind,start_date,end_date,year,days,created_by) VALUES(?,?,?,?,?,?,?,?)',(co,i,kind,start,end,a.year,n,u['id'])).lastrowid
-        event(c,u,co,j,0,'pending');audit(c,u,co,'hr.leave.create',j)
-        return {'id':j,'days':n,'revision':0,'state':'pending'}
+        return create_request(c,u,co,d)
+
+def create_request(c,u,co,d):
+    if set(d)!={'worker_id','kind','start_date','end_date'}:raise HTTPException(422,'Solo campos de planificación; no incluir datos médicos')
+    i=d.get('worker_id');kind=d.get('kind')
+    if type(i) is not int or kind not in KINDS:raise HTTPException(422,'Solicitud inválida')
+    if not worker(c,co,i)['active']:raise HTTPException(409,'Trabajador inactivo')
+    start=iso(d.get('start_date'));end=iso(d.get('end_date'))
+    a,b=date.fromisoformat(start),date.fromisoformat(end)
+    yearcheck(a.year)
+    if b<a or a.year!=b.year:raise HTTPException(422,'Intervalo inválido; separa solicitudes por ejercicio')
+    n=(b-a).days+1
+    j=c.execute('INSERT INTO hr_leave_requests(company_id,worker_id,kind,start_date,end_date,year,days,created_by) VALUES(?,?,?,?,?,?,?,?)',(co,i,kind,start,end,a.year,n,u['id'])).lastrowid
+    event(c,u,co,j,0,'pending');audit(c,u,co,'hr.leave.create',j)
+    return {'id':j,'days':n,'revision':0,'state':'pending'}
 def listing(co:int,r:Request,worker_id:int|None=None,year:int|None=None,state:str='all',limit:int=50,offset:int=0):
     if year is not None:yearcheck(year)
     if state not in ('all','pending','approved','rejected','cancelled') or not 1<=limit<=100 or offset<0:raise HTTPException(422,'Filtro inválido')
