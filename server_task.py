@@ -19,6 +19,7 @@ def prune_logs(folder,keep=LOG_KEEP):
 def main():
     parser=argparse.ArgumentParser(description='ERP360 servidor autónomo con registro local')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
+    parser.add_argument('--service-managed',action='store_true',help='Canal privado de parada del servicio Windows')
     args=parser.parse_args()
     root=args.target.expanduser().resolve()
     cfg=admin.network(root)
@@ -31,9 +32,15 @@ def main():
     fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     with os.fdopen(fd,'w',encoding='utf-8') as log:
         print('ERP360 inicio autónomo UTC '+stamp,file=log,flush=True)
-        cmd=admin.command(root,'start','--unattended','--host',cfg['host'],'--port',cfg['port'],*admin.tls_args(root))
+        if args.service_managed and cfg['host']=='0.0.0.0' and not admin.tls_config(root):
+            print('El servicio LAN requiere HTTPS configurado.',file=log,flush=True)
+            rc=1
+            cmd=None
+        else:
+            cmd=admin.command(root,'start','--managed' if args.service_managed else '--unattended','--host',cfg['host'],'--port',cfg['port'],*admin.tls_args(root))
         try:
-            rc=subprocess.run(cmd,cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONIOENCODING':'utf-8','PYTHONUNBUFFERED':'1'}).returncode
+            if cmd is not None:
+                rc=subprocess.run(cmd,cwd=root,stdin=None if args.service_managed else subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONIOENCODING':'utf-8','PYTHONUNBUFFERED':'1'}).returncode
         except OSError as e:
             print('Error de arranque: '+str(e),file=log,flush=True)
             rc=1

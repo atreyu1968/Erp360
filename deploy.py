@@ -227,7 +227,7 @@ def install(root):
             if copy:snapshot(copy,check)
             verify(release,check)
         # Activate only after the isolated migration and integrity checks succeed.
-        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat','server_task.py','SERVIDOR_WINDOWS.bat','windows_task.py'):
+        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat','server_task.py','SERVIDOR_WINDOWS.bat','windows_task.py','windows_service.py','ERP360Service.cs'):
             shutil.copy2(source/filename,root/filename)
         shutil.copy2(source/'deploy.py',root/'deploy.next.py')
         os.replace(root/'deploy.next.py',root/'deploy.py')

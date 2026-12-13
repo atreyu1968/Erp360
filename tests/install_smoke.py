@@ -238,4 +238,29 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
         assert server.returncode==0
     admin.save_tls(target,'','','')
     assert admin.tls_config(target) is None
-    print('Installation, server lifecycles, HTTPS verification and secure cookie verified')
+    # Exercise the service worker's inherited private stop channel without SCM.
+    with subprocess.Popen([sys.executable,str(target/'server_task.py'),'--target',str(target),'--service-managed'],cwd=target,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,encoding='utf-8') as service:
+        try:
+            deadline=time.monotonic()+45
+            while not admin.probe(port) and service.poll() is None and time.monotonic()<deadline:time.sleep(.25)
+            assert service.poll() is None and admin.probe(port)
+            assert admin.status(target)['occupied']
+        finally:
+            if service.poll() is None:
+                service.stdin.write('STOP\n');service.stdin.flush();service.stdin.close()
+                service.wait(timeout=45)
+        assert service.returncode==0
+    assert not admin.status(target)['occupied'] and not admin.probe(port)
+    import windows_service
+    assert (target/'ERP360Service.cs').is_file() and (target/'windows_service.py').is_file()
+    assert windows_service.service_name(target)!=windows_service.service_name(target/'otro')
+    if os.name=='nt':
+        # Compile and inspect registration arguments, never register a CI service.
+        executable=windows_service.build(target)
+        assert executable.is_file()
+        args=windows_service.registration(target,sys.executable)
+        assert args[0:3]==['sc.exe','create',windows_service.service_name(target)]
+        assert args[args.index('obj=')+1]=='NT AUTHORITY\\LocalService'
+        assert args[args.index('start=')+1]=='delayed-auto'
+        assert str(executable) in args[args.index('binPath=')+1]
+    print('Installation, HTTPS and native service worker preparation verified')
