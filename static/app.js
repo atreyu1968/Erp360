@@ -3112,7 +3112,7 @@ async function crmGoals(base,month=crmLocalDay().slice(0,7),offset=0){
  const ratio=(n,t)=>t?(n/t*100).toLocaleString('es-ES',{maximumFractionDigits:1})+' %':'—';
  modal('Objetivos comerciales mensuales','<p class="notice">'+esc(d.note)+'</p>'+
  '<div class="actionbar">'+field('goalmonth','Mes','month',true,'min="1900-01" max="2099-12"')+'<button type="button" class="mini" id="goalfilter">Consultar</button>'+(crmTeamAdmin()?'<button type="button" class="mini" id="goalnew">Nuevo objetivo</button>':'')+'</div>'+
- table(['Equipo','Comercial','Ganadas / objetivo','Cumplimiento','Importe ganado / objetivo','Cumplimiento','Revisión'],d.items.map((v,i)=>[esc(teams.get(v.team_id)||'#'+v.team_id),esc(v.owner_key?(users.get(v.owner_key)||'#'+v.owner_key):'Todo el equipo'),v.actual_count+' / '+v.target_count,ratio(v.actual_count,v.target_count),eur(v.actual_cents)+' / '+eur(v.target_cents),ratio(v.actual_cents,v.target_cents),crmTeamAdmin()?'<button type="button" class="mini" data-goal="'+i+'">Editar R'+v.revision+'</button>':'R'+v.revision]))+
+ table(['Equipo','Comercial','Ganadas / objetivo','Cumplimiento','Importe ganado / objetivo','Cumplimiento','Revisión'],d.items.map((v,i)=>[esc(teams.get(v.team_id)||'#'+v.team_id),esc(v.owner_key?(users.get(v.owner_key)||'#'+v.owner_key):'Todo el equipo'),v.actual_count+' / '+v.target_count,ratio(v.actual_count,v.target_count),eur(v.actual_cents)+' / '+eur(v.target_cents),ratio(v.actual_cents,v.target_cents),'<button type="button" class="mini" data-goal-history="'+i+'">R'+v.revision+' · Historial</button>'+(crmTeamAdmin()?' <button type="button" class="mini" data-goal="'+i+'">Editar</button>':'')]))+
  '<div class="actionbar"><button type="button" class="mini" id="goalprev">Anterior</button><span>'+d.count+' objetivos</span><button type="button" class="mini" id="goalnext">Siguiente</button></div><button type="button" class="mini" id="goalback">Volver a equipos</button>',null);
  $('save').classList.add('hidden');prefill({goalmonth:month});
  $('goalfilter').onclick=()=>{const f=$('f_goalmonth');if(f.reportValidity())crmGoals(base,f.value)};
@@ -3120,7 +3120,7 @@ async function crmGoals(base,month=crmLocalDay().slice(0,7),offset=0){
  $('goalprev').disabled=offset===0;$('goalnext').disabled=offset+100>=d.count;
  $('goalprev').onclick=()=>crmGoals(base,month,Math.max(0,offset-100));$('goalnext').onclick=()=>crmGoals(base,month,offset+100);
  $('goalback').onclick=()=>crmTeamsList(base);
- $('fields').querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>crmGoalForm(base,d,d.items[Number(b.dataset.goal)]));
+ $('fields').querySelectorAll('[data-goal]').forEach(b=>b.onclick=()=>crmGoalForm(base,d,d.items[Number(b.dataset.goal)]));$('fields').querySelectorAll('[data-goal-history]').forEach(b=>b.onclick=()=>crmGoalHistory(base,d.items[Number(b.dataset.goalHistory)],offset));
  }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
 function crmGoalForm(base,d,v=null){
@@ -3135,4 +3135,12 @@ function crmGoalForm(base,d,v=null){
  });
  prefill({target_count:v?.target_count||0,target_amount:v?v.target_cents/100:0});
  if(!v){$('f_team_id').onchange=()=>{const t=teams.find(t=>t.id===Number($('f_team_id').value));$('f_owner_key').replaceChildren(new Option('Todo el equipo','0'));for(const id of t?.eligible_members||[])$('f_owner_key').append(new Option(names.get(id)||'Usuario #'+id,String(id)))}}
+}
+
+async function crmGoalHistory(base,v,offset){
+ const g=++modalGeneration;try{
+ const d=await api(base+'/crm/teams/goals/history?'+new URLSearchParams({month:v.month,team_id:v.team_id,owner_key:v.owner_key}));if(base!==p()||g!==modalGeneration)return;
+ modal('Historial del objetivo · '+v.month,table(['Rev.','Oportunidades','Importe','Motivo','Fecha'],d.history.map(x=>[x.revision,x.target_count,eur(x.target_cents),esc(x.reason),esc(x.created)]))+'<button type="button" class="mini" id="goalhistback">Volver a objetivos</button>',null);
+ $('save').classList.add('hidden');$('goalhistback').onclick=()=>crmGoals(base,v.month,offset);
+ }catch(e){if(base===p()&&g===modalGeneration)toast(e.message)}
 }
