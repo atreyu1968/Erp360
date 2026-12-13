@@ -4,6 +4,7 @@ from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
 SCHEMA=112
+INSTALL_PENDING='installation.pending.json'
 
 def write_json(path, data):
     tmp=path.with_suffix('.tmp')
@@ -232,6 +233,8 @@ def py(release):
     return release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
 def active(root):
+    if os.path.lexists(root/INSTALL_PENDING):
+        raise RuntimeError('Actualización incompleta: reinstala desde una distribución de confianza antes de arrancar o mantener ERP360')
     m=json.loads((root/'active.json').read_text(encoding='utf-8'))
     name=m['release']
     if not re.fullmatch(r'[A-Za-z0-9._-]+',name) or name in ('.','..'):raise RuntimeError('Versión activa inválida')
@@ -252,6 +255,38 @@ def runtime_audit(release):
         '--requirements',str(release/'requirements.txt')],cwd=release,
         capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=180)
 
+def atomic_install_file(target,writer):
+    """Write and flush a sibling temporary file before replacing the target."""
+    fd,name=tempfile.mkstemp(prefix='.erp360-install-',suffix='.pending',dir=target.parent)
+    os.close(fd)
+    staged=Path(name)
+    try:
+        writer(staged)
+        with staged.open('r+b') as stream:
+            os.fsync(stream.fileno())
+        os.replace(staged,target)
+    finally:
+        staged.unlink(missing_ok=True)
+
+def install_json(target,data):
+    atomic_install_file(target,lambda staged:staged.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8'))
+
+def publish_installation(root,source,release,version):
+    """Fail closed on interruption; retry only from a trusted distribution."""
+    pending=root/INSTALL_PENDING
+    install_json(pending,{'release':release.name,'version':version,'schema':SCHEMA})
+    # Install the marker-aware launcher FIRST. Until then, a legacy launcher
+    # sees only the previous management files and previous active manifest.
+    files=('deploy.py','admin.py','ADMINISTRAR_WINDOWS.bat','server_task.py',
+           'SERVIDOR_WINDOWS.bat','windows_task.py','windows_service.py',
+           'ERP360Service.cs','license_verify.py','license_store.py')
+    for filename in files:
+        atomic_install_file(root/filename,lambda staged:shutil.copy2(source/filename,staged))
+    install_json(root/'active.json',{'release':release.name,'version':version,'schema':SCHEMA})
+    # If interrupted even after manifest publication, retain the guard until
+    # a complete reinstall. Never infer that a partially published set is safe.
+    pending.unlink()
+
 def install(root):
     if sys.version_info<(3,11):raise RuntimeError('Se requiere Python 3.11 o posterior')
     source=SOURCE
@@ -262,6 +297,7 @@ def install(root):
     # Do not move a venv: its generated executables can contain absolute paths.
     release=releases/(version+'-'+datetime.datetime.now().strftime('%Y%m%d%H%M%S%f'))
     release.mkdir()
+    publishing=False
     try:
         for path in source.glob('*.py'):
             if path.name!='deploy.py':shutil.copy2(path,release/path.name)
@@ -281,13 +317,13 @@ def install(root):
             if copy:snapshot(copy,check)
             verify(release,check)
         # Activate only after the isolated migration and integrity checks succeed.
-        for filename in ('admin.py','ADMINISTRAR_WINDOWS.bat','server_task.py','SERVIDOR_WINDOWS.bat','windows_task.py','windows_service.py','ERP360Service.cs','license_verify.py','license_store.py'):
-            shutil.copy2(source/filename,root/filename)
-        shutil.copy2(source/'deploy.py',root/'deploy.next.py')
-        os.replace(root/'deploy.next.py',root/'deploy.py')
-        write_json(root/'active.json',{'release':release.name,'version':version,'schema':SCHEMA})
+        publishing=True
+        publish_installation(root,source,release,version)
     except BaseException:
-        shutil.rmtree(release,ignore_errors=True);raise
+        # A published manifest might already reference this release. Retain
+        # evidence and never remove a potentially active release on failure.
+        if not publishing:shutil.rmtree(release,ignore_errors=True)
+        raise
     print('Instalación preparada:',root,'·',version,flush=True)
     print('Inicia con: python "'+str(root/'deploy.py')+'" start --target "'+str(root)+'"',flush=True)
 
