@@ -1,0 +1,54 @@
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+import test_v03 as base
+
+class ManagementBudgets(base.V03):
+ def test_budget_lifecycle(self):
+  q=self.req;a,b,v=self.a,self.b,self.v;pa,pb=self.pa,self.pb
+  year=q(a,'POST',pa+'/accounting/years',{'label':'2025','start_date':'2025-01-01','end_date':'2025-12-31'})['id']
+  period=q(a,'GET',pa+'/accounting/years/'+str(year))['periods'][0]['id']
+  expense=q(a,'POST',pa+'/accounting/accounts',{'code':'600','name':'Compras'})['id']
+  income=q(a,'POST',pa+'/accounting/accounts',{'code':'700','name':'Ventas'})['id']
+  other=q(b,'POST',pb+'/accounting/accounts',{'code':'600','name':'Otra empresa'})['id']
+  path=pa+'/management/budgets'
+  self.assertEqual(q(a,'GET',path+'/options?year_id='+str(year))['year_id'],year)
+  plan=[dict(period_id=period,account_id=expense,center_id=None,planned_cents=10000),dict(period_id=period,account_id=income,center_id=None,planned_cents=20000)]
+  payload={'year_id':year,'code':'BASE','name':'Presupuesto base','items':plan,'reason':'Ensayo'}
+  q(b,'POST',path,payload,403)
+  q(a,'POST',path,{**payload,'items':[{**plan[0],'account_id':other}]},404)
+  q(a,'POST',path,{**payload,'items':plan+plan},422)
+  q(a,'POST',path,{**payload,'items':[{**plan[0],'planned_cents':True}]},422)
+  created=q(a,'POST',path,payload);i=created['id'];url=path+'/'+str(i)
+  q(a,'POST',path,payload,409)
+  q(b,'GET',url,status=403)
+  q(b,'GET',url.replace(pa,pb,1),status=404)
+  q(a,'GET',url+'/comparison',status=409)
+  self.assertEqual(q(a,'GET',url+'/comparison?revision=1')['totals']['planned_margin_cents'],10000)
+  approval={'revision':1,'digest':created['digest'],'reason':'Revisión de dirección'}
+  q(a,'POST',url+'/approve',approval,403)
+  uid=q(a,'POST',pa+'/users',{'email':'budget-review@example.org','password':base.PW,'role':'consulta'})['id']
+  q(v,'POST','/api/login',{'email':'budget-review@example.org','password':base.PW})
+  q(v,'GET',url,status=403)
+  per={k:'none' for k in base.erp.MODULES};per.update(contabilidad='read',gestion='read')
+  q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
+  q(v,'GET',url);q(v,'POST',url+'/approve',approval,403)
+  q(v,'PUT',url,{'revision':1,'items':plan,'reason':'No autorizado'},403)
+  per['gestion_aprobacion']='write'
+  q(a,'PUT',pa+'/users/'+str(uid),{'role':'consulta','permissions':per})
+  q(v,'POST',url+'/approve',{**approval,'digest':'0'*64},409)
+  self.assertEqual(q(v,'POST',url+'/approve',approval)['revision'],2)
+  self.assertEqual(q(a,'GET',url+'/comparison')['revision'],2)
+  new=[{**plan[0],'planned_cents':11000},plan[1]]
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   results=list(pool.map(lambda _:a.put(url,json={'revision':2,'items':new,'reason':'Revisión'}),range(2)))
+  self.assertEqual(sorted(r.status_code for r in results),[200,409])
+  self.assertEqual(q(a,'GET',url)['latest_revision'],3)
+  self.assertEqual(q(a,'GET',url+'/comparison')['totals']['planned_margin_cents'],10000)
+  self.assertEqual(q(a,'GET',url+'/comparison?revision=3')['totals']['planned_margin_cents'],9000)
+  self.assertEqual(q(a,'GET',url+'?revision=1')['snapshot'],q(a,'GET',url+'?revision=2')['snapshot'])
+  with base.erp.db() as c:
+   self.assertEqual(c.execute('SELECT COUNT(*) FROM journal_entries').fetchone()[0],0)
+   with self.assertRaises(sqlite3.IntegrityError):c.execute('DELETE FROM management_budget_revisions')
+  from integrity_report import inspect
+  result=inspect(base.erp.DB)
+  self.assertTrue(result['ok'],result)
