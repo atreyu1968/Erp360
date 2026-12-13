@@ -610,6 +610,31 @@ def inspect(path):
                 if p['state']=='convertido' and not c.execute("SELECT 1 FROM contacts WHERE company_id=? AND id=? AND kind='cliente'",(p['company_id'],p['contact_id'])).fetchone():raise ValueError()
             except Exception:
                 results['crm_prospect_integrity'].append({'prospect_id':p['id']})
+        from crm_opportunities import normalize as opportunity_normalize,FIELDS as opportunity_fields,OPEN as opportunity_open
+        results['crm_opportunity_integrity']=[]
+        for h in c.execute('SELECT * FROM crm_opportunities ORDER BY id'):
+            try:
+                co,i=h['company_id'],h['id']
+                events=c.execute('SELECT * FROM crm_opportunity_events WHERE company_id=? AND opportunity_id=? ORDER BY revision',(co,i)).fetchall()
+                if not events or events[0]['stage']!='deteccion' or events[0]['actor']!=h['created_by']:raise ValueError()
+                if (h['prospect_id'] is None)==(h['contact_id'] is None):raise ValueError()
+                if h['prospect_id'] is not None:
+                    p=c.execute('SELECT contact_id,state FROM crm_prospects WHERE company_id=? AND id=?',(co,h['prospect_id'])).fetchone()
+                    if not p:raise ValueError()
+                    contact=p['contact_id']
+                else:contact=h['contact_id']
+                if contact is not None and not c.execute("SELECT 1 FROM contacts WHERE company_id=? AND id=? AND kind='cliente'",(co,contact)).fetchone():raise ValueError()
+                for n,e in enumerate(events,1):
+                    x={k:e[k] for k in opportunity_fields}
+                    if e['revision']!=n or opportunity_normalize(x)!=x:raise ValueError()
+                    if e['stage'] in opportunity_open:
+                        if e['closed_date'] is not None:raise ValueError()
+                    else:
+                        from datetime import date
+                        if n!=len(events) or not e['closed_date'] or date.fromisoformat(e['closed_date']).isoformat()!=e['closed_date']:raise ValueError()
+                        if e['stage']=='ganada' and contact is None:raise ValueError()
+            except Exception:
+                results['crm_opportunity_integrity'].append({'opportunity_id':h['id']})
         return {'schema':c.execute('PRAGMA user_version').fetchone()[0],'ok':integrity==['ok'] and not fk and not any(results.values()),'integrity':integrity,'foreign_keys':fk,'checks':results}
 
 if __name__=='__main__':
