@@ -27,6 +27,12 @@ def register_qr(g):
         c.execute("""CREATE TABLE IF NOT EXISTS hr_qr_redemptions(
           challenge_id INTEGER NOT NULL REFERENCES hr_qr_challenges(id),worker_id INTEGER NOT NULL REFERENCES hr_workers(id),
           event_id INTEGER NOT NULL UNIQUE REFERENCES hr_attendance_events(id),PRIMARY KEY(challenge_id,worker_id))""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS hr_qr_redemption_scope BEFORE INSERT ON hr_qr_redemptions
+          WHEN NOT EXISTS(SELECT 1 FROM hr_qr_challenges q JOIN hr_qr_terminals t ON t.id=q.terminal_id
+            JOIN hr_attendance_events e ON e.id=NEW.event_id AND e.worker_id=NEW.worker_id
+            AND e.company_id=t.company_id AND e.center_id=t.center_id AND e.source='worker'
+            WHERE q.id=NEW.challenge_id)
+          BEGIN SELECT RAISE(ABORT,'Origen de fichaje QR incompatible'); END""")
         for op in ('UPDATE','DELETE'):
             c.execute(f"""CREATE TRIGGER IF NOT EXISTS hr_qr_redemption_no_{op.lower()} BEFORE {op} ON hr_qr_redemptions
               BEGIN SELECT RAISE(ABORT,'Fichaje QR protegido'); END""")
