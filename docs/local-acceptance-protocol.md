@@ -133,3 +133,19 @@ Se conserva la regresión CRM existente, incluidos los ensayos de paginación y 
 | Margen parcial tras devolver media unidad de la primera venta | 40,00 | 50,00 |
 
 Se exige igualdad de totales en todas las agrupaciones y páginas, rechazo de vínculo duplicado, cobertura completa antes de la devolución, y cobertura del 50 % después de la devolución sin rectificación conciliada. En ese caso la contribución total de campaña debe permanecer indeterminada, no cero ni una extrapolación; los subtotales solo representan la cadena cubierta. Se comprueba aislamiento entre empresas e integridad SQLite. No equivale a beneficio contable, ROI real ni validación fiscal. Ejecución: `python -m unittest discover -s tests -p test_crm_campaign_multi_chain.py -v`. Estado: código publicado, resultados pendientes de CI.
+
+## FUN-06 — conciliación presupuestaria y dimensiones analíticas
+
+El ensayo `tests/test_management_reconciliation.py` añade un presupuesto aprobado por un usuario independiente, con dos centros de trabajo y dos dimensiones analíticas (centros de coste y proyectos). Los importes son ficticios. El gasto compartido de 200 EUR no tiene centro contable y, por tanto, permanece como partida sin presupuesto, aunque se distribuya analíticamente en 120 EUR y 80 EUR. La imputación analítica no modifica el diario ni el centro contable.
+
+| Magnitud | Presupuesto (EUR) | Real esperado (EUR) | Desviación favorable (EUR) |
+|---|---:|---:|---:|
+| Ingresos Comercial | 2.500 | 2.700 | +200 |
+| Gastos Comercial | 800 | 750 | +50 |
+| Gastos Operaciones | 700 | 900 | -200 |
+| Gastos sin centro contable | 0 | 200 | -200 |
+| Margen de gestión | 1.000 | 850 | -150 |
+
+Se exige que los dos informes analíticos concilien por separado con los 850 EUR de margen contable, sin sumar dimensiones. En la dimensión coste, el margen Comercial es 1.830 EUR y el de Operaciones -980 EUR. Una revisión de la imputación deja 10 EUR sin imputar, conserva el total y permite reproducir las agrupaciones anteriores por corte de asignación. Un asiento posterior de 100 EUR de ingresos eleva el margen real a 950 EUR; el corte contable anterior conserva 850 EUR. Se comprueba exclusión de borradores, independencia de aprobación, aislamiento multiempresa e integridad SQLite. No equivale a cuentas anuales ni certificación comercial.
+
+Ejecución individual: `python -m unittest discover -s tests -p test_management_reconciliation.py -v`. Estado: código publicado, resultados esperados pendientes de CI.
