@@ -64,7 +64,7 @@ def budget(c,co,year,i,start,end,cut):
     last=next((v['ordinal'] for v in ps if v['end_date']==end),None)
     if first is None or last is None:raise HTTPException(422,'Selecciona períodos completos')
     d=payload(c,co,i,None,cut,first,last,None,1000)
-    return {'code':d['code'],'revision':d['revision'],'as_of':d['as_of'],'start':d['start'],'end':d['end'],'totals':d['totals'],'alerts':d['alerts'],
+    return {'code':d['code'],'revision':d['revision'],'as_of':d['as_of'],'start':d['start'],'end':d['end'],'first':first,'last':last,'totals':d['totals'],'alerts':d['alerts'],
         'note':'Última revisión aprobada; umbral desfavorable 10 %. Solo períodos completos.'}
 
 def sales(c,co,start,end):
