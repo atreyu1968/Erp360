@@ -1,5 +1,5 @@
 """Versioned local/server installation. Run only on a trusted host."""
-import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, venv
+import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, venv
 from pathlib import Path
 
 SOURCE=Path(__file__).resolve().parent
@@ -39,12 +39,15 @@ def schema(path):
     with contextlib.closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as c:
         return c.execute('PRAGMA user_version').fetchone()[0]
 
-def snapshot(src,dest):
+def snapshot(src,dest,timeout_seconds=None):
     dest.parent.mkdir(parents=True,exist_ok=True)
     fd=os.open(dest,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
     try:
         with contextlib.closing(sqlite3.connect(src.resolve().as_uri()+'?mode=ro',uri=True)) as a,contextlib.closing(sqlite3.connect(dest)) as b:
-            a.backup(b)
+            deadline=time.monotonic()+timeout_seconds if timeout_seconds is not None else None
+            def progress(status,remaining,total):
+                if deadline is not None and time.monotonic()>deadline:raise TimeoutError('Tiempo de copia agotado')
+            a.backup(b,pages=256,progress=progress,sleep=0.1)
             if b.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise RuntimeError('Copia no íntegra')
             if b.execute('PRAGMA foreign_key_check').fetchone():raise RuntimeError('Copia con referencias inválidas')
     except BaseException:
@@ -55,6 +58,68 @@ def backup(root):
     if not src.exists():return None
     dest=root/'backups'/('erp-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
     snapshot(src,dest);print('Copia verificada:',dest,flush=True);return dest
+
+AUTO_NAME=re.compile(r'auto-\d{8}T\d{6}Z-\d{6}\.sqlite3')
+DEFAULT_POLICY={'interval_hours':0,'keep':14}
+
+def policy(root):
+    path=root/'backup-policy.json'
+    if not path.exists():return dict(DEFAULT_POLICY)
+    d=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(d,dict) or set(d)!=set(DEFAULT_POLICY) or type(d['interval_hours']) is not int or type(d['keep']) is not int or not 0<=d['interval_hours']<=168 or not 2<=d['keep']<=365:
+        raise RuntimeError('Política de copias inválida')
+    return d
+
+def configure_policy(root,interval,keep):
+    d=policy(root)
+    if interval is not None:d['interval_hours']=interval
+    if keep is not None:d['keep']=keep
+    if not 0<=d['interval_hours']<=168 or not 2<=d['keep']<=365:raise RuntimeError('Intervalo: 0–168 horas; conservación: 2–365 copias')
+    if interval is not None or keep is not None:write_json(root/'backup-policy.json',d)
+    print(json.dumps(d,ensure_ascii=False),flush=True)
+    return d
+
+def automatic_files(folder):
+    return sorted(p for p in folder.iterdir() if AUTO_NAME.fullmatch(p.name) and not p.is_symlink() and p.is_file()) if folder.is_dir() else []
+
+def backup_due(root,release,m,d,now=None):
+    if not d['interval_hours']:return None
+    now=now or datetime.datetime.now(datetime.timezone.utc)
+    folder=root/'backups'/'automatic'
+    folder.mkdir(parents=True,exist_ok=True)
+    if folder.is_symlink():raise RuntimeError('La carpeta automática no puede ser un enlace simbólico')
+    copies=automatic_files(folder)
+    if copies:
+        stamp=datetime.datetime.strptime(copies[-1].name[5:21],'%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+        if stamp>now:raise RuntimeError('Fecha de copia automática posterior al reloj actual')
+        if (now-stamp).total_seconds()<d['interval_hours']*3600:return None
+    src=database(root)
+    if not src.is_file():raise RuntimeError('No existe una base de datos')
+    # Only a successfully verified copy is published with the automatic filename.
+    dest=folder/('auto-'+now.strftime('%Y%m%dT%H%M%SZ-%f')+'.sqlite3')
+    staged=dest.with_suffix('.pending')
+    snapshot(src,staged,timeout_seconds=120)
+    try:
+        if schema(staged)!=m['schema']:raise RuntimeError('Esquema de copia automática incompatible')
+        subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(staged)],cwd=release,check=True,timeout=180,stdout=subprocess.DEVNULL)
+        if dest.exists() or dest.is_symlink():raise RuntimeError('El destino automático ya existe')
+        os.replace(staged,dest)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    # Retention affects only our automatic names, after a new successful copy.
+    # Manual and pre-upgrade backups live in the parent folder and are untouched.
+    copies=automatic_files(folder)
+    for old in copies[:-d['keep']]:old.unlink()
+    print('Copia automática verificada:',dest,flush=True)
+    return dest
+
+def automatic_loop(root,release,m,d,stop):
+    while not stop.is_set():
+        try:backup_due(root,release,m,d)
+        except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as e:
+            print('ERP360: copia automática no completada:',e,file=sys.stderr,flush=True)
+        stop.wait(60)
 
 def recover(root,source,output):
     """Verify a recovery copy without replacing the active database."""
@@ -142,18 +207,31 @@ def start(root,host,port,secure):
     if host not in ('127.0.0.1','localhost','::1'):
         print('AVISO: limita el acceso a la LAN de confianza; para redes externas utiliza proxy HTTPS y cookie segura.',flush=True)
     print(f'ERP360 {m["version"]} · {host}:{port}',flush=True)
-    subprocess.run([str(py(release)),'-m','uvicorn','app:app','--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
+    d=policy(root);stop=threading.Event()
+    worker=None
+    if d['interval_hours']:
+        worker=threading.Thread(target=automatic_loop,args=(root,release,m,d,stop),name='erp360-backups')
+        worker.start()
+    try:
+        subprocess.run([str(py(release)),'-m','uvicorn','app:app','--host',host,'--port',str(port)],cwd=release,env=env_for(db,secure),check=True)
+    finally:
+        stop.set()
+        if worker:worker.join()
 
 def main():
     parser=argparse.ArgumentParser(description='ERP360: instalación y arranque con versiones aisladas')
-    parser.add_argument('action',choices=['install','start','backup','check','recover'])
+    parser.add_argument('action',choices=['install','start','backup','check','recover','backup-policy','backup-due'])
     parser.add_argument('--target',type=Path,required=True)
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--secure-cookie',action='store_true',help='Solo tras proxy HTTPS')
     parser.add_argument('--source',type=Path,help='Copia de origen para recover')
     parser.add_argument('--output',type=Path,help='Nuevo fichero de recuperación para recover')
+    parser.add_argument('--interval-hours',type=int,help='Intervalo automático; 0 desactiva')
+    parser.add_argument('--keep',type=int,help='Número de copias automáticas que conservar')
     args=parser.parse_args();root=args.target.expanduser().resolve()
+    if args.action!='backup-policy' and (args.interval_hours is not None or args.keep is not None):
+        parser.error('--interval-hours y --keep requieren backup-policy')
     if args.action=='recover' and (args.source is None or args.output is None):
         parser.error('recover requiere --source y --output')
     if args.action!='recover' and (args.source is not None or args.output is not None):
@@ -168,11 +246,16 @@ def main():
             elif args.action=='backup':
                 if not backup(root):raise RuntimeError('No existe una base de datos')
             elif args.action=='recover':recover(root,args.source,args.output)
+            elif args.action=='backup-policy':
+                active(root);configure_policy(root,args.interval_hours,args.keep)
+            elif args.action=='backup-due':
+                release,m=active(root)
+                if backup_due(root,release,m,policy(root)) is None:print('No corresponde realizar una copia automática.',flush=True)
             else:
                 release,_=active(root)
                 subprocess.run([str(py(release)),str(release/'integrity_report.py'),str(database(root))],check=True)
     except KeyboardInterrupt:return 130
-    except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.CalledProcessError) as e:
+    except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as e:
         print('ERP360:',e,file=sys.stderr);return 1
     return 0
 

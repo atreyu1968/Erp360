@@ -56,4 +56,29 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     with sqlite3.connect(database(target)) as c:
         assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'
     c.close()
-    print('Installation, version isolation, update, lock, backup and isolated recovery verified')
+    # Policy is disabled until the administrator explicitly enables it.
+    from deploy import backup_due, policy, active as active_release
+    from datetime import datetime, timezone, timedelta
+    rel,meta=active_release(target)
+    assert policy(target)=={'interval_hours':0,'keep':14}
+    assert backup_due(target,rel,meta,policy(target)) is None
+    cmd=[sys.executable,str(target/'deploy.py'),'backup-policy','--target',str(target)]
+    subprocess.run(cmd+['--interval-hours','24','--keep','2'],check=True,cwd=ROOT)
+    assert policy(target)=={'interval_hours':24,'keep':2}
+    assert subprocess.run(cmd+['--keep','1'],check=False,cwd=ROOT).returncode!=0
+    assert policy(target)['keep']==2
+    now=datetime(2025,1,1,tzinfo=timezone.utc)
+    manual=set((target/'backups').glob('*.sqlite3'))
+    first_auto=backup_due(target,rel,meta,policy(target),now)
+    assert first_auto.is_file()
+    assert backup_due(target,rel,meta,policy(target),now+timedelta(hours=1)) is None
+    other=first_auto.parent/'manual-protegida.sqlite3'
+    other.write_bytes(b'protected')
+    second_auto=backup_due(target,rel,meta,policy(target),now+timedelta(days=1))
+    third_auto=backup_due(target,rel,meta,policy(target),now+timedelta(days=2))
+    assert not first_auto.exists() and second_auto.is_file() and third_auto.is_file()
+    assert other.read_bytes()==b'protected'
+    assert all(p.is_file() for p in manual)
+    subprocess.run(cmd+['--interval-hours','0'],check=True,cwd=ROOT)
+    assert backup_due(target,rel,meta,policy(target),now+timedelta(days=3)) is None
+    print('Installation, update, recovery and automatic backup retention verified')
