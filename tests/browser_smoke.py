@@ -1000,6 +1000,10 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('#pcalcsave').click()
             expect(page.locator('#fields [data-calc-rev="1"]')).to_be_visible()
             expect(page.locator('#fields')).to_contain_text('Líquido simulado')
+            with page.expect_download() as salary_pdf:
+                page.get_by_role('button',name='Descargar recibo de ensayo PDF',exact=True).click()
+            assert salary_pdf.value.suggested_filename.endswith('-R1.pdf')
+            assert salary_pdf.value.path().read_bytes().startswith(b'%PDF-')
             page.locator('#close').click()
             open_payroll_draft()
             page.get_by_role('button',name='Pagas y atrasos',exact=True).click()
