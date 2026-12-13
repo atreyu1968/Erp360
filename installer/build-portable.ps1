@@ -44,6 +44,9 @@ try {
     Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
     Copy-Item (Join-Path $root 'static') $release -Recurse
     Copy-Item (Join-Path $root 'requirements.txt') $release
+    $audit = & $python -I (Join-Path $release 'runtime_inventory.py') --requirements (Join-Path $release 'requirements.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Entorno Portable no válido' }
+    $audit | Set-Content -Encoding utf8NoBOM (Join-Path $release 'INSTALLED-COMPONENTS.json')
     foreach ($name in @('deploy.py','admin.py','server_task.py','license_verify.py','license_store.py')) {
         Copy-Item (Join-Path $root $name) $package
     }
