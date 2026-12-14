@@ -1,7 +1,7 @@
 """API lab only: compare full response, not merely counts."""
-import ast
 import os
-from pathlib import Path
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from urllib.parse import urlencode
 import test_v03 as base
@@ -11,9 +11,7 @@ import paging
 class CatalogueSearchLab(base.V03):
  def test_api_equivalence_and_fail_closed(self):
   lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
-  tree=ast.parse(Path(paging.__file__).read_text(encoding='utf-8'))
-  fun=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='products_page')
-  sql={n.targets[0].id:ast.literal_eval(n.value) for n in ast.walk(fun) if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id in ('join','searchable')}
+  sql={'join':paging.CATALOGUE_JOIN,'searchable':paging.CATALOGUE_BODY}
   co=int(self.pa.rsplit('/',1)[1]);other=int(self.pb.rsplit('/',1)[1])
   def compare(params,expected=None,client=None,path=None):
    url=(path or self.pa)+'/products-page?'+urlencode(params)
@@ -63,3 +61,58 @@ class CatalogueSearchLab(base.V03):
   with base.erp.db() as c:
    self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],112)
    self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+
+ def test_worker_lifecycle_and_concurrent_api(self):
+  lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
+  co=int(self.pa.rsplit('/',1)[1])
+  with base.erp.db() as c:
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   c.execute('BEGIN IMMEDIATE')
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold,interval=0.02,limit=8)
+  self.addCleanup(worker.stop)
+  def wait_for(pred):
+   end=time.monotonic()+10
+   while time.monotonic()<end:
+    if pred():return
+    if worker.error:self.fail('worker failed')
+    time.sleep(.02)
+   self.fail('worker timeout')
+  def dirty():
+   with base.erp.db() as c:return c.execute('SELECT COUNT(*) FROM lab_search_dirty').fetchone()[0]
+  with base.erp.db() as c:
+   c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?, 'PENDING','Pendiente prueba',100,700)",(co,))
+  # Hold an external writer while a committed queue item is visible.
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   worker.start()
+   wait_for(lambda:worker.busy>0)
+  wait_for(lambda:dirty()==0)
+  # Each request uses a fresh SQLite connection. Client contexts are explicitly closed.
+  def activity(n):
+   from fastapi.testclient import TestClient
+   from contextlib import closing
+   with closing(TestClient(base.erp.app,headers=base.H)) as client:
+    self.req(client,'POST','/api/login',dict(email='a@example.org',password=base.PW))
+    for j in range(10):
+     key=f'LAB-{n:02}-{j:02}'
+     self.req(client,'POST',self.pa+'/products',dict(sku=key,name=key,price='1',tax='7'))
+     result=self.req(client,'GET',self.pa+'/products-page?q='+key)
+     self.assertEqual(result['total'],1)
+  with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
+   with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(activity,range(4)))
+   wait_for(lambda:dirty()==0)
+   self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=LAB-')['total'],40)
+   self.assertEqual(self.req(self.b,'GET',self.pb+'/products-page?q=LAB-')['total'],0)
+  self.assertGreaterEqual(worker.processed,41)
+  with base.erp.db() as c:
+   c.execute("INSERT INTO product_families(id,company_id,code,name) VALUES(101,?,'F','Familia nueva')",(co,))
+   c.execute("UPDATE products SET name='Cambio pendiente' WHERE company_id=? AND sku='PENDING'",(co,))
+  time.sleep(.15)
+  self.assertEqual(dirty(),1)
+  with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
+   self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=Cambio%20pendiente')['total'],1)
+  worker.stop();self.assertFalse(worker.thread.is_alive());self.assertFalse(worker.error)
+  with base.erp.db() as c:
+   self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+   c.execute("INSERT INTO lab_search_fts(lab_search_fts) VALUES('integrity-check')")

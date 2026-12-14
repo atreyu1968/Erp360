@@ -3,6 +3,13 @@ import unicodedata
 import os
 from fastapi import Request,HTTPException
 
+CATALOGUE_JOIN="""FROM products p
+          LEFT JOIN product_classifications pc ON pc.product_id=p.id AND pc.company_id=p.company_id
+          LEFT JOIN product_families f ON f.id=pc.family_id AND f.company_id=p.company_id
+          LEFT JOIN product_families parent ON parent.id=f.parent_id AND parent.company_id=p.company_id
+          LEFT JOIN product_trace_policy t ON t.product_id=p.id AND t.company_id=p.company_id"""
+CATALOGUE_BODY="""erp_fold(p.sku||' '||p.name||' '||p.barcode||' '||p.category||' '||COALESCE(pc.brand,'')||' '||COALESCE(f.name,'')||' '||COALESCE(parent.name,'')||' '||COALESCE(t.mode,'voluntaria'))"""
+
 def fold(v):
     return ''.join(ch for ch in unicodedata.normalize('NFD',str(v or '')).casefold() if unicodedata.category(ch)!='Mn')
 
@@ -23,6 +30,20 @@ def register_paging(g):
         c.execute('PRAGMA user_version=20')
     g['migrate']=migrate
     app.add_api_route('/api/c/{co}/products-page',products_page,methods=['GET'])
+    # Laboratory opt-in. The existing startup handler runs init() first.
+    def start_lab_worker():
+        if os.environ.get('ERP360_LAB_FTS5') != '1' or os.environ.get('ERP360_LAB_FTS5_SYNC') != '1':
+            return
+        from lab_catalogue_search import SyncWorker
+        worker=SyncWorker(g['DB'],CATALOGUE_JOIN,CATALOGUE_BODY,fold)
+        app.state.lab_search_worker=worker
+        worker.start()
+    def stop_lab_worker():
+        worker=getattr(app.state,'lab_search_worker',None)
+        if worker is not None:
+            worker.stop()
+    app.add_event_handler('startup',start_lab_worker)
+    app.add_event_handler('shutdown',stop_lab_worker)
 
 def products_page(co:int,r:Request,page:int=1,size:int=25,q:str='',local:str='',status:str='all'):
     if not 1<=page<=1000000 or size not in (25,50,100) or len(q)>150 or len(local)>150 or status not in ('all','active','archived'):
@@ -30,15 +51,11 @@ def products_page(co:int,r:Request,page:int=1,size:int=25,q:str='',local:str='',
     with db() as c:
         c.execute('BEGIN');permit(c,auth(c,r),co,'articulos')
         c.create_function('erp_fold',1,fold,deterministic=True)
-        join="""FROM products p
-          LEFT JOIN product_classifications pc ON pc.product_id=p.id AND pc.company_id=p.company_id
-          LEFT JOIN product_families f ON f.id=pc.family_id AND f.company_id=p.company_id
-          LEFT JOIN product_families parent ON parent.id=f.parent_id AND parent.company_id=p.company_id
-          LEFT JOIN product_trace_policy t ON t.product_id=p.id AND t.company_id=p.company_id"""
+        join=CATALOGUE_JOIN
         where=' WHERE p.company_id=?';args=[co]
         if status!='all':
             where+=' AND p.active=?';args.append(int(status=='active'))
-        searchable="""erp_fold(p.sku||' '||p.name||' '||p.barcode||' '||p.category||' '||COALESCE(pc.brand,'')||' '||COALESCE(f.name,'')||' '||COALESCE(parent.name,'')||' '||COALESCE(t.mode,'voluntaria'))"""
+        searchable=CATALOGUE_BODY
         # Experimental, opt-in and never installed by normal migrations.
         if os.environ.get('ERP360_LAB_FTS5') == '1':
             from lab_catalogue_search import candidates

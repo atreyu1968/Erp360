@@ -1,5 +1,7 @@
 """Opt-in FTS5 API laboratory. No automatic migration or production installation."""
 import logging
+from contextlib import closing
+from pathlib import Path
 import sqlite3
 import threading
 import unicodedata
@@ -94,3 +96,86 @@ def candidates(c, terms):
         _DISABLED.set()
         logging.getLogger(__name__).warning('FTS5 lab acceleration disabled; conventional catalogue search retained')
         return None
+
+class SyncWorker:
+    """Disposable lab service. Fresh connection per batch; never installs or rebuilds."""
+    def __init__(self, path, join, body, fold, interval=0.1, limit=32):
+        if not 0.02<=interval<=10 or type(limit) is not int or not 1<=limit<=32:
+            raise ValueError('invalid lab worker configuration')
+        self.path=Path(path).resolve()
+        self.join,self.body,self.fold=join,body,fold
+        self.interval,self.limit=interval,limit
+        self.stopping=threading.Event()
+        self.thread=None
+        self.processed=0
+        self.busy=0
+        self.error=False
+
+    def connection(self, readonly=False):
+        uri=self.path.as_uri()+('?mode=ro' if readonly else '?mode=rw')
+        c=sqlite3.connect(uri,uri=True,timeout=0.05,isolation_level=None)
+        try:
+            c.execute('PRAGMA foreign_keys=ON')
+            c.execute('PRAGMA busy_timeout=50')
+            c.create_function('erp_fold',1,self.fold,deterministic=True)
+        except BaseException:
+            c.close()
+            raise
+        return closing(c)
+
+    def step(self):
+        # Avoid acquiring a writer lock when idle or when a full rebuild is pending.
+        with self.connection(readonly=True) as c:
+            c.execute('BEGIN')
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lab_search_state'").fetchone():
+                return 0
+            state=c.execute('SELECT rebuild,version FROM lab_search_state WHERE id=1').fetchone()
+            if state is None or state[1]!=_VERSION or not intact_triggers(c):
+                raise RuntimeError('invalid lab metadata')
+            if state[0] or not c.execute('SELECT 1 FROM lab_search_dirty LIMIT 1').fetchone():
+                return 0
+        if self.stopping.is_set() or _DISABLED.is_set():
+            return 0
+        with self.connection() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                count=synchronize(c,self.join,self.body,limit=self.limit)
+                c.commit()
+            except BaseException:
+                c.rollback()
+                raise
+        return count
+
+    def run(self):
+        while not self.stopping.is_set() and not _DISABLED.is_set():
+            try:
+                self.processed+=self.step()
+            except sqlite3.Error as exc:
+                code=getattr(exc,'sqlite_errorcode',None)
+                if isinstance(code,int) and (code & 255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+                    self.busy+=1
+                else:
+                    self.fail()
+            except Exception:
+                self.fail()
+            self.stopping.wait(self.interval)
+
+    def fail(self):
+        self.error=True
+        _DISABLED.set()
+        logging.getLogger(__name__).warning('FTS5 lab worker stopped; conventional catalogue search retained')
+        self.stopping.set()
+
+    def start(self):
+        if self.thread is not None:
+            raise RuntimeError('worker already started')
+        self.thread=threading.Thread(target=self.run,name='erp360-fts-lab',daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopping.set()
+        if self.thread is not None:
+            self.thread.join(timeout=10)
+            if self.thread.is_alive():
+                self.fail()
+                raise RuntimeError('lab worker failed to stop')
