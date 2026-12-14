@@ -125,3 +125,7 @@ El candidato 2fd8cc5 completó regresión, instaladores, Portable y GUI. El gate
 ## Manual de administración y protocolo de aceptación
 
 El gate 49164396054 de 1f12ceef completó todos los trabajos y publicó artefacto consolidado 16696429954 (sin firma). El gate de dda8942e1d4c había superado Portable, Online, navegador, instalaciones Windows/Linux, dependencias y GUI; Offline y checks pendientes al consultar. Se añade manual de administración y protocolo de aceptación con criterios verificables, sin declarar resultados manuales ni conformidad fiscal/laboral. No se modifica la aplicación ni la versión. La PR 57 sigue abierta hasta validar la revisión actual y no se inicia Enterprise.
+
+## Integración validada en main
+
+PR 57 pasó de borrador a lista y se fusionó con método merge, comprobando el SHA esperado c777fc542c96ab6bcb59a80c095428148518b7c8, tras el gate 49174858242 (10 trabajos satisfactorios; artefacto consolidado 16701273878). Commit de integración 19ea826f08cc3f5fc5ba72d0fd55b803239ae572, misma raíz de árbol 91af260bcb9eceef33fe0bba320d82cf9e963b35. Se integra como candidato de ensayo, no Local 1.0 ni RC comercial certificado. Se prepara el manual de usuario en rama documental separada; no se altera versión ni esquema. Quedan aceptación manual, redistribución, firma y revisión fiscal/laboral.
