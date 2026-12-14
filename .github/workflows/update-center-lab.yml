@@ -7,6 +7,8 @@ on:
       - update_store.py
       - update_staging.py
       - update_preparation.py
+      - update_business_validation.py
+      - tests/test_update_business_validation.py
       - tests/test_update_preparation.py
       - update_authenticode.py
       - tests/test_update_authenticode.py
@@ -34,7 +36,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install cryptography==51.0.1
+      - run: python -m pip install -r requirements.txt httpx
       - run: python -m unittest discover -s tests -p test_update_center.py -v
       - run: python -m unittest discover -s tests -p test_update_store.py -v
       - run: python -m unittest discover -s tests -p test_update_rotation.py -v
@@ -42,3 +44,4 @@ jobs:
       - run: python -m unittest discover -s tests -p test_update_download.py -v
       - run: python -m unittest discover -s tests -p test_update_authenticode.py -v
       - run: python -m unittest discover -s tests -p test_update_preparation.py -v
+      - run: python -m unittest discover -s tests -p test_update_business_validation.py -v
