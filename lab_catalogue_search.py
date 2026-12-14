@@ -100,9 +100,14 @@ def candidates(c, terms):
 
 class SyncWorker:
     """Disposable lab service. Fresh connection per batch; never installs or rebuilds."""
-    def __init__(self, path, join, body, fold, interval=0.1, limit=32):
+    def __init__(self, path, join, body, fold, interval=0.1, limit=32, audit_interval=300, audit_budget=15):
         if not 0.02<=interval<=10 or type(limit) is not int or not 1<=limit<=32:
             raise ValueError('invalid lab worker configuration')
+        if not 0.05<=audit_interval<=86400 or not 0.01<=audit_budget<=60:
+            raise ValueError('invalid lab audit configuration')
+        self.audit_interval,self.audit_budget=audit_interval,audit_budget
+        self.last_audit=None
+        self.audits=0
         self.path=Path(path).resolve()
         self.join,self.body,self.fold=join,body,fold
         self.interval,self.limit=interval,limit
@@ -147,10 +152,41 @@ class SyncWorker:
                 raise
         return count
 
+    def periodic_check(self):
+        """Read-only logical audit. No writer reservation or FTS maintenance command."""
+        started=time.monotonic()
+        deadline=started+self.audit_budget
+        if _DISABLED.is_set():
+            return dict(status='latched')
+        try:
+            with self.connection(readonly=True) as c:
+                c.set_progress_handler(lambda: int(self.stopping.is_set() or time.monotonic()>=deadline),1000)
+                c.execute('BEGIN')
+                result=audit_catalogue(c,self.join,self.body)
+                if self.stopping.is_set():
+                    result=dict(status='stopped')
+                elif time.monotonic()>=deadline:
+                    result=dict(status='audit_timeout')
+        except Exception:
+            result=dict(status='stopped' if self.stopping.is_set() else 'audit_error')
+        result['seconds']=round(time.monotonic()-started,6)
+        self.last_audit=result
+        self.audits+=1
+        # A family change is an expected rebuild condition, already forcing fallback.
+        # All other incomplete or failed audits latch the conventional search.
+        if result['status'] not in ('ok','rebuild_required','stopped'):
+            self.fail()
+        return result
+
     def run(self):
+        next_audit=time.monotonic()+self.audit_interval
         while not self.stopping.is_set() and not _DISABLED.is_set():
             try:
-                self.processed+=self.step()
+                if time.monotonic()>=next_audit:
+                    self.periodic_check()
+                    next_audit=time.monotonic()+self.audit_interval
+                if not self.stopping.is_set() and not _DISABLED.is_set():
+                    self.processed+=self.step()
             except sqlite3.Error as exc:
                 code=getattr(exc,'sqlite_errorcode',None)
                 if isinstance(code,int) and (code & 255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):

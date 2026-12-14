@@ -199,3 +199,33 @@ class CatalogueSearchLab(base.V03):
   with patch.dict(os.environ,flags):
    with TestClient(base.erp.app,headers=base.H):
     self.assertEqual(base.erp.app.state.lab_search_preflight['status'],'latched')
+
+ def test_periodic_read_only_audit_detects_loss(self):
+  lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
+  co=int(self.pa.rsplit('/',1)[1])
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'PER','Control periódico',100,700)",(co,)).lastrowid
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   c.execute('BEGIN IMMEDIATE');lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold,interval=.02,audit_interval=.1)
+  self.addCleanup(worker.stop)
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   self.assertEqual(worker.periodic_check()['status'],'ok')
+  worker.start()
+  def wait_for(pred):
+   end=time.monotonic()+10
+   while time.monotonic()<end:
+    if pred():return
+    time.sleep(.02)
+   self.fail('audit timeout')
+  wait_for(lambda:worker.audits>=2)
+  self.assertEqual(worker.last_audit['status'],'ok')
+  with base.erp.db() as c:
+   c.execute('DELETE FROM lab_search_fts WHERE rowid=?',(pid,))
+  wait_for(lambda:worker.error)
+  worker.stop()
+  self.assertEqual(worker.last_audit['status'],'inconsistent')
+  self.assertTrue(lab._DISABLED.is_set())
+  with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
+   self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=periodico')['total'],1)

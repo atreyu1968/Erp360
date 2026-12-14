@@ -108,6 +108,19 @@ def run(count):
                 conn.execute("INSERT INTO lab_search_fts(lab_search_fts) VALUES('integrity-check')")
                 assert conn.execute('SELECT COUNT(*) FROM lab_search_fts').fetchone()[0]==count
             report['integrity']=True
+            worker=lab.SyncWorker(db,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold)
+            # Measure the actual gates after paired searches; report failures rather
+            # than resetting the latch to disguise an operational budget problem.
+            start=time.perf_counter()
+            report['startup_check']=lab.startup_check(worker)
+            report['startup_seconds']=round(time.perf_counter()-start,6)
+            report['periodic_check']=worker.periodic_check()
+            report['acceleration_latched']=lab._DISABLED.is_set()
+            print('GATES',json.dumps({k:report[k] for k in ('startup_check','startup_seconds','periodic_check','acceleration_latched')}),flush=True)
+            if count<=10000:
+                assert report['startup_check']['status']=='ok'
+                assert report['periodic_check']['status']=='ok'
+                assert not report['acceleration_latched']
         return report
 
 if __name__=='__main__':
