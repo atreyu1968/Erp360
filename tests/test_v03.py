@@ -1,5 +1,6 @@
 import sys,tempfile,unittest,sqlite3
 from pathlib import Path
+from contextlib import closing
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app as erp
 from fastapi.testclient import TestClient
@@ -8,10 +9,11 @@ class V03(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);erp.DB=Path(self.tmp.name)/'erp.sqlite3'
   # Recreate actual 0.2 schema before migrating, including old records.
-  with sqlite3.connect(erp.DB) as c:
+  with closing(sqlite3.connect(erp.DB)) as c, c:
    c.executescript(erp.SCHEMA);c.execute("INSERT INTO companies(id,name,tax_id,region) VALUES(99,'Empresa antigua','X','IGIC')");c.execute("INSERT INTO contacts(company_id,kind,name,tax_id,email,phone) VALUES(99,'cliente','Cliente antiguo','','','')")
   erp.init();erp.init()
   self.root,self.a,self.b,self.v=[TestClient(erp.app,headers=H) for _ in range(4)]
+  for client in (self.root,self.a,self.b,self.v):self.addCleanup(client.close)
   self.req(self.root,'POST','/api/setup',{'email':'root@example.org','password':PW})
   self.paths=[]
   for client,tag in [(self.a,'a'),(self.b,'b')]:
