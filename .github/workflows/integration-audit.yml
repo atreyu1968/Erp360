@@ -1,0 +1,32 @@
+name: ERP360 joint integration audit (unsigned laboratory)
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop/update-center]
+    paths:
+      - .github/workflows/integration-audit.yml
+concurrency:
+  group: erp360-integration-audit-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  regression:
+    uses: ./.github/workflows/checks.yml
+  update-lab:
+    uses: ./.github/workflows/update-center-lab.yml
+  installers:
+    uses: ./.github/workflows/windows-installer.yml
+  portable:
+    uses: ./.github/workflows/windows-portable.yml
+  licensing:
+    uses: ./.github/workflows/licensing-gui.yml
+  audit-result:
+    needs: [regression, update-lab, installers, portable, licensing]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record scope of successful regression
+        run: |
+          echo "Joint automated audit completed for $GITHUB_SHA"
+          echo "Unsigned laboratory artifacts only; no commercial release approval."
+          echo "Experimental update engines excluded from conventional installation."
