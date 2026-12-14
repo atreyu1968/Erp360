@@ -1,5 +1,6 @@
 name: ERP360 Update Center laboratory
 on:
+  workflow_call:
   push:
     branches: [develop/update-center]
     paths:
