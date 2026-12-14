@@ -115,33 +115,38 @@ def stage(root,manifest,folder,edition,*,confirm=False,today=None):
             raise u.UpdateError('El origen no puede estar en el área de preparación')
         return prepare_locked(root,raw,edition,now,writer,today=today)
 
-def recheck(root,stage_id,*,today=None):
-    """Require a complete receipt, current trust and current observed manifest."""
+def recheck_locked(root,stage_id,now):
+    """Caller holds maintenance lock. Return a point-in-time verification."""
     if not u.matches(stage_id,r'stage-[a-z0-9_]{8}'):
         raise u.UpdateError('Identificador de preparación inválido')
+    work=staging_root(root)/stage_id
+    s.directory(work)
+    receipt=s.decode(u.read_small(work/READY))
+    if (not isinstance(receipt,dict) or
+            set(receipt)!={'format','stage_id','edition','manifest_sha256','sequence','fingerprint'} or
+            type(receipt['format']) is not int or receipt['format']!=1 or
+            receipt['stage_id']!=stage_id or not isinstance(receipt['edition'],str) or
+            receipt['edition'] not in u.EDITIONS):
+        raise u.UpdateError('Recibo de preparación inválido')
+    version,schema,state,payload,digest=s.verified_observation(root,u.read_small(work/MANIFEST),now)
+    if (type(receipt['sequence']) is not int or receipt['sequence']!=payload['sequence'] or
+            state['sequence']!=payload['sequence'] or state['manifest_sha256']!=digest or
+            receipt['manifest_sha256']!=digest or receipt['fingerprint']!=state['fingerprint']):
+        raise u.UpdateError('La preparación no coincide con la observación vigente')
+    edition=receipt['edition']
+    expected={MANIFEST,READY,u.expected_names(payload['version'])[edition]}
+    if {p.name for p in work.iterdir()}!=expected:
+        raise u.UpdateError('Contenido de preparación inesperado')
+    result=u.verify_package(work,payload,edition)
+    return {**result,'stage_id':stage_id,'staged':True,'rechecked':True,
+            'installed_version':version,'installed_schema':schema,'installed':False}
+
+def recheck(root,stage_id,*,today=None):
+    """Require a complete receipt, current trust and current observed manifest."""
     now=s.current_date(today)
     with s.maintenance(root) as root:
-        work=staging_root(root)/stage_id
-        s.directory(work)
-        receipt=s.decode(u.read_small(work/READY))
-        if (not isinstance(receipt,dict) or
-                set(receipt)!={'format','stage_id','edition','manifest_sha256','sequence','fingerprint'} or
-                type(receipt['format']) is not int or receipt['format']!=1 or
-                receipt['stage_id']!=stage_id or not isinstance(receipt['edition'],str) or
-                receipt['edition'] not in u.EDITIONS):
-            raise u.UpdateError('Recibo de preparación inválido')
-        version,schema,state,payload,digest=s.verified_observation(root,u.read_small(work/MANIFEST),now)
-        if (type(receipt['sequence']) is not int or receipt['sequence']!=payload['sequence'] or
-                state['sequence']!=payload['sequence'] or state['manifest_sha256']!=digest or
-                receipt['manifest_sha256']!=digest or receipt['fingerprint']!=state['fingerprint']):
-            raise u.UpdateError('La preparación no coincide con la observación vigente')
-        edition=receipt['edition']
-        expected={MANIFEST,READY,u.expected_names(payload['version'])[edition]}
-        if {p.name for p in work.iterdir()}!=expected:
-            raise u.UpdateError('Contenido de preparación inesperado')
-        result=u.verify_package(work,payload,edition)
-        return {**result,'stage_id':stage_id,'staged':True,'rechecked':True,
-                'installed_version':version,'installed_schema':schema,'installed':False}
+        return recheck_locked(root,stage_id,now)
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
