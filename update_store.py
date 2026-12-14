@@ -1,0 +1,199 @@
+"""Local laboratory trust and replay state. Never installs or executes updates."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import tempfile
+from pathlib import Path
+from contextlib import closing, contextmanager
+
+from cryptography.hazmat.primitives import serialization
+import deploy
+import update_center as u
+
+STATE='update-trust.json'
+FIELDS={'format','product','channel','public_key','fingerprint','sequence',
+        'manifest_sha256','observed_version','observed_on'}
+REPARSE=0x400
+
+def directory(path):
+    info=path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or getattr(info,'st_file_attributes',0)&REPARSE:
+        raise u.UpdateError('Directorio local sin enlaces requerido')
+
+def root_path(root):
+    root=Path(os.path.abspath(root))
+    if os.name=='nt' and str(root).startswith('\\\\'):
+        raise u.UpdateError('No se admite una ruta UNC')
+    for path in reversed((root,*root.parents)):
+        directory(path)
+    return root
+
+@contextmanager
+def maintenance(root):
+    root=root_path(root)
+    lock=root/'erp360.lock'
+    if os.path.lexists(lock):
+        u.regular(lock)
+    with deploy.locked(root):
+        yield root
+
+def decode(raw):
+    try:
+        if len(raw)>u.MAX_MANIFEST:
+            raise u.UpdateError('Estado demasiado grande')
+        return json.loads(raw.decode('utf-8'),object_pairs_hook=u.unique)
+    except (UnicodeError,ValueError,RecursionError) as exc:
+        raise u.UpdateError('JSON local inválido') from exc
+
+def installation(root):
+    """Read installed metadata and actual SQLite schema, without opening a writer."""
+    if os.path.lexists(root/deploy.INSTALL_PENDING):
+        raise u.UpdateError('Instalación incompleta')
+    manifest=decode(u.read_small(root/'active.json'))
+    if not isinstance(manifest,dict) or not u.matches(manifest.get('release'),r'[A-Za-z0-9._-]{1,160}') or manifest['release'] in ('.','..'):
+        raise u.UpdateError('Instalación activa inválida')
+    directory(root/'releases')
+    directory(root/'releases'/manifest['release'])
+    release,active=deploy.active(root)
+    if active!=manifest:
+        raise u.UpdateError('Manifiesto activo cambiado')
+    version=manifest.get('version')
+    u.version_key(version)
+    schema=u.integer(manifest.get('schema'),maximum=2147483647)
+    directory(root/'data')
+    db=deploy.database(root)
+    u.regular(db)
+    # A quiescent database is required. Do not ignore a WAL or hot rollback journal.
+    if any(os.path.lexists(Path(str(db)+suffix)) for suffix in ('-wal','-shm','-journal')):
+        raise u.UpdateError('Existen archivos auxiliares SQLite; detener y cerrar la base correctamente')
+    with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=5)) as c:
+        actual=c.execute('PRAGMA user_version').fetchone()[0]
+    if actual!=schema:
+        raise u.UpdateError('Esquema de base distinto del manifiesto activo')
+    return version,schema
+
+def validate_state(state):
+    if not isinstance(state,dict) or set(state)!=FIELDS or type(state['format']) is not int or state['format']!=1 or state['product']!='ERP360 Local' or state['channel']!='stable':
+        raise u.UpdateError('Estado de confianza inválido')
+    if not isinstance(state['public_key'],str):
+        raise u.UpdateError('Clave local inválida')
+    key=u.trusted_key(state['public_key'].encode('utf-8'),state['fingerprint'])
+    u.integer(state['sequence'],minimum=0)
+    u.date_value(state['observed_on'])
+    digest=state['manifest_sha256']
+    version=state['observed_version']
+    if digest is None:
+        if version is not None:
+            raise u.UpdateError('Estado inicial incoherente')
+    else:
+        if state['sequence']==0 or not u.matches(digest,r'[0-9a-f]{64}') or u.version_key(version)[3]!=3:
+            raise u.UpdateError('Estado de observación incoherente')
+    return key
+
+def load(root):
+    state=decode(u.read_small(root/STATE))
+    return state,validate_state(state)
+
+def save(root,state,initial=False):
+    validate_state(state)
+    target=root/STATE
+    if initial:
+        if os.path.lexists(target):
+            raise u.UpdateError('La confianza ya está fijada')
+    else:
+        u.regular(target)
+    fd,name=tempfile.mkstemp(prefix='.update-trust-',suffix='.tmp',dir=root)
+    staged=Path(name)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            f.write((json.dumps(state,ensure_ascii=True,sort_keys=True,indent=2)+'\n').encode('ascii'))
+            f.flush()
+            os.fsync(f.fileno())
+        if initial:
+            # No overwrite; use the existing exclusive publication helper.
+            deploy.publish_backup(staged,target)
+        else:
+            os.replace(staged,target)
+    finally:
+        staged.unlink(missing_ok=True)
+
+def current_date(today=None):
+    today=dt.datetime.now(dt.timezone.utc).date() if today is None else today
+    if type(today) is not dt.date:
+        raise u.UpdateError('Fecha inválida')
+    return today
+
+def initialize(root,source,fingerprint,*,sequence_floor,confirm=False,today=None):
+    if confirm is not True:
+        raise u.UpdateError('Se requiere confirmación explícita de confianza')
+    floor=u.integer(sequence_floor,minimum=0)
+    key=u.trusted_key(u.read_small(source),fingerprint)
+    pem=key.public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode('ascii')
+    with maintenance(root) as root:
+        installation(root)
+        state={'format':1,'product':'ERP360 Local','channel':'stable','public_key':pem,
+               'fingerprint':fingerprint,'sequence':floor,'manifest_sha256':None,
+               'observed_version':None,'observed_on':current_date(today).isoformat()}
+        save(root,state,initial=True)
+    return {'fingerprint':fingerprint,'sequence':floor,'installation_authorized':False}
+
+def inspect(root,manifest,folder,edition,*,today=None):
+    """Remember highest *verified* observation, not an installed version.
+    
+    Same canonical payload may be rechecked, including after a failed later stage.
+    Trust and state are local files protected by OS ACLs, not tamper-proof storage.
+    """
+    now=current_date(today)
+    with maintenance(root) as root:
+        version,schema=installation(root)
+        state,key=load(root)
+        if now<u.date_value(state['observed_on']):
+            raise u.UpdateError('Reloj anterior a la última observación')
+        # An exact retry is allowed only if we have previously verified a payload.
+        floor=state['sequence']-(1 if state['manifest_sha256'] is not None else 0)
+        payload=u.verify(u.read_small(manifest),key,installed_version=version,
+                         installed_schema=schema,last_sequence=floor,today=now)
+        digest=hashlib.sha256(u.canonical(payload)).hexdigest()
+        if payload['sequence']==state['sequence'] and digest!=state['manifest_sha256']:
+            raise u.UpdateError('Secuencia reutilizada con contenido diferente')
+        if state['observed_version'] is not None and u.version_key(payload['version'])<u.version_key(state['observed_version']):
+            raise u.UpdateError('Versión anterior a una actualización ya observada')
+        result=u.verify_package(folder,payload,edition)
+        state.update(sequence=payload['sequence'],manifest_sha256=digest,
+                     observed_version=payload['version'],observed_on=now.isoformat())
+        save(root,state)
+        return {**result,'installed_version':version,'installed_schema':schema,
+                'observed_sequence':state['sequence'],'observed_manifest_sha256':digest,
+                'installed':False}
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    sub=parser.add_subparsers(dest='action',required=True)
+    init=sub.add_parser('initialize')
+    init.add_argument('--target',type=Path,required=True)
+    init.add_argument('--key',type=Path,required=True)
+    init.add_argument('--fingerprint',required=True)
+    init.add_argument('--sequence-floor',type=int,required=True)
+    init.add_argument('--confirm',action='store_true')
+    check=sub.add_parser('inspect')
+    check.add_argument('--target',type=Path,required=True)
+    check.add_argument('--manifest',type=Path,required=True)
+    check.add_argument('--folder',type=Path,required=True)
+    check.add_argument('--edition',choices=sorted(u.EDITIONS),required=True)
+    a=parser.parse_args()
+    try:
+        if a.action=='initialize':
+            result=initialize(a.target,a.key,a.fingerprint,sequence_floor=a.sequence_floor,confirm=a.confirm)
+        else:
+            result=inspect(a.target,a.manifest,a.folder,a.edition)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+    except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
+        parser.exit(1,f'Actualización rechazada: {exc}\n')
+    return 0
+
+if __name__=='__main__':
+    raise SystemExit(main())
