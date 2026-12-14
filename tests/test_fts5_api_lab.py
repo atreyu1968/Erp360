@@ -266,3 +266,29 @@ class CatalogueSearchLab(base.V03):
    maintenance.prepare(base.erp.DB,rejected,'rebuild')
   self.assertFalse(rejected.exists())
   self.assertEqual(maintenance.digest(base.erp.DB),original)
+
+ def test_admin_index_snapshot_read_only_and_bounded(self):
+  import admin
+  from lab import fts5_maintenance as maintenance
+  from pathlib import Path
+  co=int(self.pa.rsplit('/',1)[1])
+  self.assertEqual(admin.lab_index_snapshot(Path(self.tmp.name)/'missing.sqlite3')['status'],'unavailable')
+  self.assertEqual(admin.lab_index_snapshot(base.erp.DB)['status'],'not_installed')
+  with base.erp.db() as c:
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   c.execute('BEGIN IMMEDIATE');lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+   c.executemany('INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,?,?,?,?)',[(co,'ADMIN-%d'%i,'Artículo',100,700) for i in range(520)])
+  with base.erp.db() as c:c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+  before=maintenance.digest(base.erp.DB)
+  result=admin.lab_index_snapshot(base.erp.DB)
+  self.assertEqual(result['status'],'metadata_present')
+  self.assertEqual(result['pending_at_most_513'],513)
+  self.assertEqual(result['present_trigger_names'],12)
+  self.assertEqual(result['runtime_state'],'not_observed')
+  self.assertEqual(result['integrity'],'not_checked')
+  self.assertEqual(maintenance.digest(base.erp.DB),before)
+  with base.erp.db() as c:
+   c.execute('UPDATE lab_search_state SET rebuild=1 WHERE id=1')
+  self.assertEqual(admin.lab_index_snapshot(base.erp.DB)['status'],'rebuild_required')
+  with base.erp.db() as c:c.execute('DROP TRIGGER lab_search_products_update')
+  self.assertEqual(admin.lab_index_snapshot(base.erp.DB)['status'],'incomplete')

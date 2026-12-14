@@ -357,6 +357,40 @@ def apply_implantation_backup(root,interval,keep):
         deploy.active(root)
         deploy.configure_policy(root,interval,keep)
 
+def lab_index_snapshot(database):
+    """Bounded, read-only local diagnostic. Never indicates live acceleration."""
+    import time
+    result={'laboratory':True,'status':'unavailable','runtime_state':'not_observed',
+            'integrity':'not_checked','last_audit':'not_observed','production_ready':False}
+    try:
+        path=Path(database).resolve(strict=True)
+        if not path.is_file():return result
+        deadline=time.monotonic()+1
+        with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=.1,isolation_level=None)) as c:
+            c.set_progress_handler(lambda:int(time.monotonic()>=deadline),1000)
+            c.execute('BEGIN')
+            result['schema']=c.execute('PRAGMA user_version').fetchone()[0]
+            names={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE name GLOB 'lab_search_*'")}
+            if not names:
+                result['status']='not_installed';return result
+            required={'lab_search_state','lab_search_dirty','lab_search_nul','lab_search_fts'}
+            if not required<=names:
+                result['status']='incomplete';return result
+            state=c.execute('SELECT rebuild FROM lab_search_state WHERE id=1').fetchone()
+            expected={'lab_search_'+table+'_'+event for table in ('products','product_classifications','product_trace_policy','product_families') for event in ('insert','update','delete')}
+            actual={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'lab_search_*'")}
+            result['expected_trigger_names']=len(expected)
+            result['present_trigger_names']=len(actual&expected)
+            result['pending_at_most_513']=c.execute('SELECT COUNT(*) FROM (SELECT id FROM lab_search_dirty LIMIT 513)').fetchone()[0]
+            if result['schema']!=112 or state is None or state[0] not in (0,1) or actual!=expected:
+                result['status']='incomplete'
+            else:
+                result['status']='rebuild_required' if state[0] else 'metadata_present'
+        return result
+    except (OSError,ValueError,sqlite3.Error):
+        result['status']='unavailable'
+        return result
+
 def main():
     parser=argparse.ArgumentParser(description='ERP360 Centro de Administración')
     parser.add_argument('--target',type=Path,default=Path(__file__).resolve().parent)
@@ -573,7 +607,38 @@ def main():
         service_button.grid(row=3,column=0,sticky='ew',padx=3,pady=3)
         if os.name!='nt' or (root/'portable.json').is_file():service_button.configure(state='disabled')
         ttk.Button(controls,text='Histórico del servidor',command=lambda:run('server-history')).grid(row=3,column=1,sticky='ew',padx=3,pady=3)
-        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=4,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
+        if os.environ.get('ERP360_LAB_ADMIN')=='1':
+            ttk.Button(controls,text='Buscador avanzado · Laboratorio',command=lambda:(dialog.destroy(),lab_search_center())).grid(row=4,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
+        ttk.Button(controls,text='Cerrar',command=dialog.destroy).grid(row=5,column=0,columnspan=2,sticky='ew',padx=3,pady=3)
+        reload()
+    def lab_search_center():
+        dialog=tk.Toplevel(window);dialog.title('ERP360 · Buscador avanzado (laboratorio)')
+        dialog.geometry('690x430');dialog.minsize(580,380)
+        dialog.transient(window);dialog.grab_set()
+        body=ttk.Frame(dialog,padding=16);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='Buscador avanzado · Laboratorio',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(body,text='Consulta local de metadatos. No acredita integridad, estado del proceso ni última auditoría. No modifica la base.',wraplength=570).pack(anchor='w',pady=8)
+        text=tk.Text(body,wrap='word',height=10,state='disabled')
+        text.pack(fill='both',expand=True)
+        report=None
+        def reload():
+            nonlocal report
+            report=lab_index_snapshot(deploy.database(root))
+            labels={'not_installed':'Índice no instalado','incomplete':'Metadatos incompletos','rebuild_required':'Reconstrucción requerida','metadata_present':'Metadatos presentes; integridad no comprobada','unavailable':'No disponible'}
+            n=report.get('pending_at_most_513')
+            pending='No comprobado' if n is None else ('513 o más' if n==513 else str(n))
+            output='Estado: '+labels[report['status']]+'\\nEsquema: '+str(report.get('schema','No comprobado'))+'\\nCambios pendientes: '+pending+'\\nDisparadores (nombres): '+str(report.get('present_trigger_names','No comprobado'))+'/12\\n\\nMotor en uso: no observado\\nÚltima auditoría: no observada\\nIntegridad: no comprobada'
+            text.configure(state='normal');text.delete('1.0','end');text.insert('1.0',output);text.configure(state='disabled')
+        def export():
+            if report is None:return
+            path=filedialog.asksaveasfilename(parent=dialog,title='Guardar diagnóstico nuevo',defaultextension='.json',filetypes=[('JSON','*.json')])
+            if not path:return
+            try:export_diagnostic(path,report);messagebox.showinfo('ERP360','Diagnóstico guardado.',parent=dialog)
+            except OSError:messagebox.showerror('ERP360','No se pudo guardar; no se sobrescriben archivos.',parent=dialog)
+        bar=ttk.Frame(body);bar.pack(fill='x',pady=6)
+        for label,fn in [('Actualizar',reload),('Exportar JSON',export),('Cerrar',dialog.destroy)]:
+            ttk.Button(bar,text=label,command=fn).pack(side='left',padx=3)
+        ttk.Label(body,text='Activación, reparación y sustitución: no disponibles en este laboratorio.',wraplength=570).pack(anchor='w')
         reload()
     def support_center():
         dialog=tk.Toplevel(window);dialog.title('ERP360 · Diagnóstico y asistencia')
