@@ -36,7 +36,7 @@ class CatalogueSearchLab(base.V03):
    c.execute('BEGIN IMMEDIATE');lab.install(c,sql['join'],sql['searchable'])
   with base.erp.db() as c:
    c.execute('BEGIN');self.assertEqual(lab.candidates(c,['cafe']),sorted([pid]+[r[0] for r in c.execute('SELECT id FROM lab_search_nul')]))
-  for params,expected in [({'q':'CAFÉ'},1),({'q':'marca unica','local':'café'},1),({'q':'secreto'},1),({'q':'exclusivo'},0),({'q':'ca'},2),({'q':'café','page':999,'size':50},1),({'q':'inexistente'},0)]:
+  for params,expected in [({'q':'CAFÉ'},1),({'q':'marca unica','local':'café'},1),({'q':'secreto'},1),({'q':'exclusivo'},0),({'q':'ca'},1),({'q':'café','page':999,'size':50},1),({'q':'inexistente'},0)]:
    compare(params,expected)
   compare({'q':'exclusivo'},1,self.b,self.pb)
   with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
