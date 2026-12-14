@@ -52,6 +52,11 @@ def fingerprint(path):
         raise u.UpdateError('Archivo cambiado durante comprobación')
     return {'bytes':before.st_size,'sha256':digest}
 
+def distinct_files(*paths):
+    infos=[u.regular(path) for path in paths]
+    if any(os.path.samestat(a,b) for i,a in enumerate(infos) for b in infos[i+1:]):
+        raise u.UpdateError('La base activa, la copia y el ensayo deben ser archivos independientes')
+
 def readonly(path):
     u.regular(path)
     no_sidecars(path)
@@ -90,7 +95,7 @@ def stage_binding(root,stage_id,now):
     raw=u.read_small(g.staging_root(root)/stage_id/g.MANIFEST)
     _,_,_,payload,digest=s.verified_observation(root,raw,now)
     return {'stage_id':stage_id,'manifest_sha256':digest,
-            'publisher_key_sha256':state['fingerprint'],
+            'manifest_key_sha256':state['fingerprint'],
             'sequence':result['sequence'],'filename':result['filename'],
             'package_sha256':result['sha256'],'installed_version':result['installed_version'],
             'installed_schema':result['installed_schema'],'target_version':result['version'],
@@ -110,6 +115,7 @@ def prepare(root,stage_id,*,confirm=False,today=None):
             snapshot(live,work/BACKUP,binding['installed_schema'])
             saved=fingerprint(work/BACKUP)
             g.copy_package(work/BACKUP,work/REHEARSAL,saved)
+            distinct_files(live,work/BACKUP,work/REHEARSAL)
             check_database(work/REHEARSAL,binding['installed_schema'])
             if fingerprint(work/REHEARSAL)!=saved or fingerprint(work/BACKUP)!=saved:
                 raise u.UpdateError('La base de ensayo no coincide con la copia preventiva')
@@ -158,11 +164,17 @@ def recheck(root,preparation_id,*,today=None):
             raise u.UpdateError('La copia no corresponde a la actualización vigente')
         if fingerprint(deploy.database(root))!=receipt['live']:
             raise u.UpdateError('La base activa ha cambiado; se requiere nueva copia')
+        distinct_files(deploy.database(root),work/BACKUP,work/REHEARSAL)
         for name in (BACKUP,REHEARSAL):
             path=work/name
             if fingerprint(path)!=receipt['backup']:
                 raise u.UpdateError('Copia alterada')
             check_database(path,binding['installed_schema'])
+            if fingerprint(path)!=receipt['backup']:
+                raise u.UpdateError('Copia alterada durante comprobación')
+        final_now=s.current_date(today)
+        if final_now<now or stage_binding(root,binding['stage_id'],final_now)!=binding or fingerprint(deploy.database(root))!=receipt['live']:
+            raise u.UpdateError('La actualización o la base activa han cambiado')
         return {**report(receipt),'rechecked':True}
 
 def main():
