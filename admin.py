@@ -22,7 +22,56 @@ import deploy
 
 ACTIONS={'start','backup','check','backup-policy','recover','restore','restore-new','stop-unattended','runtime-audit'}
 
+UPDATE_UI_FLAG='update-ui-lab.json'
+UPDATE_UI_FLAG_BYTES=b'{"synthetic_only":true}'
+
+def update_ui_regular(path):
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:
+        raise ValueError('Archivo de laboratorio no válido')
+    return info
+
+def update_ui_directory(path):
+    info=path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:
+        raise ValueError('Directorio de laboratorio no válido')
+
+def update_ui_enabled(root):
+    """Visibility only, not authorization. Do not import optional dependencies."""
+    try:
+        path=Path(root)/UPDATE_UI_FLAG
+        if update_ui_regular(path).st_size!=len(UPDATE_UI_FLAG_BYTES):
+            return False
+        with path.open('rb') as stream:
+            return stream.read(len(UPDATE_UI_FLAG_BYTES)+1)==UPDATE_UI_FLAG_BYTES
+    except (OSError,ValueError):
+        return False
+
+def update_ui_command(root):
+    root=Path(os.path.abspath(root))
+    for directory in (root,*root.parents):
+        update_ui_directory(directory)
+    if not update_ui_enabled(root):
+        raise ValueError('Update Center está reservado a instalaciones sintéticas')
+    with deploy.locked(root):
+        if not update_ui_enabled(root):
+            raise ValueError('Indicador de laboratorio no válido')
+        update_ui_regular(root/'active.json')
+        release,_=deploy.active(root)
+        update_ui_directory(root/'releases')
+        update_ui_directory(release)
+        script=release/'update_ui.py'
+        update_ui_regular(script)
+        # Installed interpreter, not the administrative/system Python.
+        # -I avoids inherited PYTHONPATH and user site packages.
+        # The fixed bootstrap adds only the trusted installed release directory.
+        bootstrap="import sys; sys.path.insert(0,sys.argv[1]); sys.argv=sys.argv[1:]; import update_ui; raise SystemExit(update_ui.main())"
+        return [str(deploy.py(release)),'-I','-c',bootstrap,str(release),'--target',str(root)]
+
 def command(root,action,*args):
+    if action=='update-center-lab':
+        if args:raise ValueError('Update Center no admite argumentos adicionales')
+        return update_ui_command(root)
     root=Path(root).resolve()
     if action=='service-diagnose':
         if os.name!='nt' or (root/'portable.json').is_file():raise ValueError('Servicio disponible solo en instalación Windows convencional')
@@ -775,6 +824,14 @@ def main():
     b.grid(row=0,column=0,sticky='ew',padx=(0,3));buttons.append(b)
     b=ttk.Button(assistants,text='Recuperación en otro equipo…',command=transfer_wizard)
     b.grid(row=0,column=1,sticky='ew',padx=(3,0));buttons.append(b)
+    if update_ui_enabled(root):
+        def open_update_center():
+            if busy or (server is not None and server.poll() is None):
+                messagebox.showwarning('ERP360','Detén el servidor y finaliza el mantenimiento antes de abrir Update Center.');return
+            if not messagebox.askyesno('Update Center · Laboratorio','Solo instalaciones sintéticas y servidor detenido. No instala actualizaciones ni publica retornos. ¿Abrir el centro?',parent=window,default='no'):return
+            execute('update-center-lab')
+        b=ttk.Button(content,text='Update Center · Laboratorio…',command=open_update_center)
+        b.pack(fill='x',pady=(4,0));buttons.append(b)
     net=ttk.LabelFrame(content,text='Red · solo con el servidor detenido',padding=10);net.pack(fill='x',pady=(10,0))
     ttk.Radiobutton(net,text='Solo este equipo',variable=host,value='127.0.0.1').grid(row=0,column=0,padx=4)
     ttk.Radiobutton(net,text='Red local',variable=host,value='0.0.0.0').grid(row=0,column=1,padx=4)
