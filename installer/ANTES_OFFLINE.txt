@@ -1,0 +1,7 @@
+ERP360 Local — instalador autónomo de desarrollo
+
+Windows 10/11 de 64 bits. El paquete contiene un entorno privado de Python 3.12 y dependencias locales; no necesita instalar Python globalmente ni descargar paquetes durante la instalación.
+
+Detenga ERP360 y cualquier servicio o tarea automática antes de actualizar. No se activará el acceso LAN ni se registrará un servicio.
+
+Distribución de ensayo sin firma digital. No es una versión comercial certificada.

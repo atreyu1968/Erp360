@@ -1,4 +1,22 @@
-# ERP360 Business Suite · v0.5.0-alpha.3
+# ERP360 Business Suite · Local 0.11.0-beta.2
+
+ERP comercial multiempresa, multiusuario y multicentro en desarrollo. Esquema SQLite 112. **Candidato de ensayo, no apto todavía para explotación comercial, datos reales o emisión fiscal.** La edición Enterprise con otro motor de datos queda para una fase posterior.
+
+## Punto de entrada actual
+
+| Modalidad | Distribución prevista |
+|---|---|
+| Local Desktop | Instalador Windows online u offline |
+| Local Server | Instalación convencional, servidor único, acceso LAN HTTPS |
+| Local Portable | ZIP Windows x64 con entorno privado para ensayos |
+
+Consultar [manual de administración](docs/local-admin-manual.md), [procedimiento de distribución](docs/local-candidate.md), [protocolo de aceptación](docs/local-acceptance-protocol.md) y [hoja de ruta](docs/local-release-roadmap.md). Las pruebas del candidato exacto deben superar el gate consolidado de GitHub Actions antes de considerar una RC. La base SQLite debe permanecer en almacenamiento local del servidor, no en una carpeta compartida. Los instaladores de ensayo están sin firma; no son una release comercial.
+
+## Historial de desarrollo
+
+El contenido que sigue conserva las instrucciones, capacidades y planes publicados en versiones anteriores. No representa el procedimiento vigente ni los límites actuales. Para instalar y administrar Local, utilizar las guías enlazadas arriba.
+
+### v0.5.0-alpha.3 (histórico)
 
 Versión de desarrollo de un ERP comercial. No es una versión apta todavía para explotación comercial o emisión de facturas fiscales. Conserva la estética azul noche/violeta/turquesa del prototipo v0.1.
 

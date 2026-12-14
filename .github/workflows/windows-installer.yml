@@ -1,0 +1,86 @@
+name: ERP360 Windows installer
+on:
+  workflow_call:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [online, offline]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Locate Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Join-Path "${env:ProgramFiles(x86)}" 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar Inno Setup' }
+          }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe no encontrado' }
+      - name: Compile installer and checksum
+        shell: pwsh
+        run: |
+          if ('${{ matrix.edition }}' -eq 'offline') { ./installer/build.ps1 -Offline }
+          else { ./installer/build.ps1 }
+      - name: Install, update and uninstall on disposable runner
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem ./dist/windows/ERP360-Local-Setup-*.exe | Select-Object -First 1).FullName
+          $target = Join-Path $env:LOCALAPPDATA 'ERP360'
+          $distribution = Join-Path $env:LOCALAPPDATA 'ERP360 Distribution'
+          if ((Test-Path $target) -or (Test-Path $distribution)) { throw 'El runner no está limpio' }
+          $log = Join-Path $env:RUNNER_TEMP 'erp360-setup.log'
+          $p = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 100; throw "Instalación fallida: $($p.ExitCode)" }
+          if ('${{ matrix.edition }}' -eq 'offline') {
+            $runtime = (Get-Content (Join-Path $target 'runtime-path.txt') -Raw).Trim()
+            if (-not (Test-Path $runtime)) { throw 'No existe entorno autónomo' }
+            if (-not $runtime.StartsWith((Join-Path $target 'runtimes'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Runtime fuera de la instalación' }
+          }
+          $components = Get-Content (Join-Path $distribution 'COMPONENTS.json') -Raw | ConvertFrom-Json
+          if ($components.edition -ne '${{ matrix.edition }}' -or $components.commercial_clearance -ne $false -or -not $components.review_required) { throw 'Inventario de distribución inválido' }
+          if ('${{ matrix.edition }}' -eq 'offline' -and (-not $components.private_runtime -or $components.wheel_components.Count -lt 10)) { throw 'Inventario Offline incompleto' }
+          $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
+          $release = Join-Path (Join-Path $target 'releases') $first.release
+          $python = Join-Path $release '.venv\Scripts\python.exe'
+          $audit = Get-Content (Join-Path $release 'INSTALLED-COMPONENTS.json') -Raw | ConvertFrom-Json
+          if (-not $audit.environment_ok -or $audit.commercial_clearance -ne $false -or $audit.packages.Count -lt 10) { throw 'Inventario instalado inválido' }
+          & $python -I (Join-Path $target 'deploy.py') runtime-audit --target $target
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnóstico de entorno fallido' }
+          $env:ERP_DB = Join-Path $target 'data\erp.sqlite3'
+          Push-Location $release
+          try {
+            & $python -c "import app; app.init(); c=app.sqlite3.connect(app.DB); c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',('Conservar','CI','IGIC')); c.commit(); c.close()"
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear dato de ensayo' }
+          } finally { Pop-Location }
+          $p = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Actualización fallida: $($p.ExitCode)" }
+          $second = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
+          if ($second.release -eq $first.release) { throw 'No se activó una nueva versión instalada' }
+          $uninstaller = (Get-ChildItem -LiteralPath $distribution -Filter 'unins*.exe' | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Desinstalación fallida' }
+          & python -c "import sqlite3,os; c=sqlite3.connect(os.environ['ERP_DB']); assert c.execute('SELECT name FROM companies').fetchone()[0]=='Conservar'; c.close()"
+          if ($LASTEXITCODE -ne 0) { throw 'No se conservaron los datos' }
+          if (-not (Get-ChildItem (Join-Path $target 'backups') -Filter '*.sqlite3')) { throw 'No se conserva copia preventiva' }
+          if ('${{ matrix.edition }}' -eq 'offline') {
+            $runtime = (Get-Content (Join-Path $target 'runtime-path.txt') -Raw).Trim()
+            & $runtime -I (Join-Path $target 'deploy.py') check --target $target
+            if ($LASTEXITCODE -ne 0) { throw 'La instalación privada no funciona tras desinstalar la distribución' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERP360-Local-Windows-Setup-${{ matrix.edition }}-unsigned
+          path: dist/windows/*
+          if-no-files-found: error

@@ -18,6 +18,14 @@ class Payroll(base.V03):
   path=pa+'/payroll';period=ep+'/periods/2025-03'
   d={'month':'2025-03','worker_id':w,'contract_id':k,'period_revision':1}
   q(a,'POST',path,d,409)
+  if close:
+   from datetime import datetime
+   from unittest.mock import patch
+   import hr_attendance
+   attendance=ep+'/workers/'+str(w)+'/attendance'
+   for ordinal,kind,stamp in [(0,'in','2025-03-03T08:00:00+00:00'),(1,'out','2025-03-03T16:00:00+00:00')]:
+    with patch.object(hr_attendance,'now',return_value=datetime.fromisoformat(stamp)):
+     q(a,'POST',attendance,{'kind':kind,'ordinal':ordinal,'request_key':'payroll-chain-attendance-'+str(ordinal)})
   q(a,'POST',period+'/close',{'revision':0,'zone':'UTC','reason':'Prueba'})
   self.assertEqual(q(a,'GET',path+'/options?month=2025-03&worker_id='+str(w))['contracts'][0]['id'],k)
   q(b,'POST',path,d,403)
@@ -27,6 +35,7 @@ class Payroll(base.V03):
   self.assertEqual(sorted(r.status_code for r in rs),[200,409])
   i=next(r.json()['id'] for r in rs if r.status_code==200)
   detail=q(a,'GET',path+'/'+str(i));self.assertIsNone(detail['inputs']['calculation']);self.assertFalse(detail['stale'])
+  if close:self.assertEqual(detail['inputs']['worker']['worked_seconds_closed'],28800)
   q(b,'GET',pb+'/payroll/'+str(i),status=404)
   ap=path+'/agreements/catalog'
   ag={'code':'SIM','label':'Convenio ficticio','scope':'provincial'}
@@ -318,6 +327,40 @@ class Payroll(base.V03):
     self.assertEqual(q(a,'GET',pa+'/payroll-reports'+params)['totals']['net_cents'],131273)
    finally:
     base.erp.DB=original
+   # Closed simulations, including a remittance, must not become actual costs.
+   year=q(a,'POST',pa+'/accounting/years',{'label':'Ejercicio control salarial','start_date':'2025-01-01','end_date':'2025-12-31'})['id']
+   period_id=q(a,'GET',pa+'/accounting/years/'+str(year))['periods'][2]['id']
+   budget=pa+'/management/budgets'
+   plan=[dict(period_id=period_id,account_id=accounts['640']['id'],center_id=z,planned_cents=150025),dict(period_id=period_id,account_id=accounts['642']['id'],center_id=z,planned_cents=15001)]
+   created=q(a,'POST',budget,dict(year_id=year,code='NOM-COSTE',name='Presupuesto salarial sintético',items=plan,reason='Prueba de integración'))
+   bp=budget+'/'+str(created['id'])
+   def comparison():return q(a,'GET',bp+'/comparison?revision=1')['totals']
+   self.assertEqual(comparison()['planned_expense_cents'],165026)
+   self.assertEqual(comparison()['actual_expense_cents'],0)
+   analytics=pa+'/management/analytics'
+   dim=q(a,'POST',analytics+'/dimensions',dict(code='NOM-COSTE',name='Centro de coste salarial'))['id']
+   value=q(a,'POST',analytics+'/dimensions/'+str(dim)+'/values',dict(code='ADM',name='Administración'))['id']
+   params='?year_id='+str(year)+'&dimension_id='+str(dim)
+   self.assertEqual(q(a,'GET',analytics+'/report'+params)['totals']['expense_cents'],0)
+   # Independent synthetic accounting control: a draft is excluded; a posted
+   # entry contributes exactly once. It is not a posting of the payroll proposal.
+   journal=pa+'/accounting/journal'
+   j=q(a,'POST',journal,dict(request_key='payroll-chain-control-draft',date='2025-03-05',center_id=z,description='Control contable independiente de ensayo',lines=[dict(account_id=accounts['640']['id'],debit=10000,credit=0),dict(account_id=account,debit=0,credit=10000)]))['id']
+   self.assertEqual(comparison()['actual_expense_cents'],0)
+   q(a,'POST',journal+'/'+str(j)+'/post',dict(request_key='payroll-chain-control-post',revision=0))
+   self.assertEqual(comparison()['actual_expense_cents'],10000)
+   items=q(a,'GET',analytics+'/lines'+params)['items']
+   self.assertEqual(len(items),1)
+   q(a,'PUT',analytics+'/lines/'+str(items[0]['id']),dict(dimension_id=dim,revision=0,items=[dict(value_id=value,cents=10000)],reason='Imputación control independiente'))
+   analytic=q(a,'GET',analytics+'/report'+params)
+   self.assertTrue(analytic['reconciled'])
+   self.assertEqual(analytic['totals']['expense_cents'],10000)
+   self.assertEqual(next(x for x in analytic['groups'] if x['value_id']==value)['expense_cents'],10000)
+   self.assertEqual(q(a,'GET',pa+'/payroll-reports?start=2025-01&end=2025-12')['totals']['employer_cost_cents'],165026)
+   q(b,'GET',bp+'/comparison?revision=1',status=403)
+   q(b,'GET',analytics+'/report'+params,status=403)
+   integrity=inspect(base.erp.DB)
+   self.assertTrue(integrity['ok'],integrity)
    return
   q(self.v,'POST',approval,{**req13,'revision':2,'action':'return'})
   self.assertEqual(q(a,'GET',approval)['state'],'returned')

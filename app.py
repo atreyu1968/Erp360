@@ -31,6 +31,12 @@ def db():
         c.rollback()
         if str(e)=='PAYROLL_APPROVAL_LOCK':raise HTTPException(409,'Nómina en revisión, aprobada o cerrada; modificación bloqueada') from e
         raise
+    except sqlite3.OperationalError as e:
+        c.rollback()
+        code=getattr(e,'sqlite_errorcode',None)
+        if isinstance(code,int) and (code & 255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+            raise HTTPException(503,'Base de datos temporalmente ocupada. Comprueba el resultado antes de repetir la operación.',headers={'Retry-After':'1'}) from e
+        raise
     except: c.rollback();raise
     finally:c.close()
 def init():
@@ -94,8 +100,11 @@ def session(c,response,uid):
     token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),uid,int(time.time())+28800));response.set_cookie('erp_session',token,max_age=28800,httponly=True,samesite='strict',secure=os.getenv('ERP_SECURE_COOKIE')=='1')
 @app.middleware('http')
 async def protections(r,call_next):
-    if r.method in ('POST','PUT','PATCH','DELETE') and r.headers.get('x-erp-request')!='1':return Response('Solicitud no autorizada',403)
-    res=await call_next(r);res.headers['X-Content-Type-Options']='nosniff';res.headers['X-Frame-Options']='DENY';res.headers['Cache-Control']='no-store';return res
+    if r.method in ('POST','PUT','PATCH','DELETE') and r.headers.get('x-erp-request')!='1':
+        res=Response('Solicitud no autorizada',403)
+    else:
+        res=await call_next(r)
+    res.headers['X-Content-Type-Options']='nosniff';res.headers['X-Frame-Options']='DENY';res.headers['Cache-Control']='no-store';return res
 @app.on_event('startup')
 def startup():init()
 @app.get('/')
@@ -109,6 +118,19 @@ def setup(d:dict,response:Response):
         c.execute('BEGIN IMMEDIATE')
         if c.execute('SELECT 1 FROM users LIMIT 1').fetchone():raise HTTPException(409,'Instalación ya configurada')
         uid=c.execute('INSERT INTO users(email,password,platform) VALUES(?,?,1)',(email(d),password(validate_password(d.get('password'))))).lastrowid
+        company=d.get('company')
+        if company is not None:
+            if not isinstance(company,dict):raise HTTPException(422,'Empresa inicial inválida')
+            reg=value(company,'region')
+            if reg not in ('IVA','IGIC'):raise HTTPException(422,'Régimen no válido')
+            co=c.execute('INSERT INTO companies(name,tax_id,region) VALUES(?,?,?)',(value(company,'name'),value(company,'tax_id',30),reg)).lastrowid
+            c.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)',(uid,co,'admin'))
+            audit(c,{'id':uid},co,'company.create',co)
+            center=company.get('center')
+            if center is not None:
+                if not isinstance(center,dict):raise HTTPException(422,'Centro inicial inválido')
+                i=c.execute('INSERT INTO centers(company_id,code,name) VALUES(?,?,?)',(co,value(center,'code',40),value(center,'name'))).lastrowid
+                audit(c,{'id':uid},co,'center.create',i)
         session(c,response,uid);return {'ok':True}
 @app.post('/api/login')
 def login(d:dict,response:Response):
@@ -125,7 +147,7 @@ def logout(r:Request,response:Response):
 @app.get('/api/me')
 def me(r:Request):
     with db() as c:
-        u=auth(c,r);return {**dict(u),'companies':[{**x,'permissions':permissions(x)} for x in rows(c,'SELECT c.*,m.role,m.permissions FROM companies c JOIN memberships m ON c.id=m.company_id WHERE m.user_id=? ORDER BY c.name',(u['id'],))]}
+        u=auth(c,r);return {**dict(u),'version':app.version,'companies':[{**x,'permissions':permissions(x)} for x in rows(c,'SELECT c.*,m.role,m.permissions FROM companies c JOIN memberships m ON c.id=m.company_id WHERE m.user_id=? ORDER BY c.name',(u['id'],))]}
 @app.get('/api/companies')
 def companies(r:Request):
     with db() as c:u=auth(c,r);platform(u);return rows(c,'SELECT * FROM companies ORDER BY name')

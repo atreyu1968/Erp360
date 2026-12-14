@@ -1,0 +1,9 @@
+ERP360 Business Suite Local — edición de desarrollo
+
+Requisitos: Windows 10/11, Python 3.12 con lanzador py, Tkinter y acceso a Internet para instalar las dependencias.
+
+Detenga ERP360 y cualquier servicio o tarea que pueda iniciarlo antes de actualizar. El instalador conserva el directorio de datos, realiza copias preventivas y comprueba una migración aislada mediante deploy.py.
+
+El instalador no habilita el acceso LAN, no registra servicios, no modifica el firewall y no instala certificados. La configuración inicial debe hacerse localmente.
+
+Este paquete no es todavía una versión comercial certificada ni un sistema fiscal habilitado para producción.

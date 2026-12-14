@@ -166,6 +166,92 @@ class FinancialTrace(base.V03):
   q(self.b,'GET',mp,status=403)
   q(self.b,'GET',root,status=403)
 
+ def test_purchase_receipt_to_crm_sale_and_supplier_payment(self):
+  """Real receipt costs, source-linked external invoices and both treasury directions."""
+  q=self.req;a=self.a;pa=self.pa
+  y,chart,c,s,p,day=external.ExternalDocuments.fixtures(self)
+  w=q(a,'POST',pa+'/warehouses',dict(code='CHAIN',name='Almacén circuito'))['id']
+  def purchase(price):
+   return q(a,'POST',pa+'/purchases',dict(supplier_id=s,warehouse_id=w,lines=[dict(product_id=p,quantity='2',price=price,tax='7')]))['id']
+  first=purchase('40');second=purchase('60')
+  path=pa+'/purchases/'+str(first)
+  line=q(a,'GET',path)['lines'][0]['id']
+  invoice=external.ExternalDocuments.payload(self,chart,s,p,day,False)
+  invoice.update(number='CHAIN-P',withholding=0,total=8560,purchase_order_id=first)
+  invoice['lines'][0].update(gross=8000,discount=0,base=8000,tax_amount=560)
+  ep=pa+'/accounting/external-documents'
+  self.assertEqual(q(a,'GET',pa+'/stock'),[])
+  q(a,'POST',ep+'/preview',invoice,409)
+  receipt=dict(request_key='chain-receive-first-001',reference='ALB-CHAIN-1',lines=[dict(line_id=line,quantity='1')])
+  q(a,'POST',path+'/receipts',receipt)
+  self.assertTrue(q(a,'POST',path+'/receipts',receipt)['replayed'])
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],1000)
+  q(a,'POST',ep+'/preview',invoice,409)
+  q(a,'POST',path+'/receipts',{**receipt,'request_key':'chain-receive-first-002','reference':'ALB-CHAIN-2'})
+  self.assertEqual(q(a,'GET',path)['status'],'recibido')
+  q(a,'POST',pa+'/purchases/'+str(second)+'/receive')
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
+  v=q(a,'GET',pa+'/valuation')
+  self.assertEqual((v['fifo_total'],v['pmp_total']),(20000,20000))
+  # Supplier external invoice is accepted only after receipt of the complete matching order.
+  payable,h=external.ExternalDocuments.register(self,invoice,'chain-supplier-invoice-001')
+  q(a,'POST',ep+'/'+str(payable)+'/post',dict(confirm=True,data_hash=h,request_key='chain-supplier-post-001'))
+  # Accounting the invoice must not generate another physical receipt.
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],4000)
+  quote=q(a,'POST',pa+'/documents',dict(kind='presupuesto',contact_id=c,lines=[dict(product_id=p,quantity='1')]))['id']
+  opportunity=dict(title='Circuito Local integrado',amount_cents=10000,probability_bp=5000,expected_close=day,stage='deteccion',reason='Alta',prospect_id=None,contact_id=c)
+  # Detection is an open stage. A probability of 100% is reserved for a won opportunity.
+  q(a,'POST',pa+'/crm/opportunities',{**opportunity,'probability_bp':10000},422)
+  opp=q(a,'POST',pa+'/crm/opportunities',opportunity)['id']
+  root=pa+'/crm/opportunities/'+str(opp)+'/sales'
+  q(a,'POST',root,dict(quotation_id=quote,revision=0,reason='Origen'))
+  order=q(a,'POST',pa+'/documents/'+str(quote)+'/convert',{})['id']
+  q(a,'POST',pa+'/documents/'+str(order)+'/reserve',dict(warehouse_id=w,trace_mode='ordinary'))
+  row=q(a,'GET',pa+'/stock')[0]
+  self.assertEqual((row['quantity'],row['reserved_qty']),(4000,1000))
+  delivery=q(a,'POST',pa+'/documents/'+str(order)+'/convert',{})['id']
+  q(a,'POST',pa+'/documents/'+str(delivery)+'/dispatch',dict(warehouse_id=w,trace_mode='ordinary'))
+  row=q(a,'GET',pa+'/stock')[0]
+  self.assertEqual((row['quantity'],row['reserved_qty']),(3000,0))
+  q(a,'POST',pa+'/documents/'+str(delivery)+'/dispatch',dict(warehouse_id=w,trace_mode='ordinary'),409)
+  src=q(a,'POST',pa+'/documents/'+str(delivery)+'/convert',{})['id']
+  sid=q(a,'POST',pa+'/billing/series',dict(code='CHAIN-F',label='Serie circuito',year=int(day[:4]),kind='ordinaria'))['id']
+  prep=q(a,'POST',pa+'/billing/preparations',dict(source_id=src,series_id=sid))['id']
+  sale=external.ExternalDocuments.payload(self,chart,c,p,day)
+  sale.update(number='CHAIN-S',withholding=0,total=10700,preparation_id=prep)
+  sale['lines'][0].update(gross=10000,discount=0)
+  receivable,h=external.ExternalDocuments.register(self,sale,'chain-customer-invoice-001')
+  q(a,'POST',ep+'/'+str(receivable)+'/post',dict(confirm=True,data_hash=h,request_key='chain-customer-post-001'))
+  margin=q(a,'GET',root+'/'+str(quote)+'/margin')
+  self.assertEqual(margin['state'],'margen_disponible')
+  self.assertEqual((margin['methods']['fifo']['margin_cents'],margin['methods']['pmp']['margin_cents']),(6000,5000))
+  v=q(a,'GET',pa+'/valuation')
+  self.assertEqual((v['fifo_total'],v['pmp_total']),(16000,15000))
+  cash=q(a,'POST',pa+'/accounting/accounts',dict(code='57000001',name='Caja circuito'))['id']
+  tid=q(a,'POST',pa+'/treasury/accounts',dict(code='CHAIN-CASH',name='Caja circuito',kind='caja',account_id=cash))['id']
+  mid=q(a,'POST',pa+'/treasury/methods',dict(code='CHAIN-EF',name='Efectivo',kind='efectivo',treasury_id=tid))['id']
+  for document,amount,route in [(payable,8560,'payments'),(receivable,10700,'receipts')]:
+   port=pa+'/treasury/portfolio/documents/'+str(document)
+   x=q(a,'GET',port)
+   q(a,'POST',port+'/admit',dict(request_key='chain-admit-'+route,confirm_unpaid=True,document_hash=x['data_hash'],journal_hash=x['posted_hash'],evidence='Revisión circuito',due_date=day))
+   self.assertEqual(q(a,'GET',port)['pending'],amount)
+   payload=dict(date=day,treasury_id=tid,method_id=mid,reference='CHAIN-'+route,evidence='Justificante sintético',allocations=[dict(document_id=document,maturity_revision=0,ordinal=1,amount=amount)])
+   target=pa+'/treasury/'+route
+   v=q(a,'POST',target+'/preview',payload)
+   req={**payload,'preview_hash':v['preview_hash'],'confirm':True,'request_key':'chain-settle-'+route}
+   first_result=q(a,'POST',target,req)
+   self.assertEqual(q(a,'POST',target,req)['id'],first_result['id'])
+   self.assertEqual(q(a,'GET',port)['pending'],0)
+  self.assertEqual(q(a,'GET',pa+'/treasury/balances?year_id='+str(y))['total_mapped'],2140)
+  fin=q(a,'GET',root)['items'][0]['finance']['treasury']
+  self.assertEqual((fin['paid_cents'],fin['pending_cents']),(10700,0))
+  self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],3000)
+  q(self.b,'GET',root,status=403)
+  self.assertEqual(q(self.b,'GET',self.pb+'/stock'),[])
+  from integrity_report import inspect
+  report=inspect(base.erp.DB)
+  self.assertTrue(report['ok'],report)
+
  def test_profitability_pagination_over_previous_limit(self):
   q=self.req;a=self.a;pa=self.pa;co=int(pa.rsplit('/',1)[1])
   cid=q(a,'POST',pa+'/contacts',dict(kind='cliente',name='Cliente volumen'))['id']

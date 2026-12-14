@@ -1,8 +1,9 @@
 name: ERP360 regression checks
 on:
+  workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
-  pull_request:
 permissions:
   contents: read
 jobs:
