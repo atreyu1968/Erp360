@@ -11,6 +11,8 @@ def exercise(root,initialize):
     python=root/'releases'/'portable'/'.runtime'/'python.exe'
     release=root/'releases'/'portable'
     assert python.is_file()
+    assert not list(release.glob('update_*.py')), 'Experimental updater leaked into Portable'
+    assert not (root/'update-ui-lab.json').exists()
     env={**os.environ,'PYTHONNOUSERSITE':'1','ERP_DB':str(root/'data'/'erp.sqlite3')}
     for key in ('PYTHONHOME','PYTHONPATH'):env.pop(key,None)
     def run(*args,cwd=root):
