@@ -141,41 +141,45 @@ def report(receipt):
             'authenticode_verified':False,'migration_executed':False,
             'installation_authorized':False,'installed':False}
 
-def recheck(root,preparation_id,*,today=None):
+def recheck_locked(root,preparation_id,now,*,today=None):
+    """Caller holds maintenance lock."""
     if not u.matches(preparation_id,r'prep-[a-z0-9_]{8}'):
         raise u.UpdateError('Identificador de copia inválido')
+    work=area(root)/preparation_id
+    s.directory(work)
+    if {p.name for p in work.iterdir()}!={BACKUP,REHEARSAL,RECEIPT}:
+        raise u.UpdateError('Contenido de copia incompleto o inesperado')
+    receipt=s.decode(u.read_small(work/RECEIPT))
+    if (not isinstance(receipt,dict) or set(receipt)!={'format','preparation_id','binding','live','backup'} or
+            type(receipt['format']) is not int or receipt['format']!=1 or
+            receipt['preparation_id']!=preparation_id or not isinstance(receipt['binding'],dict)):
+        raise u.UpdateError('Recibo de copia inválido')
+    for field in ('live','backup'):
+        entry=receipt[field]
+        if not isinstance(entry,dict) or set(entry)!={'bytes','sha256'} or type(entry['bytes']) is not int or entry['bytes']<=0 or not u.matches(entry['sha256'],r'[0-9a-f]{64}'):
+            raise u.UpdateError('Huella de copia inválida')
+    binding=stage_binding(root,receipt['binding'].get('stage_id'),now)
+    if binding!=receipt['binding']:
+        raise u.UpdateError('La copia no corresponde a la actualización vigente')
+    if fingerprint(deploy.database(root))!=receipt['live']:
+        raise u.UpdateError('La base activa ha cambiado; se requiere nueva copia')
+    distinct_files(deploy.database(root),work/BACKUP,work/REHEARSAL)
+    for name in (BACKUP,REHEARSAL):
+        path=work/name
+        if fingerprint(path)!=receipt['backup']:
+            raise u.UpdateError('Copia alterada')
+        check_database(path,binding['installed_schema'])
+        if fingerprint(path)!=receipt['backup']:
+            raise u.UpdateError('Copia alterada durante comprobación')
+    final_now=s.current_date(today)
+    if final_now<now or stage_binding(root,binding['stage_id'],final_now)!=binding or fingerprint(deploy.database(root))!=receipt['live']:
+        raise u.UpdateError('La actualización o la base activa han cambiado')
+    return {**report(receipt),'rechecked':True}
+
+def recheck(root,preparation_id,*,today=None):
     with s.maintenance(root) as root:
-        now=s.current_date(today)
-        work=area(root)/preparation_id
-        s.directory(work)
-        if {p.name for p in work.iterdir()}!={BACKUP,REHEARSAL,RECEIPT}:
-            raise u.UpdateError('Contenido de copia incompleto o inesperado')
-        receipt=s.decode(u.read_small(work/RECEIPT))
-        if (not isinstance(receipt,dict) or set(receipt)!={'format','preparation_id','binding','live','backup'} or
-                type(receipt['format']) is not int or receipt['format']!=1 or
-                receipt['preparation_id']!=preparation_id or not isinstance(receipt['binding'],dict)):
-            raise u.UpdateError('Recibo de copia inválido')
-        for field in ('live','backup'):
-            entry=receipt[field]
-            if not isinstance(entry,dict) or set(entry)!={'bytes','sha256'} or type(entry['bytes']) is not int or entry['bytes']<=0 or not u.matches(entry['sha256'],r'[0-9a-f]{64}'):
-                raise u.UpdateError('Huella de copia inválida')
-        binding=stage_binding(root,receipt['binding'].get('stage_id'),now)
-        if binding!=receipt['binding']:
-            raise u.UpdateError('La copia no corresponde a la actualización vigente')
-        if fingerprint(deploy.database(root))!=receipt['live']:
-            raise u.UpdateError('La base activa ha cambiado; se requiere nueva copia')
-        distinct_files(deploy.database(root),work/BACKUP,work/REHEARSAL)
-        for name in (BACKUP,REHEARSAL):
-            path=work/name
-            if fingerprint(path)!=receipt['backup']:
-                raise u.UpdateError('Copia alterada')
-            check_database(path,binding['installed_schema'])
-            if fingerprint(path)!=receipt['backup']:
-                raise u.UpdateError('Copia alterada durante comprobación')
-        final_now=s.current_date(today)
-        if final_now<now or stage_binding(root,binding['stage_id'],final_now)!=binding or fingerprint(deploy.database(root))!=receipt['live']:
-            raise u.UpdateError('La actualización o la base activa han cambiado')
-        return {**report(receipt),'rechecked':True}
+        return recheck_locked(root,preparation_id,s.current_date(today),today=today)
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
