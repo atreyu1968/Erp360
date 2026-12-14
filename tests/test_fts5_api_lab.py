@@ -360,3 +360,45 @@ class CatalogueSearchLab(base.V03):
   self.assertFalse(stale['activation_authorized'])
   worker.stopping.set()
   self.assertEqual(staged.final_gate(worker)['status'],'stopped')
+
+ def test_copy_gate_keeps_source_unchanged_and_rechecks_version(self):
+  from lab import fts5_staged_audit as staged
+  from lab import fts5_maintenance as maintenance
+  from pathlib import Path
+  co=int(self.pa.rsplit('/',1)[1]);scratch=Path(self.tmp.name)
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'COPYGATE','Texto inicial',100,700)",(co,)).lastrowid
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  with base.erp.db() as c:c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+  before=maintenance.digest(base.erp.DB)
+  worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold)
+  good=staged.copy_gate(worker,scratch)
+  self.assertEqual(good['status'],'eligible_under_lock',good)
+  self.assertTrue(good['fts_command_executed'])
+  self.assertFalse(good['activation_authorized'])
+  self.assertEqual(maintenance.digest(base.erp.DB),before)
+  self.assertFalse(list(scratch.glob('fts-audit-*')))
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   busy=staged.copy_gate(worker,scratch)
+   self.assertEqual(busy['status'],'writer_busy',busy)
+   self.assertTrue(busy['fts_command_executed'])
+  original=staged.scan_snapshot
+  def changed(c,w,result,block):
+   original(c,w,result,block)
+   with base.erp.db() as writer:
+    writer.execute("UPDATE products SET name='Cambio concurrente' WHERE id=?",(pid,))
+  with patch.object(staged,'scan_snapshot',side_effect=changed):
+   stale=staged.copy_gate(worker,scratch)
+  self.assertEqual(stale['status'],'stale_snapshot',stale)
+  self.assertFalse(stale['writer_reserved'])
+  self.assertFalse(stale['activation_authorized'])
+  self.assertFalse(list(scratch.glob('fts-audit-*')))
+  with base.erp.db() as c:
+   c.execute('DELETE FROM lab_search_dirty WHERE id=?',(pid,))
+  inconsistent=staged.copy_gate(worker,scratch)
+  self.assertEqual(inconsistent['status'],'inconsistent',inconsistent)
+  self.assertFalse(inconsistent['writer_reserved'])
+  worker.stopping.set()
+  self.assertEqual(staged.copy_gate(worker,scratch)['status'],'stopped')

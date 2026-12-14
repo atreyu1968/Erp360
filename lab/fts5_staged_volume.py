@@ -14,7 +14,7 @@ def run(count):
         db=Path(td)/'fixture.sqlite3'
         os.environ.update(ERP_DB=str(db),ERP360_LAB_FTS5='0',ERP360_LAB_FTS5_SYNC='0')
         import app,paging,lab_catalogue_search as lab
-        from lab.fts5_staged_audit import inspect_snapshot, final_gate
+        from lab.fts5_staged_audit import inspect_snapshot, final_gate, copy_gate
         assert app.DB==db
         app.init()
         with app.db() as c:
@@ -42,6 +42,10 @@ def run(count):
         result['final_gate']=final_gate(worker)
         if count==10000:assert result['final_gate']['status']=='eligible_under_lock',result
         assert not result['final_gate']['activation_authorized']
+        result['copy_gate']=copy_gate(worker,Path(td))
+        if count==10000:assert result['copy_gate']['status']=='eligible_under_lock',result
+        assert not result['copy_gate']['activation_authorized']
+        assert not list(Path(td).glob('fts-audit-*'))
         return result
 
 if __name__=='__main__':
