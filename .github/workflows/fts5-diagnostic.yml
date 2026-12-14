@@ -1,0 +1,30 @@
+name: FTS5 diagnostic laboratory
+on:
+  push:
+    branches: [develop/fts5-diagnostics]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ['3.12.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run disposable FTS5 diagnostics
+        run: python lab/fts5_connection_matrix.py --output fts5-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FTS5-diagnostic-${{ matrix.os }}-${{ matrix.python }}
+          path: fts5-report.json
+          if-no-files-found: warn
+          retention-days: 30
