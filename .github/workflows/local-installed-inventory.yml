@@ -1,0 +1,35 @@
+name: Local installed redistribution inventory
+on:
+  push:
+    branches: [acceptance/local-beta2]
+    paths: [acceptance/installed_redistribution.py, .github/workflows/local-installed-inventory.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [online, offline]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-Local-Candidate-unsigned
+          run-id: 49400427212
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python acceptance/installed_redistribution.py installed --edition ${{ matrix.edition }} --candidate candidate --output redistribution-${{ matrix.edition }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redistribution-${{ matrix.edition }}
+          path: redistribution-*.json
+          if-no-files-found: warn
