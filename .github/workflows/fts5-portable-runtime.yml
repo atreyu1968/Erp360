@@ -1,0 +1,47 @@
+name: FTS5 private Portable runtime laboratory
+on:
+  push:
+    branches: [develop/fts5-api-lab]
+    paths: [.github/workflows/fts5-portable-runtime.yml, lab/fts5_connection_matrix.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact audited candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: ERP360-Local-Candidate-unsigned
+          run-id: 49400427212
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify and extract audited Portable
+        shell: pwsh
+        run: |
+          $zip = Join-Path $PWD 'candidate/ERP360-Local-Portable-0.11.0-beta.2-x64.zip'
+          if (!(Test-Path -LiteralPath $zip)) { throw 'Portable missing' }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '370a92c665dd161e8028aceb1615db106936d381d52b96f17b475bff206ed6be') { throw 'Portable hash mismatch' }
+          if ((Get-Item -LiteralPath $zip).Length -ne 60615713) { throw 'Portable size mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath ./private-runtime
+      - name: Diagnose using only the verified private interpreter
+        shell: pwsh
+        run: |
+          $python = Join-Path $PWD 'private-runtime/ERP360 Portable/releases/portable/.runtime/python.exe'
+          if (!(Test-Path -LiteralPath $python)) { throw 'Private interpreter missing' }
+          & $python -I -c "import sys,sqlite3,fastapi; assert sys.version_info[:3]==(3,12,10); assert sqlite3.sqlite_version=='3.49.1'; print(sys.executable, sqlite3.sqlite_version, fastapi.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw 'Private runtime mismatch' }
+          & $python -I ./lab/fts5_connection_matrix.py --output fts5-private-runtime.json
+          if ($LASTEXITCODE -ne 0) { throw 'Private runtime diagnostic failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FTS5-private-runtime-diagnostic
+          path: fts5-private-runtime.json
+          if-no-files-found: warn
+          retention-days: 30
