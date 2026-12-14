@@ -154,33 +154,37 @@ def initialize(root,source,fingerprint,*,sequence_floor,confirm=False,today=None
         save(root,state,initial=True)
     return {'fingerprint':fingerprint,'sequence':floor,'installation_authorized':False}
 
+def verified_observation(root,raw,now):
+    """Caller holds maintenance lock. Validate without advancing local state."""
+    version,schema=installation(root)
+    state,key=load(root)
+    if now<u.date_value(state['observed_on']):
+        raise u.UpdateError('Reloj anterior a la última observación')
+    floor=state['sequence']-(1 if state['manifest_sha256'] is not None else 0)
+    payload=u.verify(raw,key,installed_version=version,installed_schema=schema,
+                     last_sequence=floor,today=now)
+    digest=hashlib.sha256(u.canonical(payload)).hexdigest()
+    if payload['sequence']==state['sequence'] and digest!=state['manifest_sha256']:
+        raise u.UpdateError('Secuencia reutilizada con contenido diferente')
+    if state['observed_version'] is not None and u.version_key(payload['version'])<u.version_key(state['observed_version']):
+        raise u.UpdateError('Versión anterior a una actualización ya observada')
+    return version,schema,state,payload,digest
+
+def record_observation(root,state,payload,digest,now):
+    """Caller holds maintenance lock and has checked the actual package bytes."""
+    updated={**state,'sequence':payload['sequence'],'manifest_sha256':digest,
+             'observed_version':payload['version'],'observed_on':now.isoformat()}
+    save(root,updated)
+
 def inspect(root,manifest,folder,edition,*,today=None):
-    """Remember highest *verified* observation, not an installed version.
-    
-    Same canonical payload may be rechecked, including after a failed later stage.
-    Trust and state are local files protected by OS ACLs, not tamper-proof storage.
-    """
+    """Remember highest verified observation, not an installed version."""
     now=current_date(today)
     with maintenance(root) as root:
-        version,schema=installation(root)
-        state,key=load(root)
-        if now<u.date_value(state['observed_on']):
-            raise u.UpdateError('Reloj anterior a la última observación')
-        # An exact retry is allowed only if we have previously verified a payload.
-        floor=state['sequence']-(1 if state['manifest_sha256'] is not None else 0)
-        payload=u.verify(u.read_small(manifest),key,installed_version=version,
-                         installed_schema=schema,last_sequence=floor,today=now)
-        digest=hashlib.sha256(u.canonical(payload)).hexdigest()
-        if payload['sequence']==state['sequence'] and digest!=state['manifest_sha256']:
-            raise u.UpdateError('Secuencia reutilizada con contenido diferente')
-        if state['observed_version'] is not None and u.version_key(payload['version'])<u.version_key(state['observed_version']):
-            raise u.UpdateError('Versión anterior a una actualización ya observada')
+        version,schema,state,payload,digest=verified_observation(root,u.read_small(manifest),now)
         result=u.verify_package(folder,payload,edition)
-        state.update(sequence=payload['sequence'],manifest_sha256=digest,
-                     observed_version=payload['version'],observed_on=now.isoformat())
-        save(root,state)
+        record_observation(root,state,payload,digest,now)
         return {**result,'installed_version':version,'installed_schema':schema,
-                'observed_sequence':state['sequence'],'observed_manifest_sha256':digest,
+                'observed_sequence':payload['sequence'],'observed_manifest_sha256':digest,
                 'installed':False}
 
 def main():
