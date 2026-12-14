@@ -171,6 +171,19 @@ class UpdateStoreTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.inspect()
 
+    def test_clean_wal_database_is_read_without_sidecars(self):
+        with closing(sqlite3.connect(self.db)) as c:
+            self.assertEqual(c.execute('PRAGMA journal_mode=WAL').fetchone()[0],'wal')
+            c.execute("INSERT INTO fixture VALUES ('wal fixture')")
+            c.commit()
+        original=self.db.read_bytes()
+        sidecars=[Path(str(self.db)+suffix) for suffix in ('-wal','-shm','-journal')]
+        self.assertFalse(any(os.path.lexists(p) for p in sidecars))
+        self.init()
+        self.inspect()
+        self.assertEqual(self.db.read_bytes(),original)
+        self.assertFalse(any(os.path.lexists(p) for p in sidecars))
+
     def test_invalid_state_rejected(self):
         self.init()
         state=json.loads(self.state.read_text())
