@@ -42,8 +42,8 @@ def register_paging(g):
         worker=getattr(app.state,'lab_search_worker',None)
         if worker is not None:
             worker.stop()
-    app.add_event_handler('startup',start_lab_worker)
-    app.add_event_handler('shutdown',stop_lab_worker)
+    app.on_event('startup')(start_lab_worker)
+    app.on_event('shutdown')(stop_lab_worker)
 
 def products_page(co:int,r:Request,page:int=1,size:int=25,q:str='',local:str='',status:str='all'):
     if not 1<=page<=1000000 or size not in (25,50,100) or len(q)>150 or len(local)>150 or status not in ('all','active','archived'):
