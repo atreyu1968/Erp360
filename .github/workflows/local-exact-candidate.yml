@@ -1,0 +1,39 @@
+name: Local exact candidate acceptance
+on:
+  push:
+    branches: [acceptance/local-beta2]
+    paths: [.github/workflows/local-exact-candidate.yml, acceptance/exact_candidate.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [portable, offline, online]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-Local-Candidate-unsigned
+          run-id: 49400427212
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Verify the exact distribution and exercise it
+        shell: pwsh
+        run: |
+          python acceptance/exact_candidate.py --candidate candidate --edition ${{ matrix.edition }} --report exact-${{ matrix.edition }}.json
+          if ($LASTEXITCODE -ne 0) { throw 'Exact candidate acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-candidate-${{ matrix.edition }}
+          path: exact-${{ matrix.edition }}.json
+          if-no-files-found: warn
