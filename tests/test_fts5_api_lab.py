@@ -229,3 +229,40 @@ class CatalogueSearchLab(base.V03):
   self.assertTrue(lab._DISABLED.is_set())
   with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
    self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=periodico')['total'],1)
+
+ def test_maintenance_candidate_is_separate_and_preserves_business(self):
+  from pathlib import Path
+  from lab import fts5_maintenance as maintenance
+  lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
+  root=Path(self.tmp.name)
+  co=int(self.pa.rsplit('/',1)[1])
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'COPY','Copia original',100,700)",(co,)).lastrowid
+  with base.erp.db() as c:
+   c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+  original=maintenance.digest(base.erp.DB)
+  out=root/'index-candidate'
+  result=maintenance.prepare(base.erp.DB,out,'create')
+  self.assertFalse(result['production_ready'])
+  self.assertEqual(maintenance.digest(base.erp.DB),original)
+  self.assertEqual(result['audit']['status'],'ok')
+  self.assertEqual(result['sha256'],maintenance.digest(out/'candidate.sqlite3'))
+  with self.assertRaises(FileExistsError):
+   maintenance.prepare(base.erp.DB,out,'create')
+  with base.erp.db() as c:
+   self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE name='lab_search_fts'").fetchone())
+  with maintenance.connect(out/'candidate.sqlite3') as c:
+   c.execute('DELETE FROM lab_search_fts WHERE rowid=?',(pid,))
+  damaged=maintenance.digest(out/'candidate.sqlite3')
+  repaired=root/'repair-candidate'
+  second=maintenance.prepare(out/'candidate.sqlite3',repaired,'rebuild')
+  self.assertEqual(second['business_fingerprint'],result['business_fingerprint'])
+  self.assertEqual(maintenance.digest(out/'candidate.sqlite3'),damaged)
+  with maintenance.connect(repaired/'candidate.sqlite3',readonly=True) as c:
+   self.assertEqual(c.execute("SELECT rowid FROM lab_search_fts WHERE lab_search_fts MATCH 'original'").fetchall(),[(pid,)])
+  # Reject rebuild if the source lacks index metadata; no partial candidate.
+  rejected=root/'reject-candidate'
+  with self.assertRaises(Exception):
+   maintenance.prepare(base.erp.DB,rejected,'rebuild')
+  self.assertFalse(rejected.exists())
+  self.assertEqual(maintenance.digest(base.erp.DB),original)
