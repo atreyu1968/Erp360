@@ -2,7 +2,7 @@ name: FTS5 private Portable runtime laboratory
 on:
   push:
     branches: [develop/fts5-api-lab]
-    paths: [.github/workflows/fts5-portable-runtime.yml, lab/fts5_connection_matrix.py]
+    paths: [.github/workflows/fts5-portable-runtime.yml, lab/fts5_connection_matrix.py, lab/fts5_private_api.py]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,10 +38,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Private runtime mismatch' }
           & $python -I ./lab/fts5_connection_matrix.py --output fts5-private-runtime.json
           if ($LASTEXITCODE -ne 0) { throw 'Private runtime diagnostic failed' }
+      - name: Exercise experimental API with real loopback HTTP
+        shell: pwsh
+        run: |
+          $python = Join-Path $PWD 'private-runtime/ERP360 Portable/releases/portable/.runtime/python.exe'
+          & $python -I ./lab/fts5_private_api.py --output fts5-private-api.json
+          if ($LASTEXITCODE -ne 0) { throw 'Private API laboratory failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: FTS5-private-runtime-diagnostic
-          path: fts5-private-runtime.json
+          path: fts5-private-*.json
           if-no-files-found: warn
           retention-days: 30
