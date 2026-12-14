@@ -21,3 +21,18 @@ La función verify_package recibe exclusivamente el payload ya verificado por ve
 3. Diseñar staging local exclusivo, verificación Authenticode y editor autorizado, revalidación inmediata antes de uso, descarga limitada HTTPS opcional sin ejecución automática.
 4. Integrar con deploy.py, parada cooperativa, copia verificada y migración ensayada; pruebas de fallo, restauración y conservación de claves y sesiones.
 5. Interfaz de revisión y confirmación; pruebas físicas Windows. Nueva regresión consolidada sobre la revisión integrada, aprobación explícita. Sin clave privada ni certificado en repositorio o cliente. No iniciar Enterprise.
+
+## Fase 2 — observación persistente bajo bloqueo (laboratorio)
+
+`update_store.py` añade una herramienta CLI separada, aún no instalada por los paquetes ni incorporada a la interfaz. Requiere una raíz local existente, ERP360 detenido (incluidos procesos ajenos al supervisor) y base inicializada sin WAL, SHM ni journal pendientes. Rechaza enlaces/redirecciones en las carpetas de la raíz, release y datos, archivos de estado no regulares y el marcador de publicación incompleta. Usa el bloqueo de mantenimiento existente, lee active.json y PRAGMA user_version en SQLite inmutable de solo lectura y exige coincidencia. No verifica todavía integridad completa ni ejecuta el intérprete instalado.
+
+Inicialización deliberada y única mientras exista el estado: suministrar clave pública de ensayo, huella obtenida independientemente y secuencia mínima conocida (no suponer 0 al recuperar una instalación). Ejemplo conceptual:
+
+```powershell
+python update_store.py initialize --target C:\ERP360-Lab --key update-public.pem --fingerprint HUELLA_SHA256 --sequence-floor 0 --confirm
+python update_store.py inspect --target C:\ERP360-Lab --manifest manifiesto.json --folder C:\Paquetes-Lab --edition offline
+```
+
+El estado update-trust.json contiene clave pública, huella, canal, mayor secuencia verificada, digest SHA-256 del payload canónico con dominio, versión observada y fecha UTC. Publicación exclusiva inicial, sustitución atómica posterior con fsync del archivo temporal y bloqueo; no se garantiza durabilidad frente a pérdida eléctrica o sistemas de archivos no locales. No se avanza si falla la firma, compatibilidad o comprobación de bytes. Se permite reintentar el mismo payload de una secuencia ya verificada; se rechaza una secuencia inferior, reutilización con payload distinto, retroceso de versión observada o fecha anterior a la última observación. La secuencia registrada es de observación, no confirmación de instalación. El resultado conserva installed=false e installation_authorized=false. No hay comando de reset, sustitución de clave ni avance manual posterior.
+
+**Límites:** el estado está en el disco controlado por el cliente, no en hardware seguro. ACL restrictivas, copia y restauración conjunta y procedimiento de recuperación del máximo observado son imprescindibles; un administrador capaz de borrar o reemplazar el estado puede eludir el control. No confundir la comprobación de fecha local con tiempo autenticado. Recuperación del estado perdido, revocación y rotación de claves con transición firmada, detección de reloj adelantado, ancla de producción, staging protegido y Authenticode siguen pendientes. No habilitar producción, integración automática ni descarga. Los paquetes y el manifiesto se leen desde ubicaciones de confianza sin escritores concurrentes; no constituye una autorización para ejecutar después de una inspección.
