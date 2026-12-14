@@ -1,0 +1,24 @@
+name: Local pip vulnerability remediation laboratory
+on:
+  push:
+    branches: [acceptance/local-beta2]
+    paths: [acceptance/pip_review.py, .github/workflows/local-pip-review.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python acceptance/pip_review.py --output pip-review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-review
+          path: pip-review.json
+          if-no-files-found: warn
