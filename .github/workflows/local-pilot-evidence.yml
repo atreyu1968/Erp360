@@ -1,0 +1,18 @@
+name: Local physical pilot evidence checks
+on:
+  push:
+    branches: [acceptance/local-beta2]
+    paths: [acceptance/physical-pilot-template.json, acceptance/check_pilot_evidence.py, acceptance/test_pilot_evidence.py, .github/workflows/local-pilot-evidence.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s acceptance -p test_pilot_evidence.py -v
+      - run: python acceptance/check_pilot_evidence.py acceptance/physical-pilot-template.json
