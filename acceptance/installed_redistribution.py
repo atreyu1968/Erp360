@@ -104,10 +104,17 @@ def distribution_files(distribution,manifest):
                            'license_expression':m.get('License-Expression'),'license_declared':m.get('License'),
                            'notices':sorted(n for n in z.namelist() if not n.endswith('/') and (notice(Path(n).name) or '/licenses/' in n.lower()))})
     declared={x['wheel']:x for x in manifest.get('wheel_components',[])}
-    observed={Path(x['path']).name:x for x in wheels}
+    # Bundled CPython ensurepip/test fixtures are not application wheel inputs.
+    # Record them separately, and fail closed for any unexpected location.
+    auxiliary=[x for x in wheels if x['path'].startswith(('runtime/Lib/ensurepip/_bundled/','runtime/Lib/test/'))]
+    inputs=[x for x in wheels if x['path'].startswith('wheels/')]
+    unknown=[x['path'] for x in wheels if x not in auxiliary and x not in inputs]
+    observed={Path(x['path']).name:x for x in inputs}
+    if len(observed)!=len(inputs):raise ValueError('duplicate wheel input')
     comparison={'missing':sorted(set(declared)-set(observed)),'extra':sorted(set(observed)-set(declared)),
                 'mismatches':sorted(k for k in set(declared)&set(observed) if declared[k]['sha256']!=observed[k]['sha256'] or declared[k]['version']!=observed[k]['version'])}
-    return {'wheels':wheels,'wheel_comparison':comparison,
+    comparison['unknown_locations']=unknown
+    return {'wheels':wheels,'runtime_auxiliary_wheels':auxiliary,'wheel_comparison':comparison,
             'notices':[file_info(p,distribution) for p in sorted(distribution.rglob('*')) if p.is_file() and notice(p.name)],
             'native':[file_info(p,distribution) for p in sorted(distribution.rglob('*')) if p.is_file() and p.suffix.lower() in ('.exe','.dll','.pyd')]}
 
