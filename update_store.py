@@ -70,7 +70,8 @@ def installation(root):
     # A quiescent database is required. Do not ignore a WAL or hot rollback journal.
     if any(os.path.lexists(Path(str(db)+suffix)) for suffix in ('-wal','-shm','-journal')):
         raise u.UpdateError('Existen archivos auxiliares SQLite; detener y cerrar la base correctamente')
-    with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=5)) as c:
+    # No SQLite writes or sidecar creation: only on a stopped, clean database.
+    with closing(sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True,timeout=5)) as c:
         actual=c.execute('PRAGMA user_version').fetchone()[0]
     if actual!=schema:
         raise u.UpdateError('Esquema de base distinto del manifiesto activo')
