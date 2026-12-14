@@ -1,0 +1,27 @@
+name: FTS5 catalogue volume laboratory
+on:
+  push:
+    branches: [develop/fts5-api-lab]
+    paths: [lab/fts5_api_volume.py, lab_catalogue_search.py, paging.py, .github/workflows/fts5-volume-lab.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  volume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python lab/fts5_api_volume.py --count 10000 --output fts5-volume-10000.json
+      - run: python lab/fts5_api_volume.py --count 1000000 --output fts5-volume-1000000.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FTS5-volume-lab
+          path: fts5-volume-*.json
+          if-no-files-found: warn
+          retention-days: 30
