@@ -330,3 +330,33 @@ class CatalogueSearchLab(base.V03):
   self.assertEqual(result['nul_missing'],1)
   worker.stopping.set()
   self.assertEqual(staged.inspect_snapshot(worker)['status'],'stopped')
+
+ def test_two_phase_gate_rechecks_and_limits_writer(self):
+  from lab import fts5_staged_audit as staged
+  co=int(self.pa.rsplit('/',1)[1])
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'GATE','Texto inicial',100,700)",(co,)).lastrowid
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold)
+  good=staged.final_gate(worker)
+  self.assertEqual(good['status'],'eligible_under_lock',good)
+  self.assertTrue(good['fts_command_executed'])
+  self.assertFalse(good['activation_authorized'])
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   busy=staged.final_gate(worker)
+   self.assertEqual(busy['status'],'writer_busy',busy)
+   self.assertFalse(busy['fts_command_executed'])
+  original=staged.scan_snapshot
+  def changed(c,w,result,block):
+   original(c,w,result,block)
+   with base.erp.db() as writer:
+    writer.execute("UPDATE products SET name='Cambio concurrente' WHERE id=?",(pid,))
+  with patch.object(staged,'scan_snapshot',side_effect=changed):
+   stale=staged.final_gate(worker)
+  self.assertEqual(stale['status'],'stale_snapshot',stale)
+  self.assertFalse(stale['fts_command_executed'])
+  self.assertFalse(stale['activation_authorized'])
+  worker.stopping.set()
+  self.assertEqual(staged.final_gate(worker)['status'],'stopped')
