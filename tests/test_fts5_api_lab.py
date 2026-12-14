@@ -116,3 +116,48 @@ class CatalogueSearchLab(base.V03):
   with base.erp.db() as c:
    self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
    c.execute("INSERT INTO lab_search_fts(lab_search_fts) VALUES('integrity-check')")
+
+ def test_content_audit_detects_logical_loss_and_preserves_pending(self):
+  lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
+  co=int(self.pa.rsplit('/',1)[1])
+  def audit():
+   with base.erp.db() as c:
+    c.create_function('erp_fold',1,paging.fold,deterministic=True)
+    c.execute('BEGIN')
+    return lab.audit_catalogue(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  with base.erp.db() as c:
+   ids=[]
+   for sku,name in [('AUD-A','Artículo íntegro'),('AUD-B','Texto'+chr(0)+'oculto'),('AUD-C','Texto anterior'),('AUD-D','Otro artículo')]:
+    ids.append(c.execute('INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,?,?,?,?)',(co,sku,name,100,700)).lastrowid)
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  self.assertEqual(audit()['status'],'ok')
+  with base.erp.db() as c:
+   c.execute("UPDATE products SET name='Texto pendiente' WHERE id=?",(ids[2],))
+  result=audit();self.assertEqual(result['status'],'ok');self.assertEqual(result['dirty'],1)
+  self.assertFalse(lab._DISABLED.is_set())
+  # Valid FTS SQL mutations can silently omit business records while internal
+  # FTS integrity still passes. Only synthetic fixture data is touched.
+  with base.erp.db() as c:
+   c.execute('DELETE FROM lab_search_fts WHERE rowid=?',(ids[0],))
+   c.execute("UPDATE lab_search_fts SET body='texto equivocado' WHERE rowid=?",(ids[3],))
+   c.execute("INSERT INTO lab_search_fts(rowid,body) VALUES(999999,'huérfano')")
+   c.execute('DELETE FROM lab_search_nul WHERE id=?',(ids[1],))
+   c.execute('INSERT INTO lab_search_nul(id) VALUES(?)',(ids[3],))
+  with base.erp.db() as c:
+   self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+   c.execute("INSERT INTO lab_search_fts(lab_search_fts) VALUES('integrity-check')")
+  result=audit()
+  self.assertEqual(result,dict(status='inconsistent',checked=True,dirty=1,missing_or_stale=2,orphan=1,nul_missing=1,nul_extra=1))
+  self.assertTrue(lab._DISABLED.is_set())
+  with patch.dict(os.environ,{'ERP360_LAB_FTS5':'1'}):
+   self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=integro')['total'],1)
+   self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=oculto')['total'],1)
+  with base.erp.db() as c:
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   c.execute('BEGIN IMMEDIATE');lab.synchronize(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,full=True)
+  self.assertEqual(audit()['status'],'ok')
+  self.assertTrue(lab._DISABLED.is_set(),'repair must not silently re-enable acceleration')
+  with base.erp.db() as c:
+   c.execute("INSERT INTO product_families(id,company_id,code,name) VALUES(101,?,'F','Familia nueva')",(co,))
+  self.assertEqual(audit()['status'],'rebuild_required')

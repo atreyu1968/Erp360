@@ -179,3 +179,53 @@ class SyncWorker:
             if self.thread.is_alive():
                 self.fail()
                 raise RuntimeError('lab worker failed to stop')
+
+def audit_catalogue(c, join, body):
+    """Explicit read-snapshot audit of derived content against source tables.
+    Requires a fresh connection, caller-owned read transaction, erp_fold registered.
+    Dirty IDs are deliberately excluded: they are handled by exact query fallback.
+    This is not a replacement for FTS5's own structural integrity check.
+    """
+    if not c.in_transaction:
+        raise ValueError('audit requires explicit read transaction')
+    try:
+        state=c.execute('SELECT rebuild,version FROM lab_search_state WHERE id=1').fetchone()
+        if state is None or state[1]!=_VERSION or not intact_triggers(c):
+            raise sqlite3.DatabaseError('invalid lab index metadata')
+        dirty=c.execute('SELECT COUNT(*) FROM lab_search_dirty').fetchone()[0]
+        if state[0]:
+            return dict(status='rebuild_required',dirty=dirty,checked=False)
+        # Exact byte comparison also handles NUL-containing normalized strings.
+        missing_or_stale=c.execute(
+            'SELECT COUNT(*) '+join+
+            ' LEFT JOIN lab_search_fts idx ON idx.rowid=p.id'
+            ' WHERE NOT EXISTS (SELECT 1 FROM lab_search_dirty d WHERE d.id=p.id)'
+            ' AND (idx.rowid IS NULL OR CAST(idx.body AS BLOB) IS NOT CAST('+body+' AS BLOB))'
+        ).fetchone()[0]
+        orphan=c.execute(
+            'SELECT COUNT(*) FROM lab_search_fts idx'
+            ' WHERE NOT EXISTS (SELECT 1 FROM products p WHERE p.id=idx.rowid)'
+            ' AND NOT EXISTS (SELECT 1 FROM lab_search_dirty d WHERE d.id=idx.rowid)'
+        ).fetchone()[0]
+        nul_missing=c.execute(
+            'SELECT COUNT(*) '+join+
+            ' WHERE instr('+body+',char(0))>0'
+            ' AND NOT EXISTS (SELECT 1 FROM lab_search_dirty d WHERE d.id=p.id)'
+            ' AND NOT EXISTS (SELECT 1 FROM lab_search_nul n WHERE n.id=p.id)'
+        ).fetchone()[0]
+        nul_extra=c.execute(
+            'SELECT COUNT(*) FROM lab_search_nul n'
+            ' WHERE NOT EXISTS (SELECT 1 FROM lab_search_dirty d WHERE d.id=n.id)'
+            ' AND NOT EXISTS (SELECT 1 '+join+' WHERE p.id=n.id AND instr('+body+',char(0))>0)'
+        ).fetchone()[0]
+        result=dict(status='ok',checked=True,dirty=dirty,missing_or_stale=missing_or_stale,
+                    orphan=orphan,nul_missing=nul_missing,nul_extra=nul_extra)
+        if any((missing_or_stale,orphan,nul_missing,nul_extra)):
+            result['status']='inconsistent'
+            _DISABLED.set()
+            logging.getLogger(__name__).warning('FTS5 lab content mismatch; acceleration disabled')
+        return result
+    except sqlite3.DatabaseError:
+        _DISABLED.set()
+        logging.getLogger(__name__).warning('FTS5 lab content audit failed; acceleration disabled')
+        return dict(status='audit_error',checked=False)
