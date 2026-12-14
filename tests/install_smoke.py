@@ -15,6 +15,8 @@ with tempfile.TemporaryDirectory(prefix='erp360-install-') as tmp:
     release=target/'releases'/first['release']
     python=release/'.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
     assert python.is_file()
+    assert not list(release.glob('update_*.py')), 'Experimental updater leaked into installation'
+    assert not (target/'update-ui-lab.json').exists()
     assert not database(target).exists()
     env={**os.environ,'ERP_DB':str(database(target))}
     subprocess.run([str(python),'-c',"import app; app.init(); c=app.sqlite3.connect(app.DB); c.execute(\"INSERT INTO companies(name,tax_id,region) VALUES('Conservar','X','IGIC')\"); c.commit(); c.close()"],cwd=release,env=env,check=True)

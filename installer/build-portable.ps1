@@ -41,7 +41,7 @@ try {
     & $python -I -c "import tkinter,sqlite3,fastapi,uvicorn,cryptography,reportlab,openpyxl,lxml"
     if ($LASTEXITCODE -ne 0) { throw 'Runtime incompleto' }
     # The release only contains code and static assets, not working data.
-    Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
+    Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -notlike 'update_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
     Copy-Item (Join-Path $root 'static') $release -Recurse
     Copy-Item (Join-Path $root 'requirements.txt') $release
     $audit = & $python -I (Join-Path $release 'runtime_inventory.py') --requirements (Join-Path $release 'requirements.txt')
