@@ -17,7 +17,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $stage 'payload') | Out-Null
     $payload = Join-Path $stage 'payload'
     # Allowlist: never include live data, backups, logs, credentials or .git.
-    Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -in '.py','.bat','.cs' -and $_.Name -notlike 'test_*' } | Copy-Item -Destination $payload
+    Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -in '.py','.bat','.cs' -and $_.Name -notlike 'test_*' -and $_.Name -notlike 'update_*' } | Copy-Item -Destination $payload
     Copy-Item (Join-Path $root 'requirements.txt') $payload
     Copy-Item (Join-Path $root 'static') $payload -Recurse
     foreach ($name in @('ERP360.iss','ABRIR_CENTRO.bat','ANTES_DE_INSTALAR.txt','DESPUES_DE_INSTALAR.txt')) {
