@@ -1,0 +1,26 @@
+name: FTS5 staged audit laboratory
+on:
+  push:
+    branches: [develop/fts5-api-lab]
+    paths: [lab/fts5_staged_audit.py, lab/fts5_staged_volume.py, .github/workflows/fts5-staged-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  volume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python lab/fts5_staged_volume.py --count 10000 --output staged-10000.json
+      - run: python lab/fts5_staged_volume.py --count 1000000 --output staged-1000000.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staged-audit-results
+          path: staged-*.json
+          if-no-files-found: warn

@@ -292,3 +292,41 @@ class CatalogueSearchLab(base.V03):
   self.assertEqual(admin.lab_index_snapshot(base.erp.DB)['status'],'rebuild_required')
   with base.erp.db() as c:c.execute('DROP TRIGGER lab_search_products_update')
   self.assertEqual(admin.lab_index_snapshot(base.erp.DB)['status'],'incomplete')
+
+ def test_staged_read_snapshot_audit(self):
+  from lab import fts5_staged_audit as staged
+  co=int(self.pa.rsplit('/',1)[1])
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'STAGE','Texto inicial',100,700)",(co,)).lastrowid
+   c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'NUL','a'||char(0)||'b',100,700)",(co,))
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold)
+  with base.erp.db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   result=staged.inspect_snapshot(worker,block=1)
+   self.assertEqual(result['status'],'verified_snapshot')
+   self.assertFalse(result['activation_authorized'])
+   self.assertFalse(result['writer_reserved'])
+   self.assertFalse(result['fts_command_executed'])
+   self.assertEqual(result['products_checked'],2)
+  original=staged.content_scan
+  def concurrent_write(c,join,body,block):
+   with base.erp.db() as writer:
+    writer.execute("UPDATE products SET name='Cambio concurrente' WHERE id=?",(pid,))
+   return original(c,join,body,block)
+  with patch.object(staged,'content_scan',side_effect=concurrent_write):
+   result=staged.inspect_snapshot(worker)
+  self.assertEqual(result['status'],'stale_snapshot')
+  self.assertTrue(result['concurrent_commit_observed'])
+  self.assertFalse(result['activation_authorized'])
+  result=staged.inspect_snapshot(worker)
+  self.assertEqual(result['status'],'verified_snapshot')
+  self.assertEqual(result['dirty'],1)
+  with base.erp.db() as c:
+   c.execute("DELETE FROM lab_search_nul")
+  result=staged.inspect_snapshot(worker)
+  self.assertEqual(result['status'],'inconsistent')
+  self.assertEqual(result['nul_missing'],1)
+  worker.stopping.set()
+  self.assertEqual(staged.inspect_snapshot(worker)['status'],'stopped')
