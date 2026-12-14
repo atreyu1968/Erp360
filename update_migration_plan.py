@@ -136,6 +136,16 @@ def compare(baseline,candidate,plan,before,after):
             expected=[(len(previous)+i,x['name'],x['type'],0,None,0,0) for i,x in enumerate(op['columns'])]
             if current!=previous+expected:
                 raise u.UpdateError('Columnas modificadas fuera del plan')
+            # Independently derive exact expected DDL from the trusted original schema.
+            # No plan-supplied SQL. A schema requiring unavailable extensions fails closed.
+            with closing(sqlite3.connect(':memory:')) as reference:
+                reference.execute('PRAGMA trusted_schema=OFF')
+                reference.execute(old_objects[('table',name)][1])
+                for x in op['columns']:
+                    reference.execute('ALTER TABLE '+lab.quote(name)+' ADD COLUMN '+lab.quote(x['name'])+' '+x['type'])
+                expected_sql=reference.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone()[0]
+            if new_objects[('table',name)]!=(name,expected_sql):
+                raise u.UpdateError('DDL de tabla ampliada distinto del plan')
             names=[col[1] for col in previous]
             if projection(dst,name,names)!=old_tables[name]:
                 raise u.UpdateError('Registros previos modificados')
@@ -144,7 +154,9 @@ def compare(baseline,candidate,plan,before,after):
                 raise u.UpdateError('Nuevas columnas no vacías')
         for name,op in additions.items():
             expected=[(0,'id','INTEGER',0,None,1,0)]+[(i+1,x['name'],x['type'],0,None,0,0) for i,x in enumerate(op['columns'])]
-            if columns(dst,name)!=expected or new_tables[name][0]!=0:
+            definitions=', '.join(lab.quote(x['name'])+' '+x['type'] for x in op['columns'])
+            expected_sql='CREATE TABLE '+lab.quote(name)+' (id INTEGER PRIMARY KEY, '+definitions+')'
+            if new_objects[('table',name)]!=(name,expected_sql) or columns(dst,name)!=expected or new_tables[name][0]!=0:
                 raise u.UpdateError('Nueva tabla distinta del plan')
     return {'preserved_tables':len(old_tables),'preserved_rows':sum(x[0] for x in old_tables.values()),
             'added_tables':len(additions),'extended_tables':len(changes)}
