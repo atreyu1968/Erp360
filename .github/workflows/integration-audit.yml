@@ -22,7 +22,28 @@ jobs:
   audit-result:
     needs: [regression, update-lab, installers, portable, licensing]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ERP360-Local-*-unsigned
+          path: incoming
+      - name: Validate same-run distribution packages
+        run: |
+          python installer/release_bundle.py --incoming incoming --output verified --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+          python installer/release_bundle.py --verify verified --source-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERP360-Local-Integration-Audit-Evidence
+          path: |
+            verified/MANIFEST.json
+            verified/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
       - name: Record scope of successful regression
         run: |
           echo "Joint automated audit completed for $GITHUB_SHA"
