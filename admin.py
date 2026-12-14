@@ -627,7 +627,7 @@ def main():
             labels={'not_installed':'Índice no instalado','incomplete':'Metadatos incompletos','rebuild_required':'Reconstrucción requerida','metadata_present':'Metadatos presentes; integridad no comprobada','unavailable':'No disponible'}
             n=report.get('pending_at_most_513')
             pending='No comprobado' if n is None else ('513 o más' if n==513 else str(n))
-            output='Estado: '+labels[report['status']]+'\\nEsquema: '+str(report.get('schema','No comprobado'))+'\\nCambios pendientes: '+pending+'\\nDisparadores (nombres): '+str(report.get('present_trigger_names','No comprobado'))+'/12\\n\\nMotor en uso: no observado\\nÚltima auditoría: no observada\\nIntegridad: no comprobada'
+            output='Estado: '+labels[report['status']]+'\nEsquema: '+str(report.get('schema','No comprobado'))+'\nCambios pendientes: '+pending+'\nDisparadores (nombres): '+str(report.get('present_trigger_names','No comprobado'))+'/12\n\nMotor en uso: no observado\nÚltima auditoría: no observada\nIntegridad: no comprobada'
             text.configure(state='normal');text.delete('1.0','end');text.insert('1.0',output);text.configure(state='disabled')
         def export():
             if report is None:return
