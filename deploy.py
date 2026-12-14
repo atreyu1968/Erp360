@@ -335,7 +335,7 @@ def install(root):
     publishing=False
     try:
         for path in source.glob('*.py'):
-            if path.name!='deploy.py':shutil.copy2(path,release/path.name)
+            if path.name!='deploy.py' and not path.name.lower().startswith('update_'):shutil.copy2(path,release/path.name)
         shutil.copy2(source/'requirements.txt',release/'requirements.txt')
         shutil.copytree(source/'static',release/'static')
         venv.EnvBuilder(with_pip=True).create(release/'.venv')
