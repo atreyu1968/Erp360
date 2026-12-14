@@ -7,6 +7,42 @@ import sys
 import time
 from pathlib import Path
 
+def check_clean_payload(root):
+    """Check application files before executing the extracted portable runtime."""
+    release=root/'releases'/'portable'
+    runtime=release/'.runtime'
+    forbidden={'update-ui-lab.json','rollback-lab.json','update-trust.json',
+               'installation.pending.json','erp.sqlite3','erp.sqlite3-wal','erp.sqlite3-shm'}
+    forbidden_dirs={'.git','licensing_issuer','data','backups','logs','update-rollback'}
+    for folder,dirs,files in os.walk(root,followlinks=False):
+        folder=Path(folder)
+        for name in dirs+files:
+            path=folder/name
+            info=path.lstat()
+            if path.is_symlink() or getattr(info,'st_file_attributes',0)&0x400:
+                raise ValueError('Unexpected linked application path: '+str(path.relative_to(root)))
+        # The private Python runtime contains third-party modules; its inventory
+        # and execution are checked separately, not by application name rules.
+        if folder==release and '.runtime' in dirs:
+            dirs.remove('.runtime')
+        for name in dirs:
+            if name.casefold() in forbidden_dirs:
+                raise ValueError('Unexpected directory in clean portable: '+name)
+        for name in files:
+            low=name.casefold()
+            if low in forbidden or (low.startswith('update_') and low.endswith('.py')):
+                raise ValueError('Experimental or persistent file in clean portable: '+name)
+    if not (runtime/'python.exe').is_file():
+        raise ValueError('Missing private runtime')
+    active=json.loads((root/'active.json').read_text(encoding='utf-8'))
+    portable=json.loads((root/'portable.json').read_text(encoding='utf-8'))
+    if (active.get('release')!='portable' or type(active.get('schema')) is not int
+            or active['schema']<1 or portable.get('mode')!='portable'
+            or not isinstance(active.get('version'),str) or not active['version']
+            or portable.get('version')!=active['version']):
+        raise ValueError('Inconsistent portable metadata')
+
+
 def exercise(root,initialize):
     python=root/'releases'/'portable'/'.runtime'/'python.exe'
     release=root/'releases'/'portable'
@@ -51,6 +87,7 @@ def exercise(root,initialize):
 def main():
     root=Path(sys.argv[1]).resolve()
     assert not (root/'data'/'erp.sqlite3').exists()
+    check_clean_payload(root)
     exercise(root,True)
     moved=root.with_name('ERP360 Portable trasladado')
     assert not moved.exists()
