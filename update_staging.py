@@ -68,6 +68,32 @@ def exclusive_bytes(path,data):
         f.flush()
         os.fsync(f.fileno())
 
+def prepare_locked(root,raw,edition,now,writer,*,today=None):
+    """Caller holds maintenance lock. Writer receives destination and signed metadata."""
+    version,schema,state,payload,digest=s.verified_observation(root,raw,now)
+    item=next(p for p in payload['packages'] if p['edition']==edition)
+    parent=staging_root(root,create=True)
+    work=Path(tempfile.mkdtemp(prefix='stage-',dir=parent))
+    try:
+        writer(work/item['filename'],item)
+        result=u.verify_package(work,payload,edition)
+        # A long transfer may cross midnight; recheck signature and expiry.
+        final_now=s.current_date(today)
+        if final_now<now:
+            raise u.UpdateError('Reloj anterior al inicio de preparación')
+        s.verified_observation(root,raw,final_now)
+        exclusive_bytes(work/MANIFEST,raw)
+        receipt={'format':1,'stage_id':work.name,'edition':edition,
+                 'manifest_sha256':digest,'sequence':payload['sequence'],
+                 'fingerprint':state['fingerprint']}
+        exclusive_bytes(work/READY,json.dumps(receipt,sort_keys=True).encode('ascii'))
+        s.record_observation(root,state,payload,digest,final_now)
+    except BaseException:
+        shutil.rmtree(work)
+        raise
+    return {**result,'stage_id':work.name,'staged':True,
+            'installed_version':version,'installed_schema':schema,'installed':False}
+
 def stage(root,manifest,folder,edition,*,confirm=False,today=None):
     if confirm is not True:
         raise u.UpdateError('Se requiere confirmación explícita de preparación')
@@ -76,29 +102,18 @@ def stage(root,manifest,folder,edition,*,confirm=False,today=None):
     now=s.current_date(today)
     with s.maintenance(root) as root:
         raw=u.read_small(checked_source(manifest))
-        version,schema,state,payload,digest=s.verified_observation(root,raw,now)
+        def writer(target,item):
+            source=checked_source(Path(folder)/item['filename'])
+            if source.is_relative_to(root/STAGING):
+                raise u.UpdateError('El origen no puede estar en el área de preparación')
+            copy_package(source,target,item)
+        # Check source before creating a staging directory (existing behavior).
+        _,_,_,payload,_=s.verified_observation(root,raw,now)
         item=next(p for p in payload['packages'] if p['edition']==edition)
         source=checked_source(Path(folder)/item['filename'])
-        parent=staging_root(root,create=True)
-        if source.is_relative_to(parent):
+        if source.is_relative_to(root/STAGING):
             raise u.UpdateError('El origen no puede estar en el área de preparación')
-        # A fresh unique directory avoids overwriting earlier or interrupted work.
-        work=Path(tempfile.mkdtemp(prefix='stage-',dir=parent))
-        try:
-            copy_package(source,work/item['filename'],item)
-            result=u.verify_package(work,payload,edition)
-            exclusive_bytes(work/MANIFEST,raw)
-            receipt={'format':1,'stage_id':work.name,'edition':edition,
-                     'manifest_sha256':digest,'sequence':payload['sequence'],
-                     'fingerprint':state['fingerprint']}
-            exclusive_bytes(work/READY,json.dumps(receipt,sort_keys=True).encode('ascii'))
-            s.record_observation(root,state,payload,digest,now)
-        except BaseException:
-            # Remove only this attempt; never sweep earlier or unrelated files.
-            shutil.rmtree(work)
-            raise
-        return {**result,'stage_id':work.name,'staged':True,
-                'installed_version':version,'installed_schema':schema,'installed':False}
+        return prepare_locked(root,raw,edition,now,writer,today=today)
 
 def recheck(root,stage_id,*,today=None):
     """Require a complete receipt, current trust and current observed manifest."""
