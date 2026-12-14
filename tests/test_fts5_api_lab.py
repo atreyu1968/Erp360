@@ -206,7 +206,7 @@ class CatalogueSearchLab(base.V03):
   with base.erp.db() as c:
    pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'PER','Control periódico',100,700)",(co,)).lastrowid
    c.create_function('erp_fold',1,paging.fold,deterministic=True)
-   c.execute('BEGIN IMMEDIATE');lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+   lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
   worker=lab.SyncWorker(base.erp.DB,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY,paging.fold,interval=.02,audit_interval=.1)
   self.addCleanup(worker.stop)
   with base.erp.db() as c:
