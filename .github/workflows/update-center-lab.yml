@@ -10,6 +10,8 @@ on:
       - update_migration_lab.py
       - update_migration_plan.py
       - update_rollback.py
+      - update_ui.py
+      - tests/test_update_ui.py
       - update_rollback_publication.py
       - tests/test_update_rollback_publication.py
       - tests/test_update_rollback.py
@@ -57,3 +59,11 @@ jobs:
       - run: python -m unittest discover -s tests -p test_update_migration_plan.py -v
       - run: python -m unittest discover -s tests -p test_update_rollback.py -v
       - run: python -m unittest discover -s tests -p test_update_rollback_publication.py -v
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python -m unittest discover -s tests -p test_update_ui.py -v
+        env:
+          ERP360_TEST_GUI: '1'
+      - if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -p test_update_ui.py -v
+        env:
+          ERP360_TEST_GUI: '1'
