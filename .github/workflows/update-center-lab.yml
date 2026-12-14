@@ -5,6 +5,8 @@ on:
     paths:
       - update_center.py
       - update_store.py
+      - update_staging.py
+      - tests/test_update_staging.py
       - update_rotation.py
       - tests/test_update_rotation.py
       - tests/test_update_store.py
@@ -30,3 +32,4 @@ jobs:
       - run: python -m unittest discover -s tests -p test_update_center.py -v
       - run: python -m unittest discover -s tests -p test_update_store.py -v
       - run: python -m unittest discover -s tests -p test_update_rotation.py -v
+      - run: python -m unittest discover -s tests -p test_update_staging.py -v
