@@ -54,6 +54,7 @@ jobs:
           $first = Get-Content (Join-Path $target 'active.json') -Raw | ConvertFrom-Json
           $release = Join-Path (Join-Path $target 'releases') $first.release
           $python = Join-Path $release '.venv\Scripts\python.exe'
+          if ((Get-ChildItem -LiteralPath $distribution -Filter 'update_*.py' -File) -or (Get-ChildItem -LiteralPath $release -Filter 'update_*.py' -File) -or (Test-Path (Join-Path $target 'update-ui-lab.json'))) { throw 'Código experimental en distribución convencional' }
           $audit = Get-Content (Join-Path $release 'INSTALLED-COMPONENTS.json') -Raw | ConvertFrom-Json
           if (-not $audit.environment_ok -or $audit.commercial_clearance -ne $false -or $audit.packages.Count -lt 10) { throw 'Inventario instalado inválido' }
           & $python -I (Join-Path $target 'deploy.py') runtime-audit --target $target
