@@ -1,5 +1,6 @@
 """Bounded catalogue pages with company-scoped filters and stable ordering."""
 import unicodedata
+import os
 from fastapi import Request,HTTPException
 
 def fold(v):
@@ -38,6 +39,15 @@ def products_page(co:int,r:Request,page:int=1,size:int=25,q:str='',local:str='',
         if status!='all':
             where+=' AND p.active=?';args.append(int(status=='active'))
         searchable="""erp_fold(p.sku||' '||p.name||' '||p.barcode||' '||p.category||' '||COALESCE(pc.brand,'')||' '||COALESCE(f.name,'')||' '||COALESCE(parent.name,'')||' '||COALESCE(t.mode,'voluntaria'))"""
+        # Experimental, opt-in and never installed by normal migrations.
+        if os.environ.get('ERP360_LAB_FTS5') == '1':
+            from lab_catalogue_search import candidates
+            ids=candidates(c, [fold(t.strip()) for t in (q,local) if t.strip()])
+            if ids is not None:
+                if ids:
+                    where+=' AND p.id IN ('+','.join('?' for _ in ids)+')';args.extend(ids)
+                else:
+                    where+=' AND 0'
         for term in (q,local):
             if term.strip():where+=' AND instr('+searchable+',?)>0';args.append(fold(term.strip()))
         total=c.execute('SELECT COUNT(*) '+join+where,args).fetchone()[0]
