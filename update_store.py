@@ -17,6 +17,8 @@ import update_center as u
 STATE='update-trust.json'
 FIELDS={'format','product','channel','public_key','fingerprint','sequence',
         'manifest_sha256','observed_version','observed_on'}
+ROTATED_FIELDS=FIELDS|{'retired_fingerprints','rotation_sha256'}
+MAX_ROTATIONS=64
 REPARSE=0x400
 
 def directory(path):
@@ -78,7 +80,9 @@ def installation(root):
     return version,schema
 
 def validate_state(state):
-    if not isinstance(state,dict) or set(state)!=FIELDS or type(state['format']) is not int or state['format']!=1 or state['product']!='ERP360 Local' or state['channel']!='stable':
+    if not isinstance(state,dict) or type(state.get('format')) is not int or state['format'] not in (1,2):
+        raise u.UpdateError('Estado de confianza inválido')
+    if set(state)!=(FIELDS if state['format']==1 else ROTATED_FIELDS) or state['product']!='ERP360 Local' or state['channel']!='stable':
         raise u.UpdateError('Estado de confianza inválido')
     if not isinstance(state['public_key'],str):
         raise u.UpdateError('Clave local inválida')
@@ -87,8 +91,16 @@ def validate_state(state):
     u.date_value(state['observed_on'])
     digest=state['manifest_sha256']
     version=state['observed_version']
+    if state['format']==2:
+        retired=state['retired_fingerprints']
+        if (not isinstance(retired,list) or not 1<=len(retired)<=MAX_ROTATIONS or
+                any(not u.matches(f,r'[0-9a-f]{64}') for f in retired) or
+                len(set(retired))!=len(retired) or state['fingerprint'] in retired or
+                not u.matches(state['rotation_sha256'],r'[0-9a-f]{64}') or state['sequence']==0):
+            raise u.UpdateError('Historial de rotación inválido')
     if digest is None:
-        if version is not None:
+        # Rotation consumes a sequence but retains the highest observed version.
+        if version is not None and (state['format']!=2 or u.version_key(version)[3]!=3):
             raise u.UpdateError('Estado inicial incoherente')
     else:
         if state['sequence']==0 or not u.matches(digest,r'[0-9a-f]{64}') or u.version_key(version)[3]!=3:
