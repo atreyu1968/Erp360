@@ -3,8 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [develop/update-center]
-    paths:
-      - .github/workflows/integration-audit.yml
 concurrency:
   group: erp360-integration-audit-${{ github.ref }}
   cancel-in-progress: true
