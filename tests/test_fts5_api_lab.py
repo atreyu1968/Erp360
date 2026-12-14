@@ -161,3 +161,41 @@ class CatalogueSearchLab(base.V03):
   with base.erp.db() as c:
    c.execute("INSERT INTO product_families(id,company_id,code,name) VALUES(101,?,'F','Familia nueva')",(co,))
   self.assertEqual(audit()['status'],'rebuild_required')
+
+ def test_startup_preflight_lifecycle(self):
+  from fastapi.testclient import TestClient
+  lab._DISABLED.clear();self.addCleanup(lab._DISABLED.clear)
+  co=int(self.pa.rsplit('/',1)[1])
+  flags={'ERP360_LAB_FTS5':'1','ERP360_LAB_FTS5_SYNC':'1'}
+  with base.erp.db() as c:
+   pid=c.execute("INSERT INTO products(company_id,sku,name,price,tax) VALUES(?,'START','Arranque correcto',100,700)",(co,)).lastrowid
+  with patch.dict(os.environ,flags):
+   with TestClient(base.erp.app,headers=base.H):
+    self.assertEqual(base.erp.app.state.lab_search_preflight['status'],'not_installed')
+    self.assertIsNone(base.erp.app.state.lab_search_worker)
+    self.assertTrue(lab._DISABLED.is_set())
+  # Explicit test-only simulation of a fresh process, not a production reset.
+  lab._DISABLED.clear()
+  with base.erp.db() as c:
+   c.create_function('erp_fold',1,paging.fold,deterministic=True)
+   c.execute('BEGIN IMMEDIATE');lab.install(c,paging.CATALOGUE_JOIN,paging.CATALOGUE_BODY)
+  with patch.dict(os.environ,flags):
+   with TestClient(base.erp.app,headers=base.H):
+    result=base.erp.app.state.lab_search_preflight
+    self.assertEqual(result['status'],'ok')
+    self.assertTrue(result['fts_integrity'])
+    worker=base.erp.app.state.lab_search_worker
+    self.assertTrue(worker.thread.is_alive())
+   self.assertFalse(worker.thread.is_alive())
+  with base.erp.db() as c:
+   c.execute('DELETE FROM lab_search_fts WHERE rowid=?',(pid,))
+  with patch.dict(os.environ,flags):
+   with TestClient(base.erp.app,headers=base.H):
+    self.assertEqual(base.erp.app.state.lab_search_preflight['status'],'inconsistent')
+    self.assertIsNone(base.erp.app.state.lab_search_worker)
+    self.assertTrue(lab._DISABLED.is_set())
+    self.assertEqual(self.req(self.a,'GET',self.pa+'/products-page?q=arranque')['total'],1)
+  # A restart of the ASGI lifespan alone is not permitted to clear the latch.
+  with patch.dict(os.environ,flags):
+   with TestClient(base.erp.app,headers=base.H):
+    self.assertEqual(base.erp.app.state.lab_search_preflight['status'],'latched')

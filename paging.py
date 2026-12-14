@@ -32,10 +32,16 @@ def register_paging(g):
     app.add_api_route('/api/c/{co}/products-page',products_page,methods=['GET'])
     # Laboratory opt-in. The existing startup handler runs init() first.
     def start_lab_worker():
-        if os.environ.get('ERP360_LAB_FTS5') != '1' or os.environ.get('ERP360_LAB_FTS5_SYNC') != '1':
+        app.state.lab_search_worker=None
+        app.state.lab_search_preflight={'status':'disabled'}
+        if os.environ.get('ERP360_LAB_FTS5') != '1':
             return
-        from lab_catalogue_search import SyncWorker
+        from lab_catalogue_search import SyncWorker, startup_check
         worker=SyncWorker(g['DB'],CATALOGUE_JOIN,CATALOGUE_BODY,fold)
+        result=startup_check(worker)
+        app.state.lab_search_preflight=result
+        if result['status']!='ok' or os.environ.get('ERP360_LAB_FTS5_SYNC') != '1':
+            return
         app.state.lab_search_worker=worker
         worker.start()
     def stop_lab_worker():

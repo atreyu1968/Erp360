@@ -4,6 +4,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 import threading
+import time
 import unicodedata
 
 _DISABLED = threading.Event()
@@ -229,3 +230,39 @@ def audit_catalogue(c, join, body):
         _DISABLED.set()
         logging.getLogger(__name__).warning('FTS5 lab content audit failed; acceleration disabled')
         return dict(status='audit_error',checked=False)
+
+def startup_check(worker, max_seconds=15):
+    """Lab-only bounded startup gate; no rebuild, repair or automatic re-enable.
+    A single fresh transaction holds the writer lock for a consistent audit.
+    On a busy database, timeout or mismatch, the conventional search remains active.
+    """
+    if _DISABLED.is_set():
+        return dict(status='latched')
+    deadline=time.monotonic()+max_seconds
+    try:
+        with worker.connection() as c:
+            c.set_progress_handler(lambda: int(time.monotonic()>=deadline),1000)
+            try:
+                c.execute('BEGIN IMMEDIATE')
+                if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lab_search_state'").fetchone():
+                    result=dict(status='not_installed')
+                elif c.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
+                    result=dict(status='structural_error')
+                elif c.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                    result=dict(status='foreign_key_error')
+                else:
+                    result=audit_catalogue(c,worker.join,worker.body)
+                    if result['status']=='ok':
+                        c.execute("INSERT INTO lab_search_fts(lab_search_fts) VALUES('integrity-check')")
+                        result['fts_integrity']=True
+                if time.monotonic()>=deadline:
+                    result=dict(status='audit_timeout')
+            finally:
+                c.set_progress_handler(None,0)
+                c.rollback()
+    except Exception:
+        result=dict(status='audit_error')
+    if result['status']!='ok':
+        _DISABLED.set()
+        logging.getLogger(__name__).warning('FTS5 lab startup check failed or unavailable; conventional catalogue search retained')
+    return result
