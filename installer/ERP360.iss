@@ -45,13 +45,18 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; Flags: unchecked
 
 [Files]
+#ifdef Offline
+Source: "payload\*"; DestDir: "{app}\payload-beta3-lab2"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "payload\COMPONENTS.json"; DestDir: "{app}"; Flags: ignoreversion
+#else
 Source: "payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "ERP360.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "GUIA-PRIMEROS-PASOS.html"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef Offline
-Source: "runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "wheels\*"; DestDir: "{app}\wheels"; Flags: ignoreversion recursesubdirs
-Source: "offline_bootstrap.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "runtime\*"; DestDir: "{app}\payload-beta3-lab2\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "wheels\*"; DestDir: "{app}\payload-beta3-lab2\wheels"; Flags: ignoreversion recursesubdirs
+Source: "offline_bootstrap.py"; DestDir: "{app}\payload-beta3-lab2"; Flags: ignoreversion
 Source: "ABRIR_OFFLINE.bat"; DestDir: "{app}"; DestName: "ABRIR_CENTRO.bat"; Flags: ignoreversion
 #else
 Source: "ABRIR_CENTRO.bat"; DestDir: "{app}"; Flags: ignoreversion
@@ -89,8 +94,8 @@ begin
   begin
     Target := ExpandConstant('{localappdata}\ERP360');
 #ifdef Offline
-    Interpreter := ExpandConstant('{app}\runtime\python.exe');
-    Args := '"' + ExpandConstant('{app}\offline_bootstrap.py') + '" --target "' + Target + '"';
+    Interpreter := ExpandConstant('{app}\payload-beta3-lab2\runtime\python.exe');
+    Args := '"' + ExpandConstant('{app}\payload-beta3-lab2\offline_bootstrap.py') + '" --target "' + Target + '"';
 #else
     Interpreter := 'py.exe';
     Args := '-3.12 "' + ExpandConstant('{app}\deploy.py') + '" install --target "' + Target + '"';

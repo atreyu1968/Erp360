@@ -32,6 +32,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar los recursos de marca' }
     & python (Join-Path $PSScriptRoot 'quickstart.py') --source (Join-Path $root 'static\logo360.webp') --output (Join-Path $stage 'GUIA-PRIMEROS-PASOS.html') --version $version
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
+    # Reject syntax errors before generating an installer.
+    & python -c "import pathlib,sys; [compile(pathlib.Path(p).read_text(encoding='utf-8-sig'),p,'exec') for p in sys.argv[1:]]" (Join-Path $PSScriptRoot 'offline_bootstrap.py') (Join-Path $root 'deploy.py') (Join-Path $root 'pip_bootstrap.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Código de instalación Python inválido' }
     $defines = @("/DAppVersion=$version")
     $suffix = ''
     if ($Offline) {
