@@ -2,7 +2,7 @@ name: Lab 5 frozen Offline redistribution notices
 on:
   push:
     branches: [acceptance/local-beta3-lab5]
-    paths: [acceptance/lab5_offline_notices.py, .github/workflows/local-lab5-notices.yml]
+    paths: [acceptance/lab5_offline_notices.py, acceptance/test_lab5_offline_notices.py, .github/workflows/local-lab5-notices.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.11'
+      - run: python -m unittest discover -s acceptance -p test_lab5_offline_notices.py -v
       - uses: actions/download-artifact@v4
         with:
           name: ERP360-beta3-lab5-offline-unsigned-NOT-FOR-PRODUCTION

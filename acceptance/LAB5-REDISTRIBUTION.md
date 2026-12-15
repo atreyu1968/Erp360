@@ -5,3 +5,9 @@ Frozen Portable SHA256 5e555a5b1686e6618f2e946395afba842c4cb2a2ae977e8efd943b0b8
 Offline workflow installs exact frozen EXE on disposable CI, verifies original inventory evidence ZIP hash, then reads private runtime/venv notices and 29 distribution wheels plus four auxiliary wheels. File identity checked against original evidence before copying text. No auxiliary wheel executed. No new package build. Result pending.
 
 Further review: complete notices and native/static library provenance, font/source obligations, installer compiler assets, licence policy, independent security review and signed release authorization. Name-based discovery is not exhaustive. Do not equate absence of missing declared notices with compliance. Do not distribute unsigned Lab 5 commercially.
+
+## Update: regression and notice selection
+
+Lab 5 locked source regression run 49657748964 passed: Windows 661/661 in 980.060 s, separate lock unit runs Windows and Linux 11/11 each. Production versions constrained during test dependency installation; test-only wheels not fully hash-locked. Original Lab 5 binaries remain unchanged.
+
+Offline notice run 49660855285 failed while comparing generated pip/_vendor/packaging/licenses/__pycache__/__init__.cpython-314.pyc against earlier installation. The name-based original inventory includes this non-notice path. Correction filters excluded code/bytecode/font candidates before checking their bytes. Every selected notice remains subject to exact original inventory hash/size checks; every auxiliary and bundled wheel remains checked in full. Six synthetic selection tests cover changed/missing bytecode, changed/missing notice, font/code exclusion and path containment. No change to package or runtime. This is a notice-selection correction, not an exemption from binary integrity review. Repeat Offline collection required.
