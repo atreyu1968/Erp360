@@ -1,0 +1,42 @@
+name: Local Python 3.14 runtime compatibility laboratory
+on:
+  push:
+    branches: [develop/local-pip-bootstrap]
+    paths: [acceptance/runtime_probe.py, .github/workflows/local-runtime-314.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - name: Record actual runtime and WAL version
+        shell: bash
+        run: |
+          python -c "import sys; assert sys.version_info[:3]==(3,14,11)"
+          if [ "${{ runner.os }}" = Windows ]; then
+            python acceptance/runtime_probe.py --output runtime-probe.json --require-wal-fix
+          else
+            python acceptance/runtime_probe.py --output runtime-probe.json
+          fi
+      - name: Prepare new venv and verified pip without ensurepip
+        run: |
+          python -m venv --without-pip runtime-env
+          python -c "import os,pathlib,subprocess; p=pathlib.Path('runtime-env')/('Scripts/python.exe' if os.name=='nt' else 'bin/python'); subprocess.run([str(p),'-I','pip_bootstrap.py','--allow-network'],check=True); subprocess.run([str(p),'-I','-m','pip','install','--only-binary=:all:','-r','requirements-dev.txt'],check=True); subprocess.run([str(p),'-I','-m','pip','check'],check=True)"
+      - name: Full unit regression under Python 3.14
+        run: python -c "import os,pathlib,subprocess; p=pathlib.Path('runtime-env')/('Scripts/python.exe' if os.name=='nt' else 'bin/python'); subprocess.run([str(p),'-m','unittest','discover','-s','tests','-v'],check=True)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-probe-${{ matrix.os }}
+          path: runtime-probe.json
+          if-no-files-found: warn
