@@ -1,0 +1,36 @@
+name: Exact Lab 3 package concurrency and recovery
+on:
+  push:
+    branches: [acceptance/local-beta3-lab3]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab3-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49638229286
+          github-token: ${{ github.token }}
+          path: candidate
+      - run: python acceptance/exact_lab3_load.py stage --folder candidate --edition ${{ matrix.edition }} --report exact-load.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-lab3-load-${{ matrix.edition }}
+          path: |
+            exact-load.json
+            runtime-inventory.json
+          if-no-files-found: warn
