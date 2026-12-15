@@ -148,8 +148,8 @@ def workload(release,report):
                     assert {x['id'] for x in entries}==ids
                     assert sorted(x['number'] for x in entries)==list(range(1,66))
                     assert sum(x['debit_total'] for x in entries)==74000
-                admins[0][1].req('GET',admins[1][2]+'/accounting/journal',status=403)
-                admins[1][1].req('GET',admins[0][2]+'/accounting/journal',status=403)
+                admins[0][1].req('GET',admins[1][2]+'/accounting/journal?year_id='+str(admins[1][3]),status=403)
+                admins[1][1].req('GET',admins[0][2]+'/accounting/journal?year_id='+str(admins[0][3]),status=403)
                 assert check_db(db)==130
                 assert all(0<=n<=130 for n in copies)
                 # Backup is launched concurrently; snapshot row counts record observed overlap.
