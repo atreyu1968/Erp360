@@ -1,0 +1,4 @@
+-r ../requirements.txt
+httpx==0.28.1
+pypdf==6.21.1
+zxing-cpp==3.2.2
