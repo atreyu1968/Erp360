@@ -1,0 +1,35 @@
+name: Exact Lab 3 native version and advisory scope
+on:
+  push:
+    branches: [acceptance/local-beta3-lab3]
+    paths: [acceptance/lab3_native_scope.py, .github/workflows/local-lab3-native-scope.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scope:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab3-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49638229286
+          github-token: ${{ github.token }}
+          path: candidate
+      - run: python acceptance/lab3_native_scope.py stage --folder candidate --edition ${{ matrix.edition }} --output native-scope.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-scope-${{ matrix.edition }}
+          path: native-scope.json
+          if-no-files-found: warn
