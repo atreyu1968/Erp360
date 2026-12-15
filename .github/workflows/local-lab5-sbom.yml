@@ -1,0 +1,38 @@
+name: Lab 5 partial CycloneDX SBOM
+on:
+  push:
+    branches: [acceptance/local-beta3-lab5]
+    paths: [acceptance/generate_lab5_sbom.py, acceptance/validate_lab5_sbom.py, .github/workflows/local-lab5-sbom.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sbom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - name: Fetch exact original evidence and packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p evidence
+          gh api repos/${{ github.repository }}/actions/artifacts/16935635345/zip > evidence/ERP360-Lab5-Offline-artifact.zip
+          gh api repos/${{ github.repository }}/actions/artifacts/16933159521/zip > evidence/ERP360-Lab5-Portable-artifact.zip
+          gh api repos/${{ github.repository }}/actions/artifacts/16935980684/zip > evidence/ERP360-Lab5-Acceptance-Offline.zip
+          gh api repos/${{ github.repository }}/actions/artifacts/16936795061/zip > evidence/ERP360-Lab5-Acceptance-Portable.zip
+      - run: python acceptance/generate_lab5_sbom.py --folder evidence --output sbom
+      - name: Validate official CycloneDX 1.6 schema
+        run: |
+          python -m pip install "jsonschema==4.23.0"
+          python acceptance/validate_lab5_sbom.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab5-partial-sbom
+          path: sbom/
+          if-no-files-found: warn
