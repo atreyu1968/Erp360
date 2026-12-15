@@ -1,0 +1,34 @@
+name: Lab 5 frozen Offline redistribution notices
+on:
+  push:
+    branches: [acceptance/local-beta3-lab5]
+    paths: [acceptance/lab5_offline_notices.py, .github/workflows/local-lab5-notices.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  notices:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab5-offline-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49657272975
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Download original inventory evidence ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/actions/artifacts/16935980684/zip > original-evidence.zip
+      - run: python acceptance/lab5_offline_notices.py --folder candidate --evidence original-evidence.zip --output ERP360-Lab5-Offline-Notices.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab5-offline-notices
+          path: ERP360-Lab5-Offline-Notices.zip
