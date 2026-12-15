@@ -346,8 +346,8 @@ def install(root):
         requirements=release/'requirements.txt'
         if lock.is_file():
             if not wheelhouse:raise RuntimeError('La distribución bloqueada exige el repositorio local')
-            from dependency_lock import load,check_wheels
-            check_wheels(Path(wheelhouse).resolve(),load(lock))
+            subprocess.run([sys.executable,'-I',str(source/'dependency_lock.py'),
+                '--lock',str(lock),'--wheelhouse',str(Path(wheelhouse).resolve())],check=True,timeout=180)
             requirements=release/lock.name
             shutil.copy2(lock,requirements)
             pip_args+=['--require-hashes']

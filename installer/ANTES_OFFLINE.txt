@@ -4,4 +4,4 @@ Windows 10/11 de 64 bits. El paquete contiene un entorno privado de Python 3.14.
 
 Detenga ERP360 y cualquier servicio o tarea automática antes de actualizar. No se activará el acceso LAN ni se registrará un servicio.
 
-Distribución de laboratorio beta.3-lab.4 sin firma digital. Solo entorno aislado con datos ficticios. No es una versión comercial certificada.
+Distribución de laboratorio beta.3-lab.5 sin firma digital. Solo entorno aislado con datos ficticios. No es una versión comercial certificada.

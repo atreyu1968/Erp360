@@ -1,0 +1,5 @@
+# Lab 5 — isolated verification and negative installation tests
+
+Lab 4 uses a direct import of dependency_lock inside deploy.py. The installed entry point runs with python -I, which excludes its script directory from sys.path. This is a static integration defect; do not assume the outcome of the Lab 4 run until its logs are available.
+
+Lab 5 invokes the validator by absolute script path with -I. Offline bootstrap also verifies the lock and wheelhouse before copying the runtime. Three negative tests on the disposable Lab 5 installation modify a wheel, remove one wheel, and remove the lock. Each must fail with its expected error while active manifest, runtime pointer, directory lists and synthetic database rows remain unchanged. The test restores the original inputs and checks normal uninstall. The tests do not establish resistance to replacement of both the lock and validator, which requires authenticated distribution/signatures. No live installation is used. New version identity avoids confusing artifacts. Full Windows XML regression and physical acceptance remain required.
