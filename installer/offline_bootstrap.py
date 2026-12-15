@@ -2,6 +2,7 @@
 import argparse
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -11,16 +12,18 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--target',type=Path,required=True)
     a=parser.parse_args()
+    if sys.version_info[:3]!=(3,14,11) or sqlite3.sqlite_version!='3.55.0':
+        raise RuntimeError('Runtime de laboratorio no verificado')
     source=Path(__file__).resolve().parent
     target=a.target.resolve()
     if not (source/'runtime'/'python.exe').is_file() or not (source/'wheels').is_dir():
         raise RuntimeError('Paquete autónomo incompleto')
-    runtime=target/'runtimes'/('python312-'+uuid.uuid4().hex)
+    runtime=target/'runtimes'/('python314-'+uuid.uuid4().hex)
     runtime.parent.mkdir(parents=True,exist_ok=True)
     shutil.copytree(source/'runtime',runtime)
     python=runtime/'python.exe'
     env={**os.environ,'ERP360_OFFLINE_WHEELS':str(source/'wheels'),'PYTHONIOENCODING':'utf-8'}
-    subprocess.run([str(python),'-I','-c','import tkinter,sqlite3,venv,ensurepip'],check=True,env=env)
+    subprocess.run([str(python),'-I','-c','import tkinter,sqlite3,venv,sys; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0''],check=True,env=env)
     subprocess.run([str(python),'-I',str(source/'deploy.py'),'install','--target',str(target)],check=True,env=env)
     # Keep every runtime referenced by a versioned virtual environment. The
     # distribution can be uninstalled without removing those runtimes.

@@ -1,5 +1,6 @@
 param([string]$OutputDirectory = "", [string]$Compiler = "", [switch]$Offline)
 $ErrorActionPreference = 'Stop'
+if (-not $Offline) { throw 'Laboratorio: Online no autorizado hasta validar su runtime externo' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'dist\windows' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
@@ -34,18 +35,18 @@ try {
     $defines = @("/DAppVersion=$version")
     $suffix = ''
     if ($Offline) {
-        $base = (& python -c "import sys; assert sys.version_info[:2]==(3,12); print(sys.base_prefix)").Trim()
-        if ($LASTEXITCODE -ne 0) { throw 'Se requiere Python 3.12 completo de 64 bits' }
+        $base = (& python -c "import sys,sqlite3,struct; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0' and struct.calcsize('P')==8; print(sys.base_prefix)").Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Se requiere runtime de laboratorio Python 3.14.11 x64 y SQLite 3.55.0' }
         $runtime = Join-Path $stage 'runtime'
         New-Item -ItemType Directory -Path $runtime | Out-Null
-        foreach ($name in @('DLLs','Lib','tcl','python.exe','pythonw.exe','python3.dll','python312.dll','LICENSE.txt')) {
+        foreach ($name in @('DLLs','Lib','tcl','python.exe','pythonw.exe','python3.dll','python314.dll','LICENSE.txt')) {
             Copy-Item -LiteralPath (Join-Path $base $name) -Destination $runtime -Recurse
         }
         Get-ChildItem -LiteralPath $base -Filter 'vcruntime*.dll' -File | Copy-Item -Destination $runtime
         $site = Join-Path $runtime 'Lib\site-packages'
         if (Test-Path $site) { Remove-Item -LiteralPath $site -Recurse -Force }
         New-Item -ItemType Directory -Path $site | Out-Null
-        & (Join-Path $runtime 'python.exe') -I -c "import tkinter,sqlite3,venv,ensurepip,struct; assert struct.calcsize('P')==8"
+        & (Join-Path $runtime 'python.exe') -I -c "import tkinter,sqlite3,venv,struct,sys; assert struct.calcsize('P')==8 and sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0'"
         if ($LASTEXITCODE -ne 0) { throw 'Runtime autónomo incompleto' }
         $wheels = Join-Path $stage 'wheels'
         New-Item -ItemType Directory -Path $wheels | Out-Null
@@ -53,6 +54,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar pip fijado' }
         & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el repositorio de ruedas' }
+        & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --fetch-only
+        if ($LASTEXITCODE -ne 0) { throw 'La rueda pip verificada ha cambiado' }
         foreach ($name in @('offline_bootstrap.py','ANTES_OFFLINE.txt','DESPUES_OFFLINE.txt','ABRIR_OFFLINE.bat')) {
             Copy-Item (Join-Path $PSScriptRoot $name) $stage
         }

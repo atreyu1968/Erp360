@@ -1,0 +1,80 @@
+name: Local security package laboratory
+on:
+  push:
+    branches: [develop/local-security-packaging]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  packages:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - name: Stage corrected isolated runtime
+        run: python acceptance/sqlite_windows_lab.py prepare --report sqlite-runtime-lab.json
+      - name: Select and validate exact build runtime
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'erp360-sqlite-355-lab/python'
+          & (Join-Path $runtime 'python.exe') -I pip_bootstrap.py --allow-network
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned pip failed' }
+          $runtime | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build unsigned isolated laboratory package
+        shell: pwsh
+        run: |
+          python -I -c "import sys,sqlite3,pip; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0' and pip.__version__=='26.3.1'"
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong build runtime' }
+          if ('${{ matrix.edition }}' -eq 'offline') {
+            $iscc = Join-Path "${env:ProgramFiles(x86)}" 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno install failed' } }
+            ./installer/build.ps1 -Offline
+          } else { ./installer/build-portable.ps1 }
+      - uses: actions/download-artifact@v4
+        if: matrix.edition == 'offline'
+        with:
+          name: ERP360-Local-Candidate-unsigned
+          run-id: 49400427212
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Upgrade frozen Beta 2 to lab build
+        if: matrix.edition == 'offline'
+        run: python acceptance/security_upgrade_lab.py --old candidate/ERP360-Local-Setup-0.11.0-beta.2-Offline.exe --new dist/windows/ERP360-Local-Setup-0.11.0-beta.3-lab.1-Offline.exe --report security-upgrade.json
+      - name: Extract and validate lab Portable
+        if: matrix.edition == 'portable'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'ERP360 security portable'
+          Expand-Archive -LiteralPath 'dist/portable/ERP360-Local-Portable-0.11.0-beta.3-lab.1-x64.zip' -DestinationPath $dest
+          $root = Join-Path $dest 'ERP360 Portable'
+          $private = Join-Path $root 'releases/portable/.runtime/python.exe'
+          & $private -I acceptance/runtime_probe.py --output runtime-probe.json --require-wal-fix
+          if ($LASTEXITCODE -ne 0) { throw 'Portable runtime probe failed' }
+          & $private -I -c "import pip,sqlite3; assert pip.__version__=='26.3.1' and sqlite3.sqlite_version=='3.55.0'"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable version mismatch' }
+          python tests/portable_smoke.py $root
+          if ($LASTEXITCODE -ne 0) { throw 'Portable smoke failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-lab-evidence-${{ matrix.edition }}
+          path: |
+            sqlite-runtime-lab.json
+            security-upgrade.json
+            runtime-probe.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ERP360-beta3-lab1-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          path: dist/**
+          if-no-files-found: error
+          retention-days: 7

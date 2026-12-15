@@ -18,9 +18,9 @@ try {
     $release = Join-Path $package 'releases\portable'
     $runtime = Join-Path $release '.runtime'
     New-Item -ItemType Directory -Path $runtime -Force | Out-Null
-    $base = (& python -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print(sys.base_prefix)").Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Se requiere Python completo 3.12 x64' }
-    foreach ($name in @('DLLs','Lib','tcl','python.exe','pythonw.exe','python3.dll','python312.dll','LICENSE.txt')) {
+    $base = (& python -c "import sys,struct,sqlite3; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0' and struct.calcsize('P')==8; print(sys.base_prefix)").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Se requiere runtime de laboratorio Python 3.14.11 x64 y SQLite 3.55.0' }
+    foreach ($name in @('DLLs','Lib','tcl','python.exe','pythonw.exe','python3.dll','python314.dll','LICENSE.txt')) {
         Copy-Item -LiteralPath (Join-Path $base $name) -Destination $runtime -Recurse
     }
     Get-ChildItem -LiteralPath $base -Filter 'vcruntime*.dll' -File | Copy-Item -Destination $runtime
@@ -40,7 +40,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Instalación de dependencias fallida' }
     & $python -I -m pip check
     if ($LASTEXITCODE -ne 0) { throw 'Dependencias incompatibles' }
-    & $python -I -c "import tkinter,sqlite3,fastapi,uvicorn,cryptography,reportlab,openpyxl,lxml"
+    & $python -I -c "import tkinter,sqlite3,fastapi,uvicorn,cryptography,reportlab,openpyxl,lxml,sys,pip; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0' and pip.__version__=='26.3.1'"
     if ($LASTEXITCODE -ne 0) { throw 'Runtime incompleto' }
     # The release only contains code and static assets, not working data.
     Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -notlike 'update_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
