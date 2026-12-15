@@ -1,0 +1,43 @@
+name: Exact Lab 5 package concurrency and recovery
+on:
+  push:
+    branches: [acceptance/local-beta3-lab5]
+    paths: [acceptance/exact_lab5_load.py, acceptance/lab5_osv.py, acceptance/lab5_native_inventory.py, acceptance/lab5_native_scope.py, .github/workflows/local-exact-lab5-load.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab5-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49657272975
+          github-token: ${{ github.token }}
+          path: candidate
+      - run: python acceptance/exact_lab5_load.py stage --folder candidate --edition ${{ matrix.edition }} --report exact-load.json
+      - name: Audit observed installed versions independently of load result
+        if: always() && hashFiles('runtime-inventory.json') != ''
+        run: python acceptance/lab5_osv.py --inventory runtime-inventory.json --edition ${{ matrix.edition }} --output osv-lab5.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-lab5-load-${{ matrix.edition }}
+          path: |
+            exact-load.json
+            runtime-inventory.json
+            native-inventory.json
+            native-scope.json
+            osv-lab5.json
+          if-no-files-found: warn
