@@ -1,0 +1,31 @@
+name: Local pinned pip bootstrap laboratory
+on:
+  push:
+    branches: [develop/local-pip-bootstrap]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python -m unittest discover -s tests -p test_pip_bootstrap.py -v
+      - name: Fetch and verify pinned wheel
+        run: |
+          python -c "from pathlib import Path; Path('bootstrap-wheels').mkdir()"
+          python pip_bootstrap.py --wheelhouse bootstrap-wheels --allow-network --fetch-only
+      - name: New environment without legacy pip, local wheel only
+        run: |
+          python -m venv --without-pip bootstrap-env
+          python -c "import pathlib,subprocess,os; p=pathlib.Path('bootstrap-env')/('Scripts/python.exe' if os.name=='nt' else 'bin/python'); subprocess.run([str(p),'-I','pip_bootstrap.py','--wheelhouse','bootstrap-wheels'],check=True); subprocess.run([str(p),'-I','-m','pip','check'],check=True)"
+      - name: Installation lifecycle against patched source
+        run: python tests/install_smoke.py

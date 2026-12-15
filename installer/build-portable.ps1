@@ -28,12 +28,14 @@ try {
     if (Test-Path $site) { Remove-Item -LiteralPath $site -Recurse -Force }
     New-Item -ItemType Directory -Path $site | Out-Null
     $python = Join-Path $runtime 'python.exe'
-    & $python -I -m ensurepip --upgrade
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar pip privado' }
     $wheels = Join-Path $stage 'wheels'
     New-Item -ItemType Directory -Path $wheels | Out-Null
+    & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --allow-network --fetch-only
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar pip fijado' }
     & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Descarga de dependencias fallida' }
+    & $python -I (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels
+    if ($LASTEXITCODE -ne 0) { throw 'Bootstrap seguro de pip fallido' }
     & $python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links $wheels --only-binary=:all: -r (Join-Path $root 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Instalación de dependencias fallida' }
     & $python -I -m pip check

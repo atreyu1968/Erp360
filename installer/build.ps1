@@ -49,6 +49,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Runtime autónomo incompleto' }
         $wheels = Join-Path $stage 'wheels'
         New-Item -ItemType Directory -Path $wheels | Out-Null
+        & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --allow-network --fetch-only
+        if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar pip fijado' }
         & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el repositorio de ruedas' }
         foreach ($name in @('offline_bootstrap.py','ANTES_OFFLINE.txt','DESPUES_OFFLINE.txt','ABRIR_OFFLINE.bat')) {

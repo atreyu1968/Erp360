@@ -338,11 +338,14 @@ def install(root):
             if path.name!='deploy.py' and not path.name.lower().startswith('update_'):shutil.copy2(path,release/path.name)
         shutil.copy2(source/'requirements.txt',release/'requirements.txt')
         shutil.copytree(source/'static',release/'static')
-        venv.EnvBuilder(with_pip=True).create(release/'.venv')
+        venv.EnvBuilder(with_pip=False).create(release/'.venv')
         wheelhouse=os.environ.get('ERP360_OFFLINE_WHEELS')
         pip_args=['--no-index','--find-links',str(Path(wheelhouse).resolve()),'--only-binary=:all:'] if wheelhouse else []
         if wheelhouse and not Path(wheelhouse).is_dir():raise RuntimeError('No se encuentra el repositorio local de dependencias')
-        subprocess.run([str(py(release)),'-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(release/'requirements.txt')],check=True)
+        bootstrap=[str(py(release)),'-I',str(source/'pip_bootstrap.py')]
+        bootstrap+=['--wheelhouse',str(Path(wheelhouse).resolve())] if wheelhouse else ['--allow-network']
+        subprocess.run(bootstrap,check=True,timeout=180)
+        subprocess.run([str(py(release)),'-I','-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(release/'requirements.txt')],check=True)
         audit=runtime_audit(release)
         if audit.returncode!=0:raise RuntimeError('Entorno de dependencias inválido: '+audit.stdout[-4000:]+audit.stderr[-1000:])
         write_json(release/'INSTALLED-COMPONENTS.json',json.loads(audit.stdout))
