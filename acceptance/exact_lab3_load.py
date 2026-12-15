@@ -124,10 +124,10 @@ def workload(release,report):
                         t=time.perf_counter();r=client.req(method,url,data);samples.append((time.perf_counter()-t)*1000);return r
                     barrier.wait(timeout=30)
                     for key,amount in [('shared',10000)]+[(f'{n}-{i}',1000) for i in range(8)]:
-                        body={'request_key':'lab3-create-'+key,'date':'2026-01-10','description':'Ensayo ficticio',
+                        body={'request_key':'lab3-journal-create-'+key,'date':'2026-01-10','description':'Ensayo ficticio',
                               'lines':[{'account_id':bank,'debit':amount,'credit':0},{'account_id':capital,'debit':0,'credit':amount}]}
                         i=timed('POST',journal,body)['id']
-                        posted=timed('POST',journal+'/'+str(i)+'/post',{'request_key':'lab3-post-'+key,'revision':0})
+                        posted=timed('POST',journal+'/'+str(i)+'/post',{'request_key':'lab3-journal-post-'+key,'revision':0})
                         ids.append((i,posted['number']))
                     return path,ids,samples
                 def copier():
@@ -194,10 +194,10 @@ def stage(folder,edition,report):
         active=json.loads((target/'active.json').read_text(encoding='utf-8'))
         assert active['version']==VERSION and active['schema']==112
         release=target/'releases'/'portable';python=release/'.runtime'/'python.exe'
-    run([python,'-I',Path(__file__).resolve(),'workload','--release',release,'--report',report])
-    # Obtain fresh package inventory from the actual interpreter, not a reconstruction.
+    # Inventory even when the subsequent load test fails. Never infer security from load success.
     with report.with_name('runtime-inventory.json').open('x',encoding='utf-8') as out:
         run([python,'-I',release/'runtime_inventory.py','--requirements',release/'requirements.txt'],stdout=out)
+    run([python,'-I',Path(__file__).resolve(),'workload','--release',release,'--report',report])
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='mode',required=True)
     a=sub.add_parser('stage');a.add_argument('--folder',type=Path,required=True);a.add_argument('--edition',choices=EXPECTED,required=True);a.add_argument('--report',type=Path,required=True)

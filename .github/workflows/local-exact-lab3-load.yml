@@ -26,6 +26,9 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - run: python acceptance/exact_lab3_load.py stage --folder candidate --edition ${{ matrix.edition }} --report exact-load.json
+      - name: Audit observed installed versions independently of load result
+        if: always() && hashFiles('runtime-inventory.json') != ''
+        run: python acceptance/lab3_osv.py --inventory runtime-inventory.json --edition ${{ matrix.edition }} --output osv-lab3.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -33,4 +36,5 @@ jobs:
           path: |
             exact-load.json
             runtime-inventory.json
+            osv-lab3.json
           if-no-files-found: warn
