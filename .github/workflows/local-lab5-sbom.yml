@@ -26,6 +26,13 @@ jobs:
           gh api repos/${{ github.repository }}/actions/artifacts/16935980684/zip > evidence/ERP360-Lab5-Acceptance-Offline.zip
           gh api repos/${{ github.repository }}/actions/artifacts/16936795061/zip > evidence/ERP360-Lab5-Acceptance-Portable.zip
       - run: python acceptance/generate_lab5_sbom.py --folder evidence --output sbom
+      - name: Obtain official schemas from fixed upstream revision
+        uses: actions/checkout@v4
+        with:
+          repository: CycloneDX/specification
+          ref: 55343ba19dee1785acf1ce9191540d5fd7b590db
+          path: cyclonedx-official
+          persist-credentials: false
       - name: Validate official CycloneDX 1.6 schema
         run: |
           python -m pip install "jsonschema==4.23.0"
