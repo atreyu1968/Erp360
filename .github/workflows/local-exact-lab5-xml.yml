@@ -1,0 +1,41 @@
+name: Exact Lab 5 XML and lxml provenance
+on:
+  push:
+    branches: [acceptance/local-beta3-lab5]
+    paths: [acceptance/exact_lab5_xml.py, .github/workflows/local-exact-lab5-xml.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-xml:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab5-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49657272975
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Obtain official wheel without installing it
+        run: python -m pip download --only-binary=:all: --no-deps --platform win_amd64 --python-version 3.14 --implementation cp --abi cp314 --dest wheels lxml==6.2.1
+      - name: Verify and exercise original distribution
+        run: python acceptance/exact_lab5_xml.py stage --folder candidate --edition ${{ matrix.edition }} --wheel wheels/lxml-6.2.1-cp314-cp314-win_amd64.whl --report exact-xml.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-lab5-xml-${{ matrix.edition }}
+          path: exact-xml.json
+          if-no-files-found: warn
+          retention-days: 90
