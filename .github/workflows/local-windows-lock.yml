@@ -1,0 +1,46 @@
+name: Local Windows exact dependency lock laboratory
+on:
+  push:
+    branches: [develop/local-lxml-security]
+    paths: [acceptance/windows-cp314-security.lock, acceptance/verify_windows_lock.py, .github/workflows/local-windows-lock.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  locked-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - run: python acceptance/sqlite_windows_lab.py prepare --report sqlite-runtime-lab.json
+      - name: Download exact wheels, verify, install without index access
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'erp360-sqlite-355-lab/python/python.exe'
+          & $runtime -I -m venv --without-pip locked-env
+          if ($LASTEXITCODE -ne 0) { throw 'Venv failed' }
+          $py = Join-Path $PWD 'locked-env/Scripts/python.exe'
+          & $py -I pip_bootstrap.py --allow-network
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap failed' }
+          & $py -I -m pip --isolated --disable-pip-version-check download --only-binary=:all: --require-hashes -r acceptance/windows-cp314-security.lock --dest locked-wheels
+          if ($LASTEXITCODE -ne 0) { throw 'Locked wheel download failed' }
+          & $py -I acceptance/verify_windows_lock.py --lock acceptance/windows-cp314-security.lock --wheelhouse locked-wheels --output locked-download.json
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel identity verification failed' }
+          & $py -I -m pip --isolated --disable-pip-version-check install --no-index --find-links locked-wheels --only-binary=:all: --require-hashes -r acceptance/windows-cp314-security.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Locked install failed' }
+          & $py -I -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          & $py -I acceptance/verify_windows_lock.py --lock acceptance/windows-cp314-security.lock --wheelhouse locked-wheels --output locked-installed.json --installed
+          if ($LASTEXITCODE -ne 0) { throw 'Installed identity verification failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-locked-lab-evidence
+          path: |
+            locked-download.json
+            locked-installed.json
+            sqlite-runtime-lab.json
+          if-no-files-found: warn
