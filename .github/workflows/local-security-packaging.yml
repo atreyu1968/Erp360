@@ -47,13 +47,13 @@ jobs:
           path: candidate
       - name: Upgrade frozen Beta 2 to lab build
         if: matrix.edition == 'offline'
-        run: python acceptance/security_upgrade_lab.py --old candidate/ERP360-Local-Setup-0.11.0-beta.2-Offline.exe --new dist/windows/ERP360-Local-Setup-0.11.0-beta.3-lab.2-Offline.exe --report security-upgrade.json
+        run: python acceptance/security_upgrade_lab.py --old candidate/ERP360-Local-Setup-0.11.0-beta.2-Offline.exe --new dist/windows/ERP360-Local-Setup-0.11.0-beta.3-lab.3-Offline.exe --report security-upgrade.json
       - name: Extract and validate lab Portable
         if: matrix.edition == 'portable'
         shell: pwsh
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'ERP360 security portable'
-          Expand-Archive -LiteralPath 'dist/portable/ERP360-Local-Portable-0.11.0-beta.3-lab.2-x64.zip' -DestinationPath $dest
+          Expand-Archive -LiteralPath 'dist/portable/ERP360-Local-Portable-0.11.0-beta.3-lab.3-x64.zip' -DestinationPath $dest
           $root = Join-Path $dest 'ERP360 Portable'
           $private = Join-Path $root 'releases/portable/.runtime/python.exe'
           & $private -I acceptance/runtime_probe.py --output runtime-probe.json --require-wal-fix
@@ -70,13 +70,13 @@ jobs:
             sqlite-runtime-lab.json
             security-upgrade.json
             setup-beta2.log
-            setup-lab2.log
+            setup-lab3.log
             runtime-probe.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: ERP360-beta3-lab2-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          name: ERP360-beta3-lab3-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
           path: dist/**
           if-no-files-found: error
           retention-days: 7

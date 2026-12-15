@@ -1,4 +1,5 @@
 """Repeatable, disposable multi-company capacity and restore scenario."""
+from contextlib import closing as close_connection
 from datetime import date,timedelta
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -67,6 +68,8 @@ class HRCapacity(base.V03):
    self.assertEqual(verified['verified']['hr_private_records'],1)
    self.assertEqual(verified['verified']['hr_document_versions'],1)
    self.assertEqual(verified['verified']['hr_period_events'],1)
-   with sqlite3.connect(restored) as c:
+   with close_connection(sqlite3.connect(restored)) as c, c:
     self.assertEqual(c.execute('SELECT COUNT(*) FROM hr_attendance_events').fetchone()[0],8000)
+   with self.assertRaises(sqlite3.ProgrammingError):c.execute('SELECT 1')
+   restored.unlink()
   print('HR_CAPACITY '+json.dumps({'workers':100,'companies':2,'centers':4,'events':8000,'report_requests':16,'concurrent_readers':8,'report_batch_seconds':round(elapsed,3),'scenario_seconds':round(perf_counter()-start,3),'restore_verified':True}),flush=True)

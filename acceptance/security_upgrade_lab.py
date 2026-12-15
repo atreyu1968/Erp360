@@ -1,4 +1,4 @@
-"""Lab candidate upgrade test: verify frozen beta.2, install beta.3-lab.2.
+"""Lab candidate upgrade test: verify frozen beta.2, install beta.3-lab.3.
 Only disposable Windows CI runners; no real data or production use.
 """
 import argparse
@@ -41,13 +41,13 @@ def main(old,new,report):
         call([old_python,'-c',"import app; app.init(); c=app.sqlite3.connect(app.DB); c.execute(\"INSERT INTO companies(name,tax_id,region) VALUES('Conservar Beta 2','LAB-UPGRADE','IGIC')\"); c.commit(); c.close()"],cwd=release,env=env)
         old_runtime=Path((target/'runtime-path.txt').read_text().strip())
         assert old_runtime.is_file()
-        result['stage']='upgrade_lab2'
-        setup(new,report.with_name('setup-lab2.log'))
+        result['stage']='upgrade_lab3'
+        setup(new,report.with_name('setup-lab3.log'))
         active=json.loads((target/'active.json').read_text(encoding='utf-8'))
         result['active_before']={k:first[k] for k in ('version','schema','release')}
         result['active_after']={k:active[k] for k in ('version','schema','release')}
-        assert active['version']=='0.11.0-beta.3-lab.2' and active['schema']==112 and active['release']!=first['release'],result
-        assert (dist/'payload-beta3-lab2'/'runtime'/'python.exe').is_file()
+        assert active['version']=='0.11.0-beta.3-lab.3' and active['schema']==112 and active['release']!=first['release'],result
+        assert (dist/'payload-beta3-lab3'/'runtime'/'python.exe').is_file()
         assert (dist/'runtime'/'python.exe').is_file()
         result['stage']='verify_active_runtime'
         release=target/'releases'/active['release'];python=release/'.venv'/'Scripts'/'python.exe'
@@ -73,7 +73,7 @@ def main(old,new,report):
         result.update(uninstall_preserves_data=True,status='passed',stage='complete')
     finally:
         if result['status']!='passed':
-            for name in ('setup-beta2.log','setup-lab2.log'):
+            for name in ('setup-beta2.log','setup-lab3.log'):
                 p=report.with_name(name)
                 if p.is_file():print(name,p.read_text(encoding='utf-8-sig',errors='replace')[-16000:],flush=True)
         result['seconds']=round(time.monotonic()-started,3)

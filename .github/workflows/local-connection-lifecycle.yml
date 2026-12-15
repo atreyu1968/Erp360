@@ -39,6 +39,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
           & $py -m unittest discover -s tests -p test_connection_lifecycle.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Connection lifecycle regression failed' }
+          & $py -m unittest discover -s tests -p test_hr_capacity.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'HR restore lifecycle regression failed' }
           & $py -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { throw 'ERP regression failed' }
       - uses: actions/upload-artifact@v4
