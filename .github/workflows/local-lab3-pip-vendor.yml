@@ -1,0 +1,37 @@
+name: Exact Lab 3 pip vendored dependency review
+on:
+  push:
+    branches: [acceptance/local-beta3-lab3]
+    paths: [acceptance/lab3_pip_vendor.py, .github/workflows/local-lab3-pip-vendor.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [offline, portable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ERP360-beta3-lab3-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          run-id: 49638229286
+          github-token: ${{ github.token }}
+          path: candidate
+      - run: python acceptance/lab3_pip_vendor.py --folder candidate --edition ${{ matrix.edition }} --output vendor-osv.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-vendor-${{ matrix.edition }}
+          path: |
+            vendor-osv.json
+            pip-vendor.txt
+          if-no-files-found: warn

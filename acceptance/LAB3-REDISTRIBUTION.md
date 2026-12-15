@@ -1,0 +1,9 @@
+# Lab 3 redistribution review (preliminary, no authorization)
+
+Native inventory run 49653295479: both jobs passed. Portable 88 native file paths; Offline 53 runtime and 37 venv native file paths (not necessarily distinct components). Both: 2617 RECORD hashes verified, 1517 unhashed, 0 outside prefix, 0 mismatches, no missing declared License-File entries. Offline 29 bundled wheels match declared hashes, identities and installed versions. Auxiliary pip 26.3 and setuptools 84.2.1 name/version OSV lookup returned no records. Two example test fixtures retained but excluded from PyPI lookup. Evidence artifacts 16934050759 (Portable) and 16933576246 (Offline). No inference of legal clearance or complete native security.
+
+Independent extraction of exact Portable ZIP (SHA256 61b7ad2b3140166859cd0feb2346c43f4256204dcff77c51bda012b1392adac7) produced preliminary notice archive ERP360_Lab3_Avisos_Redistribucion.zip: 80 original notice files, 55 distinct content hashes, all archive contents checked byte-for-byte against source hashes. No fonts or executable files copied. Name-based discovery is not exhaustive. Offline notice bundle and notices inside auxiliary wheels are not yet included.
+
+pip/_vendor/vendor.txt declares 18 version-pinned upstream identities including nested dependencies, manifest SHA256 11885a895536bbc3dbf956f493d775fab0ba0bcde182b8d2549f2cbd2ed9fd76. New workflow checks this manifest in both exact installed packages and queries OSV separately. Results are provisional name/version matches, not confirmation of upstream provenance or exploitability. Vendored setuptools 70.3.0 is distinct from auxiliary fixture setuptools 84.2.1.
+
+Pending: provenance and vulnerability mapping of native and other vendored components, complete licence/source obligations, application security review, physical pilot, signatures and legal/commercial approval. Do not modify the frozen build or main.
