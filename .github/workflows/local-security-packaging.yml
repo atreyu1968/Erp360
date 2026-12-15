@@ -1,7 +1,7 @@
 name: Local security package laboratory
 on:
   push:
-    branches: [develop/local-security-packaging]
+    branches: [develop/local-lab4-packaging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,19 +47,21 @@ jobs:
           path: candidate
       - name: Upgrade frozen Beta 2 to lab build
         if: matrix.edition == 'offline'
-        run: python acceptance/security_upgrade_lab.py --old candidate/ERP360-Local-Setup-0.11.0-beta.2-Offline.exe --new dist/windows/ERP360-Local-Setup-0.11.0-beta.3-lab.3-Offline.exe --report security-upgrade.json
+        run: python acceptance/security_upgrade_lab.py --old candidate/ERP360-Local-Setup-0.11.0-beta.2-Offline.exe --new dist/windows/ERP360-Local-Setup-0.11.0-beta.3-lab.4-Offline.exe --report security-upgrade.json
       - name: Extract and validate lab Portable
         if: matrix.edition == 'portable'
         shell: pwsh
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'ERP360 security portable'
-          Expand-Archive -LiteralPath 'dist/portable/ERP360-Local-Portable-0.11.0-beta.3-lab.3-x64.zip' -DestinationPath $dest
+          Expand-Archive -LiteralPath 'dist/portable/ERP360-Local-Portable-0.11.0-beta.3-lab.4-x64.zip' -DestinationPath $dest
           $root = Join-Path $dest 'ERP360 Portable'
           $private = Join-Path $root 'releases/portable/.runtime/python.exe'
           & $private -I acceptance/runtime_probe.py --output runtime-probe.json --require-wal-fix
           if ($LASTEXITCODE -ne 0) { throw 'Portable runtime probe failed' }
           & $private -I -c "import pip,sqlite3; assert pip.__version__=='26.3.1' and sqlite3.sqlite_version=='3.55.0'"
           if ($LASTEXITCODE -ne 0) { throw 'Portable version mismatch' }
+          & $private -I (Join-Path $root 'releases/portable/dependency_lock.py') --lock (Join-Path $root 'releases/portable/windows-cp314-security.lock') --installed
+          if ($LASTEXITCODE -ne 0) { throw 'Portable dependency lock mismatch' }
           python tests/portable_smoke.py $root
           if ($LASTEXITCODE -ne 0) { throw 'Portable smoke failed' }
       - uses: actions/upload-artifact@v4
@@ -70,13 +72,13 @@ jobs:
             sqlite-runtime-lab.json
             security-upgrade.json
             setup-beta2.log
-            setup-lab3.log
+            setup-lab4.log
             runtime-probe.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: ERP360-beta3-lab3-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
+          name: ERP360-beta3-lab4-${{ matrix.edition }}-unsigned-NOT-FOR-PRODUCTION
           path: dist/**
           if-no-files-found: error
           retention-days: 7

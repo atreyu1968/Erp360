@@ -19,6 +19,8 @@ def main():
     target=a.target.resolve()
     if not (source/'runtime'/'python.exe').is_file() or not (source/'wheels').is_dir():
         raise RuntimeError('Paquete autónomo incompleto')
+    if not (source/'windows-cp314-security.lock').is_file():
+        raise RuntimeError('Falta el bloqueo de dependencias del laboratorio')
     active_path=target/'active.json'
     previous=json.loads(active_path.read_text(encoding='utf-8')) if active_path.is_file() else None
     runtime=target/'runtimes'/('python314-'+uuid.uuid4().hex)
@@ -29,7 +31,7 @@ def main():
     subprocess.run([str(python),'-I','-c',"import tkinter,sqlite3,venv,sys; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0'"],check=True,env=env)
     subprocess.run([str(python),'-I',str(source/'deploy.py'),'install','--target',str(target)],check=True,env=env)
     active=json.loads(active_path.read_text(encoding='utf-8'))
-    if active.get('version')!='0.11.0-beta.3-lab.3' or active.get('schema')!=112 or (previous and previous.get('release')==active.get('release')):
+    if active.get('version')!='0.11.0-beta.3-lab.4' or active.get('schema')!=112 or (previous and previous.get('release')==active.get('release')):
         raise RuntimeError('No se activó la nueva versión de laboratorio')
     release=target/'releases'/active['release']
     active_python=release/'.venv'/'Scripts'/'python.exe'

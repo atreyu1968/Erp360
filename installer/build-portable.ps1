@@ -32,12 +32,17 @@ try {
     New-Item -ItemType Directory -Path $wheels | Out-Null
     & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --allow-network --fetch-only
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar pip fijado' }
-    & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
+    $lock = Join-Path $root 'acceptance/windows-cp314-security.lock'
+    & python -I -m pip --isolated --disable-pip-version-check download --only-binary=:all: --require-hashes --dest $wheels -r $lock
     if ($LASTEXITCODE -ne 0) { throw 'Descarga de dependencias fallida' }
+    & $python -I (Join-Path $root 'dependency_lock.py') --lock $lock --wheelhouse $wheels
+    if ($LASTEXITCODE -ne 0) { throw 'Repositorio de ruedas no autorizado' }
     & $python -I (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels
     if ($LASTEXITCODE -ne 0) { throw 'Bootstrap seguro de pip fallido' }
-    & $python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links $wheels --only-binary=:all: -r (Join-Path $root 'requirements.txt')
+    & $python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links $wheels --only-binary=:all: --require-hashes -r $lock
     if ($LASTEXITCODE -ne 0) { throw 'Instalación de dependencias fallida' }
+    & $python -I (Join-Path $root 'dependency_lock.py') --lock $lock --installed
+    if ($LASTEXITCODE -ne 0) { throw 'Entorno instalado no autorizado' }
     & $python -I -m pip check
     if ($LASTEXITCODE -ne 0) { throw 'Dependencias incompatibles' }
     & $python -I -c "import tkinter,sqlite3,fastapi,uvicorn,cryptography,reportlab,openpyxl,lxml,sys,pip; assert sys.version_info[:3]==(3,14,11) and sqlite3.sqlite_version=='3.55.0' and pip.__version__=='26.3.1'"
@@ -46,6 +51,7 @@ try {
     Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -eq '.py' -and $_.Name -notlike 'test_*' -and $_.Name -notlike 'update_*' -and $_.Name -ne 'deploy.py' } | Copy-Item -Destination $release
     Copy-Item (Join-Path $root 'static') $release -Recurse
     Copy-Item (Join-Path $root 'requirements.txt') $release
+    Copy-Item -LiteralPath $lock -Destination $release
     $audit = & $python -I (Join-Path $release 'runtime_inventory.py') --requirements (Join-Path $release 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Entorno Portable no válido' }
     $audit | Set-Content -Encoding utf8NoBOM (Join-Path $release 'INSTALLED-COMPONENTS.json')

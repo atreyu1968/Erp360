@@ -20,18 +20,12 @@ try {
     # Allowlist: never include live data, backups, logs, credentials or .git.
     Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Extension -in '.py','.bat','.cs' -and $_.Name -notlike 'test_*' -and $_.Name -notlike 'update_*' } | Copy-Item -Destination $payload
     Copy-Item (Join-Path $root 'requirements.txt') $payload
+    $lock = Join-Path $root 'acceptance/windows-cp314-security.lock'
+    Copy-Item -LiteralPath $lock -Destination $payload
     Copy-Item (Join-Path $root 'static') $payload -Recurse
     foreach ($name in @('ERP360.iss','ABRIR_CENTRO.bat','ANTES_DE_INSTALAR.txt','DESPUES_DE_INSTALAR.txt')) {
         Copy-Item (Join-Path $PSScriptRoot $name) $stage
     }
-    # Build assets using the existing corporate logo and a temporary build dependency.
-    $brandTools = Join-Path $stage 'brand-tools'
-    & python -m pip --disable-pip-version-check install --only-binary=:all: --target $brandTools 'Pillow==12.2.0'
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el generador de identidad' }
-    & python (Join-Path $PSScriptRoot 'brand_assets.py') --source (Join-Path $root 'static\logo360.webp') --output $stage --tools $brandTools
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar los recursos de marca' }
-    & python (Join-Path $PSScriptRoot 'quickstart.py') --source (Join-Path $root 'static\logo360.webp') --output (Join-Path $stage 'GUIA-PRIMEROS-PASOS.html') --version $version
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
     # Reject syntax errors before generating an installer.
     & python -c "import pathlib,sys; [compile(pathlib.Path(p).read_text(encoding='utf-8-sig'),p,'exec') for p in sys.argv[1:]]" (Join-Path $PSScriptRoot 'offline_bootstrap.py') (Join-Path $root 'deploy.py') (Join-Path $root 'pip_bootstrap.py')
     if ($LASTEXITCODE -ne 0) { throw 'Código de instalación Python inválido' }
@@ -55,16 +49,28 @@ try {
         New-Item -ItemType Directory -Path $wheels | Out-Null
         & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --allow-network --fetch-only
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar pip fijado' }
-        & python -m pip download --only-binary=:all: --dest $wheels -r (Join-Path $root 'requirements.txt')
+        & python -I -m pip --isolated --disable-pip-version-check download --only-binary=:all: --require-hashes --dest $wheels -r $lock
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el repositorio de ruedas' }
         & python (Join-Path $root 'pip_bootstrap.py') --wheelhouse $wheels --fetch-only
         if ($LASTEXITCODE -ne 0) { throw 'La rueda pip verificada ha cambiado' }
+        & python -I (Join-Path $root 'dependency_lock.py') --lock $lock --wheelhouse $wheels
+        if ($LASTEXITCODE -ne 0) { throw 'Repositorio de ruedas no autorizado' }
         foreach ($name in @('offline_bootstrap.py','ANTES_OFFLINE.txt','DESPUES_OFFLINE.txt','ABRIR_OFFLINE.bat')) {
             Copy-Item (Join-Path $PSScriptRoot $name) $stage
         }
         $defines += '/DOffline=1'
         $suffix = '-Offline'
     }
+    # Build assets using the existing corporate logo and a temporary build dependency.
+    $brandTools = Join-Path $stage 'brand-tools'
+    $brandLock = Join-Path $stage 'brand.lock'
+    Get-Content -LiteralPath $lock | Where-Object { $_ -match '^pillow==' } | Set-Content -Encoding ascii $brandLock
+    & python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links $wheels --no-deps --only-binary=:all: --require-hashes --target $brandTools -r $brandLock
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el generador de identidad' }
+    & python (Join-Path $PSScriptRoot 'brand_assets.py') --source (Join-Path $root 'static\logo360.webp') --output $stage --tools $brandTools
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar los recursos de marca' }
+    & python (Join-Path $PSScriptRoot 'quickstart.py') --source (Join-Path $root 'static\logo360.webp') --output (Join-Path $stage 'GUIA-PRIMEROS-PASOS.html') --version $version
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar la guía' }
     $inventoryArgs = @('--requirements', (Join-Path $root 'requirements.txt'), '--output', (Join-Path $payload 'COMPONENTS.json'))
     if ($Offline) { $inventoryArgs += @('--edition', 'offline', '--wheels', $wheels, '--runtime', $runtime) }
     else { $inventoryArgs += @('--edition', 'online') }

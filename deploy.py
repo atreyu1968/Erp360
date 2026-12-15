@@ -342,10 +342,21 @@ def install(root):
         wheelhouse=os.environ.get('ERP360_OFFLINE_WHEELS')
         pip_args=['--no-index','--find-links',str(Path(wheelhouse).resolve()),'--only-binary=:all:'] if wheelhouse else []
         if wheelhouse and not Path(wheelhouse).is_dir():raise RuntimeError('No se encuentra el repositorio local de dependencias')
+        lock=source/'windows-cp314-security.lock'
+        requirements=release/'requirements.txt'
+        if lock.is_file():
+            if not wheelhouse:raise RuntimeError('La distribución bloqueada exige el repositorio local')
+            from dependency_lock import load,check_wheels
+            check_wheels(Path(wheelhouse).resolve(),load(lock))
+            requirements=release/lock.name
+            shutil.copy2(lock,requirements)
+            pip_args+=['--require-hashes']
         bootstrap=[str(py(release)),'-I',str(source/'pip_bootstrap.py')]
         bootstrap+=['--wheelhouse',str(Path(wheelhouse).resolve())] if wheelhouse else ['--allow-network']
         subprocess.run(bootstrap,check=True,timeout=180)
-        subprocess.run([str(py(release)),'-I','-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(release/'requirements.txt')],check=True)
+        subprocess.run([str(py(release)),'-I','-m','pip','--isolated','--disable-pip-version-check','install',*pip_args,'-r',str(requirements)],check=True)
+        if lock.is_file():
+            subprocess.run([str(py(release)),'-I',str(release/'dependency_lock.py'),'--lock',str(requirements),'--installed'],check=True,timeout=120)
         audit=runtime_audit(release)
         if audit.returncode!=0:raise RuntimeError('Entorno de dependencias inválido: '+audit.stdout[-4000:]+audit.stderr[-1000:])
         write_json(release/'INSTALLED-COMPONENTS.json',json.loads(audit.stdout))
