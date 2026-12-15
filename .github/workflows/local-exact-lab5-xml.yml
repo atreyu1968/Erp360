@@ -29,7 +29,8 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - name: Obtain official wheel without installing it
-        run: python -m pip download --only-binary=:all: --no-deps --platform win_amd64 --python-version 3.14 --implementation cp --abi cp314 --dest wheels lxml==6.2.1
+        run: |
+          python -m pip download --only-binary=:all: --no-deps --platform win_amd64 --python-version 3.14 --implementation cp --abi cp314 --dest wheels lxml==6.2.1
       - name: Verify and exercise original distribution
         run: python acceptance/exact_lab5_xml.py stage --folder candidate --edition ${{ matrix.edition }} --wheel wheels/lxml-6.2.1-cp314-cp314-win_amd64.whl --report exact-xml.json
       - uses: actions/upload-artifact@v4
