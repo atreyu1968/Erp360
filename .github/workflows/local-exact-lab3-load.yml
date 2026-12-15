@@ -2,6 +2,7 @@ name: Exact Lab 3 package concurrency and recovery
 on:
   push:
     branches: [acceptance/local-beta3-lab3]
+    paths: [acceptance/exact_lab3_load.py, acceptance/lab3_osv.py, .github/workflows/local-exact-lab3-load.yml]
   workflow_dispatch:
 permissions:
   contents: read
