@@ -1,3 +1,4 @@
+from contextlib import closing
 import test_v03 as base
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -60,5 +61,5 @@ class ConcurrentOperations(base.V03):
    self.assertEqual(q(b,'GET',pb+'/stock'),[])
   finally:base.erp.DB=original
   self.assertEqual(q(a,'GET',pa+'/stock')[0]['quantity'],7000)
-  with sqlite3.connect(copy) as c:c.execute('UPDATE stock_movements SET quantity=-1000')
+  with closing(sqlite3.connect(copy)) as c, c:c.execute('UPDATE stock_movements SET quantity=-1000')
   self.assertFalse(inspect(copy)['ok'])

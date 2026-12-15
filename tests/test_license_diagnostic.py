@@ -1,3 +1,4 @@
+from contextlib import closing
 import datetime as dt
 import sqlite3
 import tempfile
@@ -32,7 +33,7 @@ class LicenseDiagnosticTest(unittest.TestCase):
             self.assertFalse(report['limits_defined'])
             self.assertFalse(report['enforced'])
             self.assertEqual(s.diagnostic(root)['license']['state'],'no_trust')
-            with sqlite3.connect(deploy.database(root)) as c:
+            with closing(sqlite3.connect(deploy.database(root))) as c, c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM memberships').fetchone()[0],2)
 
 if __name__=='__main__':unittest.main()

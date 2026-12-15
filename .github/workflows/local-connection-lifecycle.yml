@@ -1,0 +1,72 @@
+name: Local connection lifecycle regression
+on:
+  push:
+    branches: [develop/local-security-packaging]
+    paths: [app.py, integrity_report.py, 'tests/**', .github/workflows/local-connection-lifecycle.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - name: Verify and stage official upstream SQLite in disposable runtime
+        run: python acceptance/sqlite_windows_lab.py prepare --report sqlite-runtime-lab.json
+      - name: Exercise patched clone and full regression
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'erp360-sqlite-355-lab/python'
+          $python = Join-Path $runtime 'python.exe'
+          $dlls = @(Get-ChildItem -LiteralPath $runtime -Recurse -Filter sqlite3.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Ambiguous SQLite DLL' }
+          & $python -I acceptance/runtime_probe.py --output runtime-probe.json --require-wal-fix
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime probe failed' }
+          & $python -I -m venv --without-pip runtime-env
+          if ($LASTEXITCODE -ne 0) { throw 'Venv creation failed' }
+          $py = Join-Path $PWD 'runtime-env/Scripts/python.exe'
+          & $py -I acceptance/sqlite_windows_lab.py verify --dll $dlls[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Venv loaded wrong DLL' }
+          & $py -I pip_bootstrap.py --allow-network
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap failed' }
+          & $py -I -m pip install --only-binary=:all: -r acceptance/requirements-dev-314.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency compatibility failed' }
+          & $py -I -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          & $py -m unittest discover -s tests -p test_connection_lifecycle.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Connection lifecycle regression failed' }
+          & $py -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'ERP regression failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sqlite-corrected-windows-runtime
+          path: |
+            sqlite-runtime-lab.json
+            runtime-probe.json
+          if-no-files-found: warn
+  linux-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.11'
+      - run: python acceptance/runtime_probe.py --output runtime-probe.json
+      - run: |
+          python -m venv --without-pip runtime-env
+          runtime-env/bin/python -I pip_bootstrap.py --allow-network
+          runtime-env/bin/python -I -m pip install --only-binary=:all: -r acceptance/requirements-dev-314.txt
+          runtime-env/bin/python -I -m pip check
+          runtime-env/bin/python -m unittest discover -s tests -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python314-linux-compatibility
+          path: runtime-probe.json
+          if-no-files-found: warn

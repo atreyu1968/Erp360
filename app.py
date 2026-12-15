@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,company_id INTEGER,user_
 @contextmanager
 def db():
     DB.parent.mkdir(parents=True,exist_ok=True)
-    c=sqlite3.connect(DB,timeout=10);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=10000')
+    c=sqlite3.connect(DB,timeout=10)
     try:
+        c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=10000')
         yield c;c.commit()
     except sqlite3.IntegrityError as e:
         c.rollback()

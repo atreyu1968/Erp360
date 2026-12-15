@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import subprocess
@@ -13,7 +14,7 @@ class SupportReportTest(unittest.TestCase):
             root=Path(tmp)
             (root/'data').mkdir()
             db=root/'data'/'erp.sqlite3'
-            with sqlite3.connect(db) as c:
+            with closing(sqlite3.connect(db)) as c, c:
                 c.execute('PRAGMA user_version=112')
                 c.execute('CREATE TABLE private_data(name TEXT)')
                 c.execute("INSERT INTO private_data VALUES('PRIVATE_CUSTOMER')")

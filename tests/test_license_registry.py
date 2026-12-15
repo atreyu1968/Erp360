@@ -1,3 +1,4 @@
+from contextlib import closing
 import datetime as dt
 import sqlite3
 import tempfile
@@ -35,7 +36,7 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(len(list_licenses(db)),2)
             with self.assertRaises(FileExistsError):initialize(db)
             other=root/'unrelated.sqlite3'
-            with sqlite3.connect(other) as c:c.execute('CREATE TABLE unrelated(id INTEGER)')
+            with closing(sqlite3.connect(other)) as c, c:c.execute('CREATE TABLE unrelated(id INTEGER)')
             with self.assertRaises(ValueError):add_customer(other,'No')
             missing=root/'missing.sqlite3'
             with self.assertRaises(sqlite3.Error):list_customers(missing)

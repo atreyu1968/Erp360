@@ -1,4 +1,5 @@
 """Read-only integrity report for a stopped or running local ERP360 database."""
+from contextlib import closing
 import argparse,json,sqlite3
 from pathlib import Path
 
@@ -30,7 +31,7 @@ CHECKS={
 }
 
 def inspect(path):
-    with sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True) as c:
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as c, c:
         c.row_factory=sqlite3.Row;c.execute('BEGIN')
         integrity=[x[0] for x in c.execute('PRAGMA integrity_check')]
         fk=[dict(x) for x in c.execute('PRAGMA foreign_key_check')]
