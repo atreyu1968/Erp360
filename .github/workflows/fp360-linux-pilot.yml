@@ -1,0 +1,39 @@
+name: Debian 13 ERP local pilot
+on:
+  push:
+    branches: [fp360-linux-pilot]
+    paths:
+      - .github/workflows/fp360-linux-pilot.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm --memory=4g --cpus=2 -v "$PWD:/src:ro" debian:13 bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends python3 python3-venv ca-certificates curl
+            useradd -m erplab
+            runuser -u erplab -- bash -euxc "
+              cd /home/erplab
+              python3 -m venv venv
+              venv/bin/pip install -r /src/requirements.txt
+              venv/bin/pip check
+              export ERP_DB=/home/erplab/test.sqlite3
+              cd /src
+              /home/erplab/venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000 &
+              pid=\$!
+              trap \"kill \$pid 2>/dev/null || true; wait \$pid 2>/dev/null || true\" EXIT
+              for i in \$(seq 1 60); do
+                if curl -fsS http://127.0.0.1:8000/api/setup > /home/erplab/setup.json; then break; fi
+                sleep 1
+              done
+              /home/erplab/venv/bin/python -c \"import json,sqlite3; assert json.load(open(\\\"/home/erplab/setup.json\\\"))[\\\"needed\\\"] is True; c=sqlite3.connect(\\\"/home/erplab/test.sqlite3\\\"); assert c.execute(\\\"PRAGMA user_version\\\").fetchone()[0]==112; assert c.execute(\\\"PRAGMA integrity_check\\\").fetchone()[0]==\\\"ok\\\"\"
+              curl -fsS http://127.0.0.1:8000/ > /home/erplab/index.html
+              test -s /home/erplab/index.html
+            "
+          '
