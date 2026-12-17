@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ERP360 Business Suite (piloto)
+Comment=Abre el servidor local de ensayo si está iniciado
+Exec=xdg-open http://127.0.0.1:8000/
+Icon=applications-office
+Terminal=false
+Categories=Office;

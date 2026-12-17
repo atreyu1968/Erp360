@@ -1,0 +1,16 @@
+[Unit]
+Description=ERP360 Local (experimental)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/erp360-pilot/app
+Environment=ERP_DB=%h/.local/share/erp360-pilot/data/erp.sqlite3
+ExecStart=%h/.local/share/erp360-pilot/venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
