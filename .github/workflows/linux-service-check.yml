@@ -1,0 +1,28 @@
+name: Linux service prototype checks
+on:
+  push:
+    branches: [fp360-linux-pilot]
+    paths:
+      - linux-pilot/**
+      - .github/workflows/linux-service-check.yml
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+          desktop-file-validate linux-pilot/erp360-local.desktop
+          python3 - <<'PY'
+          import configparser
+          c=configparser.ConfigParser(interpolation=None)
+          c.read("linux-pilot/erp360-local.service")
+          assert "--host 127.0.0.1" in c["Service"]["ExecStart"]
+          assert c["Service"]["Restart"]=="no"
+          assert c["Service"]["UMask"]=="0077"
+          assert c["Service"]["NoNewPrivileges"]=="yes"
+          assert "User" not in c["Service"]
+          PY
