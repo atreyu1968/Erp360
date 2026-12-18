@@ -1,0 +1,53 @@
+name: ERP360 user service lifecycle
+on:
+  push:
+    branches: [fp360-linux-pilot]
+    paths: [.github/workflows/linux-service-lifecycle.yml]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eux
+          test "$(id -u)" != 0
+          systemctl --user show-environment >/dev/null
+          base="$HOME/.local/share/erp360-pilot"
+          test ! -e "$base"
+          umask 077
+          mkdir -p "$base/app" "$base/data" "$HOME/.config/systemd/user"
+          cp -a app.py "$base/app/"
+          # Copy source tree, excluding repository metadata.
+          tar --exclude=.git -cf - . | tar -xf - -C "$base/app"
+          python3 -m venv "$base/venv"
+          "$base/venv/bin/pip" install -r requirements.txt
+          cp linux-pilot/erp360-local.service "$HOME/.config/systemd/user/"
+          systemctl --user daemon-reload
+          trap 'systemctl --user stop erp360-local.service || true; journalctl --user -u erp360-local.service --no-pager -n 50' EXIT
+          systemctl --user start erp360-local.service
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/api/setup > "$base/setup.json"; then break; fi
+            sleep 1
+          done
+          python3 - "$base" <<'PY'
+          import json,sqlite3,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          assert json.loads((p/"setup.json").read_text())["needed"] is True
+          with sqlite3.connect(p/"data/erp.sqlite3") as c:
+              assert c.execute("PRAGMA user_version").fetchone()[0]==112
+              assert c.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+          PY
+          systemctl --user is-active erp360-local.service
+          python3 linux-pilot/service-status.py
+          systemctl --user stop erp360-local.service
+          test "$(systemctl --user show -p ActiveState --value erp360-local.service)" = inactive
+          if curl --max-time 2 -fsS http://127.0.0.1:8000/api/setup; then exit 1; fi
+          systemctl --user start erp360-local.service
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/api/setup >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
