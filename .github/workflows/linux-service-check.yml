@@ -26,3 +26,5 @@ jobs:
           assert c["Service"]["NoNewPrivileges"]=="yes"
           assert "User" not in c["Service"]
           PY
+
+      - run: python3 -m unittest discover -s linux-pilot -p test_service_status.py
