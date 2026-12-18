@@ -1,0 +1,66 @@
+name: ERP360 graphical controller pilot
+on:
+  push:
+    branches: [fp360-linux-pilot]
+    paths: [linux-pilot/launcher.py, .github/workflows/linux-launcher.yml]
+permissions:
+  contents: read
+jobs:
+  graphical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-tk xvfb xauth xdotool
+      - name: Verify graphical controller with isolated service fixture
+        run: |
+          mkdir -p fixture evidence
+          cat > fixture/systemctl <<'SH'
+          #!/bin/sh
+          test "$1" = --user || exit 1
+          case "$2" in
+            show) cat "$FP360_STATE";;
+            start) sleep 2; echo active > "$FP360_STATE";;
+            stop) sleep 2; echo inactive > "$FP360_STATE";;
+            *) exit 1;;
+          esac
+          SH
+          chmod +x fixture/systemctl
+          export FP360_STATE="$PWD/fixture/state"
+          echo inactive > "$FP360_STATE"
+          export PATH="$PWD/fixture:$PATH"
+          xvfb-run -a /usr/bin/python3 - <<'PY'
+          import runpy,tkinter as tk,os
+          from pathlib import Path
+          original=tk.Tk.mainloop
+          def test(root):
+              buttons={w.cget("text"):w for w in root.winfo_children() if isinstance(w,tk.Button)}
+              def check_start():
+                  assert buttons["Iniciar servidor"].cget("state")=="normal"
+                  buttons["Iniciar servidor"].invoke()
+                  assert buttons["Detener servidor"].cget("state")=="disabled"
+                  root.after(100,lambda: Path("evidence/responsive").write_text("yes"))
+                  root.after(2800,check_stop)
+              def check_stop():
+                  assert Path(os.environ["FP360_STATE"]).read_text().strip()=="active"
+                  assert Path("evidence/responsive").exists()
+                  assert buttons["Detener servidor"].cget("state")=="normal"
+                  buttons["Detener servidor"].invoke()
+                  root.after(2800,finish)
+              def finish():
+                  assert Path(os.environ["FP360_STATE"]).read_text().strip()=="inactive"
+                  assert buttons["Iniciar servidor"].cget("state")=="normal"
+                  Path("evidence/passed").write_text("yes")
+                  root.destroy()
+              root.after(500,check_start)
+              root.after(10000,root.destroy)
+              original(root)
+          tk.Tk.mainloop=test
+          runpy.run_path("linux-pilot/launcher.py",run_name="__main__")
+          assert Path("evidence/passed").exists()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graphical-controller-evidence
+          path: evidence
