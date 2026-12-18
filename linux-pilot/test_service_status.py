@@ -1,6 +1,8 @@
 import unittest
 from types import SimpleNamespace
-from service_status import status
+import runpy
+from pathlib import Path
+status=runpy.run_path(str(Path(__file__).with_name("service-status.py")))["status"]
 class Status(unittest.TestCase):
     def test_running(self):
         r=status(lambda *a,**k:SimpleNamespace(returncode=0,stdout="LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\n"))
