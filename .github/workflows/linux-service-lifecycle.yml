@@ -2,7 +2,7 @@ name: ERP360 user service lifecycle
 on:
   push:
     branches: [fp360-linux-pilot]
-    paths: [.github/workflows/linux-service-lifecycle.yml]
+    paths: [.github/workflows/linux-service-lifecycle.yml, linux-pilot/install.sh]
 permissions:
   contents: read
 jobs:
@@ -17,15 +17,9 @@ jobs:
           systemctl --user show-environment >/dev/null
           base="$HOME/.local/share/erp360-pilot"
           test ! -e "$base"
-          umask 077
-          mkdir -p "$base/app" "$base/data" "$HOME/.config/systemd/user"
-          cp -a app.py "$base/app/"
-          # Copy source tree, excluding repository metadata.
-          tar --exclude=.git -cf - . | tar -xf - -C "$base/app"
-          python3 -m venv "$base/venv"
-          "$base/venv/bin/pip" install -r requirements.txt
-          cp linux-pilot/erp360-local.service "$HOME/.config/systemd/user/"
-          systemctl --user daemon-reload
+          bash linux-pilot/install.sh --pilot
+          test "$(systemctl --user show -p ActiveState --value erp360-local.service)" = inactive
+          if bash linux-pilot/install.sh --pilot; then exit 1; fi
           trap 'systemctl --user stop erp360-local.service || true; journalctl --user -u erp360-local.service --no-pager -n 50' EXIT
           systemctl --user start erp360-local.service
           for i in $(seq 1 60); do
